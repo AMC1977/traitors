@@ -396,7 +396,7 @@ describe('join flow, rules and question sets', () => {
 });
 
 describe('login rate limiting', () => {
-  it('delays a wrong passcode and locks an IP out after 10 failures a minute', async () => {
+  it('delays a wrong passcode and locks an IP out after 30 failures a minute', async () => {
     loginLimitConfig.delayMs = 120;
     const t0 = Date.now();
     const slow = await login.POST(req('/api/host/login', { body: { passcode: 'x' }, headers: { 'x-forwarded-for': '1.1.1.1' } }));
@@ -405,9 +405,12 @@ describe('login rate limiting', () => {
     loginLimitConfig.delayMs = 0;
 
     const ip = { 'x-forwarded-for': '9.9.9.9, 10.0.0.1' };
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 29; i++) {
       expect((await login.POST(req('/api/host/login', { body: { passcode: `bad${i}` }, headers: ip }))).status).toBe(401);
     }
+    // 29 failures: the host can still get in.
+    expect((await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: ip }))).status).toBe(200);
+    await login.POST(req('/api/host/login', { body: { passcode: 'bad-last' }, headers: ip }));
     const locked = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: ip }));
     expect(locked.status).toBe(401);
     expect(locked.headers.get('set-cookie')).toBeNull();
@@ -528,4 +531,56 @@ describe('cheap polling, presence and deadline retries', () => {
     expect(host.answers.some((a) => a.playerId === faithful[0].id && a.questionIndex === 0 && a.option === 1)).toBe(true);
     expect(host.phase?.phase).toBe('QUESTION_REVEAL');
   }, 60_000);
+});
+
+describe('device takeover with a stale token row', () => {
+  async function setup() {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    const tok = tokenOf(view, faithful[0].id);
+    const claim = (device: string) =>
+      playClaim.POST(req('/api/play/claim', { body: { deviceId: device }, headers: { 'x-player-token': tok } }));
+    return { id, tok, claim, playerId: faithful[0].id };
+  }
+
+  it('heals after a token sync failed following a successful claim', async () => {
+    const { tok, claim, id } = await setup();
+    expect((await claim('dev-A')).status).toBe(200);
+    const store = getStore();
+    vi.spyOn(store, 'syncPlayerTokens').mockRejectedValueOnce(new Error('network blip'));
+    expect((await claim('dev-B')).status).toBe(500); // state saved, row still says dev-A
+    vi.restoreAllMocks();
+    expect((await getStore().findPlayerByToken(tok))!.deviceId).toBe('dev-A');
+    expect((await getStore().getSession(id))!.state.players.find((p) => p.token === tok)!.activeDeviceId).toBe('dev-B');
+
+    const rev = (await getStore().getSessionMeta(id))!.rev;
+    const b = await playerGet(tok, { device: 'dev-B', since: rev - 1 });
+    expect(b.json.kind).toBe('player');
+    expect((await getStore().findPlayerByToken(tok))!.deviceId).toBe('dev-B');
+    expect((await playerGet(tok, { device: 'dev-A' })).json.movedToAnotherDevice).toBe(true);
+    // Re-claiming always re-syncs, even when nothing in the state changes.
+    await getStore().syncPlayerTokens(id, [{ token: tok, playerId: (await getStore().findPlayerByToken(tok))!.playerId, deviceId: 'stale' }]);
+    expect((await claim('dev-B')).status).toBe(200);
+    expect((await getStore().findPlayerByToken(tok))!.deviceId).toBe('dev-B');
+  });
+
+  it('out-of-order syncs from two quick takeovers do not lock out the real device', async () => {
+    const { tok, claim, id, playerId } = await setup();
+    expect((await claim('dev-A')).status).toBe(200);
+    expect((await claim('dev-B')).status).toBe(200);
+    // A's slower sync lands last and overwrites the row.
+    await getStore().syncPlayerTokens(id, [{ token: tok, playerId, deviceId: 'dev-A' }]);
+
+    const rev = (await getStore().getSessionMeta(id))!.rev;
+    const b = await playerGet(tok, { device: 'dev-B', since: rev });
+    expect(b.json.movedToAnotherDevice).toBeUndefined();
+    expect((await getStore().findPlayerByToken(tok))!.deviceId).toBe('dev-B');
+    expect((await playerGet(tok, { device: 'dev-A', since: rev })).json.movedToAnotherDevice).toBe(true);
+
+    // Common case after healing: the real device is answered from the fast path.
+    const getSession = vi.spyOn(getStore(), 'getSession');
+    expect((await playerGet(tok, { device: 'dev-B', since: rev })).json.unchanged).toBe(true);
+    expect(getSession).not.toHaveBeenCalled();
+  });
 });

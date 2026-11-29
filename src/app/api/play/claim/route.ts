@@ -14,7 +14,7 @@ export async function POST(req: Request): Promise<Response> {
     const { state, now } = await mutateAsPlayer(
       { ...pr, deviceId },
       (s, ctx) => claimDevice(s, pr.playerId, deviceId, ctx),
-      { skipDeviceCheck: true },
+      { skipDeviceCheck: true, forceSync: true },
     );
     const res: ClaimResponse = { ok: true, view: playerView(state, pr.playerId, now) };
     return json(res);

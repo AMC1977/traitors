@@ -3,7 +3,7 @@ import { playerView, touchPlayer } from '@/lib/engine';
 import { presenceInState } from '@/lib/store';
 import { handle, json, parseSince } from '@/lib/server/http';
 import { isMoved, runSession } from '@/lib/server/session';
-import { movedByRow, playerExists, resolvePlayerRequest, touchPresence } from '@/lib/server/player';
+import { healRowIfStale, playerExists, resolvePlayerRequest, rowMatchesDevice, touchPresence } from '@/lib/server/player';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -14,13 +14,12 @@ export async function GET(req: Request): Promise<Response> {
     const since = parseSince(req);
     const now0 = pr.arrivedAt;
 
-    // Fast path: token row + two session columns; the state is not read.
-    if (movedByRow(pr)) {
-      const moved: MovedResponse = { movedToAnotherDevice: true, serverNow: now0 };
-      return json(moved);
-    }
-    await touchPresence(pr, now0);
-    if (since !== null) {
+    // Fast path (requester is the device the token row names): token row + two
+    // session columns; the state is not read. A row mismatch is never trusted as
+    // "moved": it falls through to the state below.
+    const rowOk = rowMatchesDevice(pr);
+    if (rowOk) await touchPresence(pr, now0);
+    if (rowOk && since !== null) {
       const meta = await pr.store.getSessionMeta(pr.sessionId);
       if (meta && meta.rev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
         const unchanged: UnchangedResponse = { unchanged: true, rev: meta.rev, serverNow: now0 };
@@ -42,6 +41,7 @@ export async function GET(req: Request): Promise<Response> {
       },
       pr.store,
     );
+    await healRowIfStale(pr, state);
     if (extra === 'moved') {
       const moved: MovedResponse = { movedToAnotherDevice: true, serverNow: now };
       return json(moved);

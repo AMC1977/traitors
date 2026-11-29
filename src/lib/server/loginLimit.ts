@@ -2,8 +2,9 @@
 export const loginLimitConfig = {
   /** Fixed delay before answering a wrong passcode. */
   delayMs: 800,
-  /** Failures allowed per IP within the window before every attempt is refused. */
-  maxFailures: 10,
+  /** Failures allowed per IP within the window before every attempt is refused.
+   * Generous because a whole party shares one Wi-Fi IP. */
+  maxFailures: 30,
   windowMs: 60_000,
 };
 

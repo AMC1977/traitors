@@ -2,7 +2,7 @@ import type { EngineCtx, EngineResult, GameState, Ms } from '@/lib/types';
 import { getStore, PRESENCE_WRITE_MS, type PlayerTokenInfo, type ServerStore } from '@/lib/store';
 import { deviceIdHeader, playerToken } from './auth';
 import { ApiFailure } from './http';
-import { isMoved, makeCtx, playerForToken, runSession, type SessionResult } from './session';
+import { isMoved, makeCtx, playerForToken, rowOutOfSync, runSession, syncTokens, type SessionResult } from './session';
 
 export interface PlayerRequest {
   store: ServerStore;
@@ -27,9 +27,18 @@ export function playerExists(state: GameState, playerId: string): boolean {
   return state.players.some((p) => p.id === playerId);
 }
 
-/** Moved check from the token row (mirror of activeDeviceId): no state load. */
-export function movedByRow(pr: PlayerRequest): boolean {
-  return pr.info.deviceId !== null && pr.deviceId !== pr.info.deviceId;
+/**
+ * True when the token row says the requester IS the active device (or none is set),
+ * so the cheap path may answer. A mismatch never means "moved" by itself: the row is
+ * only a cache, so the caller falls through to the state, which decides.
+ */
+export function rowMatchesDevice(pr: PlayerRequest): boolean {
+  return pr.info.deviceId === null || pr.deviceId === pr.info.deviceId;
+}
+
+/** Re-syncs the token rows when the row's device mirror disagrees with the state. */
+export async function healRowIfStale(pr: PlayerRequest, state: GameState): Promise<void> {
+  if (rowOutOfSync(pr.info.deviceId, state, pr.playerId)) await syncTokens(pr.store, state);
 }
 
 /** Presence: one tiny row update at most every 15 s; never touches the state or rev. */
@@ -46,7 +55,7 @@ export async function touchPresence(pr: PlayerRequest, now: Ms): Promise<void> {
 export function mutateAsPlayer(
   pr: PlayerRequest,
   fn: (state: GameState, ctx: EngineCtx) => EngineResult,
-  opts?: { skipDeviceCheck?: boolean },
+  opts?: { skipDeviceCheck?: boolean; forceSync?: boolean },
 ): Promise<SessionResult<undefined>> {
   return runSession(
     pr.sessionId,
@@ -59,7 +68,7 @@ export function mutateAsPlayer(
       return r.ok ? { ok: true, state: r.state, extra: undefined } : r;
     },
     pr.store,
-    { now: pr.arrivedAt },
+    { now: pr.arrivedAt, forceSync: opts?.forceSync },
   );
 }
 

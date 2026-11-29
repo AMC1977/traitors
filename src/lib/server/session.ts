@@ -80,6 +80,9 @@ export interface SessionResult<T> {
  * object to mean "no change". An error outcome still persists the tick (if any) and
  * then throws ApiFailure.
  *
+ * `opts.forceSync`: re-sync token rows even if they look unchanged (heals a sync
+ * that failed after an earlier successful CAS; rows are a cache of the state).
+ *
  * `opts.now`: a fixed request-arrival time used on every attempt (mutations), so
  * a retry after a conflict never turns an on-time answer into `too_late`. Reads
  * omit it and take a fresh time per attempt.
@@ -88,7 +91,7 @@ export async function runSession<T>(
   sessionId: string,
   step: (ticked: GameState, now: Ms) => StepOutcome<T>,
   store: ServerStore = getStore(),
-  opts?: { now?: Ms },
+  opts?: { now?: Ms; forceSync?: boolean },
 ): Promise<SessionResult<T>> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     if (attempt > 0) await backoff(attempt);
@@ -103,7 +106,9 @@ export async function runSession<T>(
       const v = await store.casSession(sessionId, stored.version, target);
       if (v === null) continue;
       target.version = v;
-      if (tokenKey(target) !== tokenKey(loaded)) await syncTokens(store, target);
+      if (opts?.forceSync || tokenKey(target) !== tokenKey(loaded)) await syncTokens(store, target);
+    } else if (opts?.forceSync && outcome.ok) {
+      await syncTokens(store, target);
     }
     if (!outcome.ok) throw new ApiFailure(outcome.error, outcome.message);
     return { state: target, now, extra: outcome.extra };
@@ -131,7 +136,7 @@ export function mutateSession(
       return r.ok ? { ok: true, state: r.state, extra: undefined } : r;
     },
     store,
-    { now: requestNow },
+    { now: requestNow, forceSync: true },
   );
 }
 
@@ -168,4 +173,10 @@ export function isMoved(state: GameState, playerId: string, deviceId: string | n
   const p = state.players.find((x) => x.id === playerId);
   if (!p || p.activeDeviceId === null) return false;
   return deviceId !== p.activeDeviceId;
+}
+
+/** Whether the token row's device mirror disagrees with the state (stale or failed sync). */
+export function rowOutOfSync(rowDeviceId: string | null, state: GameState, playerId: string): boolean {
+  const p = state.players.find((x) => x.id === playerId);
+  return !!p && (p.activeDeviceId ?? null) !== rowDeviceId;
 }

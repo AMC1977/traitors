@@ -1,7 +1,7 @@
 import type { PlayerAction, PlayerActionResponse } from '@/lib/types';
 import { applyPlayerAction, playerView } from '@/lib/engine';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
-import { mutateAsPlayer, resolvePlayerRequest } from '@/lib/server/player';
+import { healRowIfStale, mutateAsPlayer, resolvePlayerRequest } from '@/lib/server/player';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,6 +17,7 @@ export async function POST(req: Request): Promise<Response> {
     const { state, now } = await mutateAsPlayer(pr, (s, ctx) =>
       applyPlayerAction(s, pr.playerId, pr.deviceId, action as PlayerAction, ctx),
     );
+    await healRowIfStale(pr, state);
     const res: PlayerActionResponse = { ok: true, view: playerView(state, pr.playerId, now) };
     return json(res);
   });
