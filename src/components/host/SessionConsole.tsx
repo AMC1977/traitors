@@ -1,0 +1,152 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { HostAction, HostView, SessionStatus } from '@/lib/types';
+import { usePoll } from '@/lib/client/usePoll';
+import { errorText, HostApiError, postHostAction, STATUS_LABEL } from './api';
+import { Login } from './HostHome';
+import { SetupTabs } from './SetupTabs';
+import { RunConsole } from './RunConsole';
+import { ResultsView } from './ResultsView';
+import s from './host.module.css';
+
+type MainTab = 'setup' | 'run' | 'results';
+
+function defaultTab(status: SessionStatus): MainTab {
+  if (status === 'setup' || status === 'published') return 'setup';
+  if (status === 'ended') return 'results';
+  return 'run';
+}
+
+export function SessionConsole({ sessionId }: { sessionId: string }) {
+  const [loginNeeded, setLoginNeeded] = useState(false);
+  const url = loginNeeded ? null : `/api/host/sessions/${encodeURIComponent(sessionId)}`;
+  const poll = usePoll<HostView>(url, { since: false, intervalMs: 1000 });
+  const view = poll.data;
+  const [toast, setToast] = useState<string | null>(null);
+  const [tab, setTab] = useState<MainTab | null>(null);
+  const lastStatus = useRef<SessionStatus | null>(null);
+  const { replace, refresh } = poll;
+
+  useEffect(() => {
+    if (poll.error?.error === 'unauthorized') setLoginNeeded(true);
+  }, [poll.error]);
+
+  // Follow the session status into the matching tab when it changes.
+  useEffect(() => {
+    if (!view) return;
+    const st = view.session.status;
+    if (lastStatus.current !== st) {
+      const prev = lastStatus.current;
+      lastStatus.current = st;
+      if (prev === null || defaultTab(prev) !== defaultTab(st)) setTab(defaultTab(st));
+    }
+  }, [view]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const act = useCallback(
+    async (action: HostAction): Promise<boolean> => {
+      try {
+        const v = await postHostAction(sessionId, action);
+        replace(v);
+        return true;
+      } catch (e) {
+        if (e instanceof HostApiError && e.code === 'confirm_required' && (action.type === 'start' || action.type === 'next')) {
+          if (window.confirm(`${e.message}\n\nStart without them?`)) {
+            try {
+              const v = await postHostAction(sessionId, { type: 'start', force: true });
+              replace(v);
+              return true;
+            } catch (e2) {
+              setToast(errorText(e2));
+              return false;
+            }
+          }
+          return false;
+        }
+        if (e instanceof HostApiError && e.code === 'unauthorized') setLoginNeeded(true);
+        setToast(errorText(e));
+        refresh();
+        return false;
+      }
+    },
+    [sessionId, replace, refresh],
+  );
+
+  if (loginNeeded) {
+    return (
+      <div className={s.page}>
+        <header className={s.topbar}>
+          <a href="/host" className={s.brand}>The Traitors Quiz</a>
+        </header>
+        <Login onDone={() => setLoginNeeded(false)} />
+      </div>
+    );
+  }
+
+  if (!view) {
+    return (
+      <div className={s.page}>
+        <header className={s.topbar}>
+          <a href="/host" className={s.brand}>The Traitors Quiz</a>
+        </header>
+        <div className={s.container}>
+          {poll.error ? (
+            <div className={s.card}>
+              <p className={s.problems}>{poll.error.message}</p>
+              <a className={s.btn} href="/host">Back to sessions</a>
+            </div>
+          ) : (
+            <p className={s.muted}>Loading the session…</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const current = tab ?? defaultTab(view.session.status);
+
+  return (
+    <div className={s.page}>
+      <header className={s.topbar}>
+        <a href="/host" className={s.brand} title="All sessions">The Traitors Quiz</a>
+        <strong>{view.session.name}</strong>
+        {view.session.isRehearsal && <span className={s.badgeGold}>Rehearsal</span>}
+        <span className={view.session.status === 'in_game' ? s.badgeOk : s.badge}>
+          {STATUS_LABEL[view.session.status] ?? view.session.status}
+        </span>
+        <span className={s.muted}>
+          Code <span className={s.mono}>{view.session.joinCode}</span>
+        </span>
+        <div className={s.spacer} />
+        <nav className={s.mainTabs}>
+          {(['setup', 'run', 'results'] as const).map((t) => (
+            <button key={t} className={current === t ? s.mainTabActive : s.mainTab} onClick={() => setTab(t)}>
+              {t === 'setup' ? 'Setup' : t === 'run' ? 'Run' : 'Results'}
+            </button>
+          ))}
+        </nav>
+        <a className={s.btn} href={view.session.screenPath} target="_blank" rel="noopener">
+          Big screen {view.session.screenConnected ? <span className={s.badgeOk}>connected</span> : <span className={s.badgeWarn}>not open</span>}
+        </a>
+        {!poll.online && <span className={s.badgeBad}>Reconnecting…</span>}
+      </header>
+      <div className={s.container}>
+        {current === 'setup' && <SetupTabs view={view} act={act} />}
+        {current === 'run' && <RunConsole view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
+        {current === 'results' && <ResultsView view={view} act={act} />}
+      </div>
+      {toast && (
+        <div className={s.toast} role="alert">
+          <span>{toast}</span>
+          <button className={s.btnSmall} onClick={() => setToast(null)}>Close</button>
+        </div>
+      )}
+    </div>
+  );
+}
