@@ -1,0 +1,1459 @@
+/**
+ * Shared contracts for The Traitors Quiz.
+ *
+ * FROZEN. Owned by the specification agent. Build agents A, B and C import from
+ * here and must not edit this file. If something is missing, add a local type in
+ * your own module and record it for the merge.
+ *
+ * Conventions
+ * - All times are epoch milliseconds (`Ms`) on the SERVER clock.
+ * - Ids are opaque strings. Player ids start `p_`, team ids `t_`, question ids
+ *   `q_`, session ids `s_`, join requests `j_`, question sets `qs_`.
+ * - "Living" means `Player.status === 'active'`.
+ * - Every view carries `rev` (state revision, for `?since=` polling) and
+ *   `serverNow` (for clock-drift correction). See TECH_SPEC section 7.
+ */
+
+// ---------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------
+
+/** Epoch milliseconds, server clock. */
+export type Ms = number;
+
+/** Injected randomness: returns a float in [0, 1). */
+export type Rng = () => number;
+
+/** Exact non-negative fraction. Invariant: den > 0, gcd(num, den) === 1, 0/1 for zero. */
+export interface Fraction {
+  num: number;
+  den: number;
+}
+
+export type Role = 'faithful' | 'traitor';
+
+/**
+ * active: living, answers and votes.
+ * banished: voted out at a round table (role is revealed on the ROLE beat).
+ * removed: left the party; counts as banished for scoring, role never revealed, not on the jury.
+ * watcher: added late after question 1 opened; watches only, never scores, votes or holds points.
+ */
+export type PlayerStatus = 'active' | 'banished' | 'removed' | 'watcher';
+
+/** Session lifecycle (coarse). See TECH_SPEC section 4.1. */
+export type SessionStatus = 'setup' | 'published' | 'lobby' | 'in_game' | 'ended';
+
+/** Game phase (fine). `null` while status is setup or published. */
+export type Phase =
+  | 'LOBBY'
+  | 'BRIEFING'
+  | 'ROLES'
+  | 'NEXT_UP'
+  | 'QUESTION_DISCUSS'
+  | 'QUESTION_ANSWER'
+  | 'QUESTION_REVEAL'
+  | 'TABLE_DISCUSS'
+  | 'TABLE_VOTE'
+  | 'TABLE_REVOTE'
+  | 'TABLE_REVEAL'
+  | 'FINAL_DECISION'
+  | 'FINAL_DECISION_REVEAL'
+  | 'FINALE'
+  | 'ENDED';
+
+export type RoundNo = 1 | 2 | 3;
+/** Round tables: 1 after round 1, 2 after round 2, 3 = the final vote after round 3. */
+export type TableNo = 1 | 2 | 3;
+export type OptionIndex = 0 | 1 | 2 | 3;
+export type QuestionTag = 'knowable' | 'unknowable';
+/** Option letters in display order. */
+export const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+/** The "nobody" vote target. */
+export const NOBODY = 'nobody' as const;
+/** A vote target: a player id or NOBODY. */
+export type VoteTarget = string;
+export type VoteStage = 'main' | 'revote';
+export type FinalChoice = 'end' | 'banish';
+
+/** Number of question slots in a session and their round mapping (slots 0-3 R1, 4-7 R2, 8-10 R3). */
+export const SLOT_COUNT = 11;
+export const SLOT_ROUNDS: readonly RoundNo[] = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
+
+/** Who performed an action, for the event log. */
+export type Actor = 'host' | 'system' | 'bot' | `player:${string}`;
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export interface Settings {
+  /** null = default from player count (8-11: 2, 12-24: 3). Editable in setup only. */
+  teamCount: 2 | 3 | null;
+  /** null = default from player count (8-11: 2, 12-15: 3, 16-24: 4). Editable in setup only. */
+  traitorCount: 2 | 3 | 4 | null;
+
+  /** Timers, seconds. Editable until ENDED; a change applies from the next phase/beat entered. */
+  briefingSeconds: number; // 120
+  rolesSeconds: number; // 60
+  nextUpSeconds: number; // 5
+  discussSeconds: number; // 40
+  answerSeconds: number; // 15
+  revealSeconds: number; // 15
+  tableDiscussSeconds: number; // 120 (tables 1 and 2)
+  finalDiscussSeconds: number; // 60 (table 3 discussion before FINAL_DECISION)
+  voteSeconds: number; // 30
+  revoteSeconds: number; // 20
+  finalDecisionSeconds: number; // 20
+  /** One TABLE_REVEAL beat; FINAL_DECISION_REVEAL lasts 2 beats. */
+  revealBeatSeconds: number; // 6
+  /** One FINALE beat unit (INTRO = 2 units, LEADERBOARD = 3 units, others 1). */
+  finaleBeatSeconds: number; // 10
+
+  /** Points for a round 1/2 question. Setup only. */
+  baseQuestionValue: number; // 100
+  /** Round 3 value = base * multiplier. Setup only. */
+  round3Multiplier: number; // 2
+
+  /** Phases advance on their timers. Off: every phase/beat waits for `next`. */
+  autoRun: boolean; // true
+  /** Reveal beats (TABLE_REVEAL, FINAL_DECISION_REVEAL, FINALE) wait for `next`. */
+  manualReveals: boolean; // false
+  /** Traitor phones may highlight the correct option while the question text is held. */
+  answerAid: boolean; // false
+  /** Big screen plays sound effects. */
+  soundOn: boolean; // true
+
+  /** Planning allowance for the (untimed) lobby, counted in the run length. */
+  lobbyBudgetSeconds: number; // 180
+  /** Coach target for the whole run (lobby allowance + START..ENDED). */
+  targetRunMinutes: number; // 30
+}
+
+/** Settings keys that are timers (seconds) and may be changed by a coach timing fix. */
+export type TimerSettingKey =
+  | 'briefingSeconds'
+  | 'rolesSeconds'
+  | 'nextUpSeconds'
+  | 'discussSeconds'
+  | 'answerSeconds'
+  | 'revealSeconds'
+  | 'tableDiscussSeconds'
+  | 'finalDiscussSeconds'
+  | 'voteSeconds'
+  | 'revoteSeconds'
+  | 'finalDecisionSeconds'
+  | 'revealBeatSeconds'
+  | 'finaleBeatSeconds';
+
+// ---------------------------------------------------------------------------
+// Questions
+// ---------------------------------------------------------------------------
+
+export interface Question {
+  id: string;
+  /** <= 120 chars recommended. */
+  text: string;
+  /** Exactly four options in authoring order. <= 40 chars recommended. */
+  options: [string, string, string, string];
+  /** Index into `options` (authoring order). */
+  correctIndex: OptionIndex;
+  tag: QuestionTag;
+  /** Free-form lower-case theme labels, e.g. ['christmas', 'food']. */
+  themes: string[];
+  /** One line for the reveal, or null. */
+  funFact: string | null;
+}
+
+/** Question as submitted by the console; id omitted = new question. */
+export type QuestionInput = Omit<Question, 'id'> & { id?: string };
+
+export interface QuestionSet {
+  id: string;
+  name: string;
+  questions: Question[];
+  updatedAt: Ms;
+  /** The built-in starter set (id 'starter') is read-only; duplicate it to edit. */
+  readOnly: boolean;
+}
+
+export interface QuestionSetSummary {
+  id: string;
+  name: string;
+  count: number;
+  knowableCount: number;
+  christmasCount: number;
+  updatedAt: Ms;
+  readOnly: boolean;
+}
+
+/**
+ * A question as played: frozen at publish with options in their per-session
+ * shuffled order. SERVER/HOST ONLY (contains correctIndex).
+ */
+export interface PlayQuestion {
+  /** 0..10, play order. */
+  index: number;
+  round: RoundNo;
+  questionId: string;
+  text: string;
+  /** Shuffled display order, identical for every player. */
+  options: [string, string, string, string];
+  /** Index into the shuffled `options`. */
+  correctIndex: OptionIndex;
+  tag: QuestionTag;
+  funFact: string | null;
+  /** Points value (base, or base * round3Multiplier in round 3). */
+  value: number;
+  /** Hash of text + sorted options + correct option text; used to keep shuffles stable across republish. */
+  contentHash: string;
+}
+
+// ---------------------------------------------------------------------------
+// Roster
+// ---------------------------------------------------------------------------
+
+export interface Player {
+  id: string;
+  name: string;
+  teamId: string;
+  /** null until roles are drawn at first publish. Late arrivals are 'faithful'. */
+  role: Role | null;
+  status: PlayerStatus;
+  /** Secret personal-link token. Created at first publish (or when added after publish); never changes. */
+  token: string | null;
+  /** First time the personal link was opened while status was 'published'. */
+  briefingOpenedAt: Ms | null;
+  /** First successful device claim. */
+  joinedAt: Ms | null;
+  /** Last authenticated request from the active device (written at most every 15 s). */
+  lastSeenAt: Ms | null;
+  /** The device currently allowed to act for this player. */
+  activeDeviceId: string | null;
+  /** When the player pressed "got it" in ROLES. */
+  roleConfirmedAt: Ms | null;
+  /** When this player's role became public (ROLE beat of their banishment, or VERDICT beat in the finale). */
+  roleRevealedAt: Ms | null;
+  banishedAtTable: TableNo | null;
+  banishedAt: Ms | null;
+  removedAt: Ms | null;
+  /** Added after the briefings were published. */
+  addedLate: boolean;
+  /** Appointed by the host to replace a missing traitor. Sees the briefing in ROLES. */
+  replacementTraitor: boolean;
+  /** Rehearsal bot. A bot steps aside while a real device has claimed it in the last 30 s. */
+  isBot: boolean;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  /** CSS hex colour, e.g. '#e5484d'. */
+  colour: string;
+  /**
+   * Frozen when question 1 opens (count of 'active' members then). null before.
+   * Before freezing, views report the current count of non-removed, non-watcher members.
+   */
+  startingSize: number | null;
+  pot: Fraction;
+}
+
+// ---------------------------------------------------------------------------
+// Actions recorded in state
+// ---------------------------------------------------------------------------
+
+/** SERVER/HOST ONLY. One per (player, question); upserted while the window is open. */
+export interface Answer {
+  playerId: string;
+  questionIndex: number;
+  option: OptionIndex;
+  at: Ms;
+  correct: boolean;
+}
+
+/** SERVER/HOST ONLY. Locked once cast (one per player, table, stage). */
+export interface Vote {
+  playerId: string;
+  table: TableNo;
+  stage: VoteStage;
+  target: VoteTarget;
+  at: Ms;
+}
+
+/** SERVER/HOST ONLY. Table 3 "end or banish" choice; locked once cast. */
+export interface FinalDecision {
+  playerId: string;
+  choice: FinalChoice;
+  at: Ms;
+}
+
+/** SERVER/HOST ONLY. A jury member's current suspects; replaced wholesale on each change. */
+export interface JuryPick {
+  juryPlayerId: string;
+  suspectIds: string[];
+  /** Time of the last change ("locked in" time; earlier wins a detective tie). */
+  updatedAt: Ms;
+}
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+
+export interface TeamQuestionResult {
+  teamId: string;
+  /** Correct answers from living members at window close. */
+  correct: number;
+  /** Living members at window close. */
+  living: number;
+  /** Living members who answered at all. */
+  answered: number;
+  gained: Fraction;
+  potBefore: Fraction;
+  potAfter: Fraction;
+}
+
+export interface QuestionResult {
+  questionIndex: number;
+  closedAt: Ms;
+  teams: TeamQuestionResult[];
+}
+
+export interface TallyEntry {
+  target: VoteTarget;
+  votes: number;
+}
+
+export type TableOutcome =
+  | { kind: 'banish'; playerId: string }
+  | { kind: 'nobody'; reason: 'most_votes' | 'tie_after_revote' };
+
+export type TableSkipReason = 'two_left' | 'chose_end';
+
+export interface TeamTable {
+  teamId: string;
+  /** Had >= 3 living members when the table's NEXT_UP card was entered. */
+  eligible: boolean;
+  /** Takes part in TABLE_VOTE. Tables 1-2: = eligible. Table 3: eligible && finalChoice === 'banish'. */
+  voting: boolean;
+  skipReason: TableSkipReason | null;
+  /** Table 3 only: the team's resolved choice (null for tables 1-2 or not eligible). */
+  finalChoice: FinalChoice | null;
+  /** Table 3 only: number of 'banish' choices / living members at decision close. */
+  finalBanishCount: number | null;
+  finalLiving: number | null;
+  /** Main-vote options: living teammates (+ NOBODY on tables 1-2). Set at TABLE_VOTE entry. */
+  options: VoteTarget[];
+  mainTally: TallyEntry[] | null;
+  /** Tied top options, if a revote happened. */
+  revoteOptions: VoteTarget[] | null;
+  revoteTally: TallyEntry[] | null;
+  outcome: TableOutcome | null;
+}
+
+export interface TableRecord {
+  table: TableNo;
+  /** false when no team was eligible and the whole table (incl. its NEXT_UP card) was skipped. */
+  held: boolean;
+  teams: TeamTable[];
+}
+
+export type LeaderboardEntry =
+  | {
+      kind: 'team';
+      teamId: string;
+      label: string;
+      colour: string;
+      points: Fraction;
+      display: number;
+      rank: number;
+      winner: boolean;
+      /** Members who share this result: non-removed, non-watcher members except banished traitors. */
+      memberIds: string[];
+    }
+  | {
+      kind: 'traitor';
+      playerId: string;
+      teamId: string;
+      label: string;
+      colour: string;
+      points: Fraction;
+      display: number;
+      rank: number;
+      winner: boolean;
+    };
+
+export interface TeamFinale {
+  teamId: string;
+  livingTraitorIds: string[];
+  pot: Fraction;
+  /** Each living traitor's share (pot / n), or null when clean. */
+  traitorShare: Fraction | null;
+}
+
+export interface DetectiveScore {
+  juryPlayerId: string;
+  correct: number;
+  picks: number;
+  lockedAt: Ms | null;
+}
+
+export interface DetectiveResult {
+  /** false when nobody was banished, or no juror scored at least one correct pick. */
+  awarded: boolean;
+  winnerId: string | null;
+  scores: DetectiveScore[];
+}
+
+export interface PlayerFinalResult {
+  playerId: string;
+  holds: Fraction;
+  display: number;
+  /** Leaderboard rank of the entry this player shares, or null if they hold nothing. */
+  rank: number | null;
+  won: boolean;
+}
+
+/** Computed once at FINALE entry (jury picks lock at that moment). */
+export interface FinalResults {
+  computedAt: Ms;
+  teams: TeamFinale[];
+  leaderboard: LeaderboardEntry[];
+  detective: DetectiveResult;
+  players: PlayerFinalResult[];
+}
+
+// ---------------------------------------------------------------------------
+// Phase cursor
+// ---------------------------------------------------------------------------
+
+export type NextUpTarget =
+  | { kind: 'round'; round: RoundNo }
+  | { kind: 'table'; table: TableNo }
+  | { kind: 'finale' };
+
+export type TableBeatKind = 'INTRO' | 'VOTES' | 'NAME' | 'PAUSE' | 'ROLE';
+export interface TableBeat {
+  kind: TableBeatKind;
+  /** null for INTRO. */
+  teamId: string | null;
+}
+
+export type FinaleBeatKind = 'INTRO' | 'ASK' | 'PAUSE' | 'VERDICT' | 'POT' | 'LEADERBOARD' | 'WINNER' | 'DETECTIVE';
+export interface FinaleBeat {
+  kind: FinaleBeatKind;
+  /** Set for ASK/PAUSE/VERDICT/POT. */
+  teamId: string | null;
+  /** Length in units of finaleBeatSeconds (INTRO 2, LEADERBOARD 3, others 1). */
+  units: number;
+}
+
+export interface PhaseState {
+  phase: Phase;
+  /** Increments on every phase entry (not on beats). */
+  seq: number;
+  /** When this phase was entered. */
+  enteredAt: Ms;
+  /** Start of the current timed step (the current beat for beat phases). */
+  startedAt: Ms;
+  /** Length of the current step, or null when untimed (LOBBY, ENDED, manual beats). */
+  durationMs: Ms | null;
+  /** startedAt + durationMs + paused time; null when untimed. */
+  endsAt: Ms | null;
+  /** Set while paused. On resume: endsAt += now - pausedAt. */
+  pausedAt: Ms | null;
+  /** The step's timer ran out but autoRun/manualReveals says wait for `next`. */
+  waitingForHost: boolean;
+  /** 0..10 for QUESTION_* phases, else null. */
+  questionIndex: number | null;
+  /** For TABLE_*, FINAL_DECISION*, and NEXT_UP of a table; else null. */
+  table: TableNo | null;
+  /** For NEXT_UP only. */
+  nextUp: NextUpTarget | null;
+  /** For TABLE_REVEAL. */
+  tableBeats: TableBeat[] | null;
+  /** For FINALE. */
+  finaleBeats: FinaleBeat[] | null;
+  /** Index into tableBeats/finaleBeats. */
+  beatIndex: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Misc state
+// ---------------------------------------------------------------------------
+
+export interface JoinRequest {
+  id: string;
+  /** Secret the requesting device uses to poll for the result. Never in any view. */
+  secret: string;
+  playerId: string;
+  deviceId: string;
+  createdAt: Ms;
+  status: 'pending' | 'approved' | 'rejected';
+  decidedAt: Ms | null;
+}
+
+/** SERVER/HOST ONLY. Contains private detail. */
+export interface LogEntry {
+  seq: number;
+  at: Ms;
+  status: SessionStatus;
+  phase: Phase | null;
+  /** snake_case verb, e.g. 'answer', 'vote', 'phase_enter', 'publish', 'rename'. */
+  action: string;
+  actor: Actor;
+  detail: Record<string, string | number | boolean | null>;
+}
+
+export interface PublishInfo {
+  firstPublishedAt: Ms;
+  lastPublishedAt: Ms;
+  /** 1 at first publish; +1 on each republish whose play questions differ from the previous publish. */
+  revision: number;
+  rolesDrawnAt: Ms;
+  /** True while published and revision > 1 (traitor briefing shows a "questions changed" notice). */
+  questionsChanged: boolean;
+}
+
+/** One-level undo. See TECH_SPEC 5.9. */
+export interface UndoSnapshot {
+  takenAt: Ms;
+  /** The phase seq that was LEFT (the one undo returns to). */
+  phaseSeq: number;
+  /** Remaining ms of the step that was left, at the moment it was left. */
+  remainingMs: Ms;
+  state: Omit<GameState, 'log' | 'undo' | 'joinRequests' | 'coachDismissed'>;
+}
+
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+export interface RulesSection {
+  title: string;
+  items: string[];
+}
+
+/**
+ * Rules wording. In a template, items may contain placeholders replaced by
+ * renderRules(): {traitors} {teams} {questions} {discussSeconds} {answerSeconds}
+ * {revealSeconds} {tableDiscussSeconds} {voteSeconds} {revoteSeconds}
+ * {finalDecisionSeconds} {round3Multiplier}.
+ */
+export interface RulesTemplate {
+  sections: RulesSection[];
+}
+
+export interface RulesNumbers {
+  traitors: number;
+  teams: number;
+  questions: number;
+  discussSeconds: number;
+  answerSeconds: number;
+  revealSeconds: number;
+  tableDiscussSeconds: number;
+  voteSeconds: number;
+  revoteSeconds: number;
+  finalDecisionSeconds: number;
+  round3Multiplier: number;
+}
+
+// ---------------------------------------------------------------------------
+// The whole session document
+// ---------------------------------------------------------------------------
+
+export interface GameState {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  /**
+   * Storage version (compare-and-swap). Set by the store on load and on every
+   * successful cas (expected + 1). The engine never changes it.
+   */
+  version: number;
+  /**
+   * View revision. The engine increments it on every change EXCEPT presence-only
+   * writes (lastSeenAt). Clients poll with ?since=<rev>.
+   */
+  rev: number;
+  createdAt: Ms;
+  updatedAt: Ms;
+  /** 5 letters from ABCDEFGHJKLMNPQRSTUVWXYZ. Unique across sessions. */
+  joinCode: string;
+  /** 24 url-safe chars. Unique across sessions. */
+  screenToken: string;
+  isRehearsal: boolean;
+  status: SessionStatus;
+  settings: Settings;
+  /** null = DEFAULT_RULES_TEMPLATE. */
+  rulesTemplate: RulesTemplate | null;
+
+  players: Player[];
+  teams: Team[];
+
+  /** Private copy of questions for this session (any number). */
+  questionPool: Question[];
+  /** Length SLOT_COUNT; question ids from questionPool or null. */
+  slots: (string | null)[];
+  /** Built at publish; null in setup. */
+  playQuestions: PlayQuestion[] | null;
+  publish: PublishInfo | null;
+
+  /** Count of non-removed traitors, frozen at START. Told to everyone. null before START. */
+  publicTraitorCount: number | null;
+
+  phase: PhaseState | null;
+  lobbyOpenedAt: Ms | null;
+  startedAt: Ms | null;
+  q1OpenedAt: Ms | null;
+  endedAt: Ms | null;
+
+  answers: Answer[];
+  votes: Vote[];
+  finalDecisions: FinalDecision[];
+  juryPicks: JuryPick[];
+  questionResults: QuestionResult[];
+  tables: TableRecord[];
+  finalResults: FinalResults | null;
+
+  joinRequests: JoinRequest[];
+  /** Last big-screen poll (presence-only write: throttled to 15 s, does not bump rev). */
+  screenLastSeenAt: Ms | null;
+  undo: UndoSnapshot | null;
+  /** Coach message ids the host dismissed. */
+  coachDismissed: string[];
+  log: LogEntry[];
+  logSeq: number;
+  /** Seed for deterministic bot timing (hash input). */
+  botSeed: number;
+}
+
+// ---------------------------------------------------------------------------
+// Engine plumbing (used by A; documented here so tests and routes agree)
+// ---------------------------------------------------------------------------
+
+export interface EngineCtx {
+  now: Ms;
+  rng: Rng;
+  actor: Actor;
+  /** New opaque id with the given prefix, e.g. newId('p') -> 'p_k3j2...'. */
+  newId: (prefix: string) => string;
+  /** New unguessable token (>= 24 url-safe chars). API: crypto; tests: deterministic. */
+  newToken: () => string;
+}
+
+export type EngineResult =
+  | { ok: true; state: GameState }
+  | { ok: false; error: ErrorCode; message: string };
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+export type ErrorCode =
+  | 'unauthorized' // 401: no/invalid host cookie or player token
+  | 'not_found' // 404
+  | 'bad_request' // 400: malformed body
+  | 'validation' // 422: fails a rule (e.g. publish needs 11 questions)
+  | 'wrong_status' // 409: action not allowed in this session status
+  | 'wrong_phase' // 409: action not allowed in this phase
+  | 'too_late' // 409: window closed (answer/vote/pick after deadline)
+  | 'not_allowed' // 403: e.g. banished player voting, vote for self
+  | 'confirm_required' // 409: start with players not joined; resend with force
+  | 'moved' // 409: request from a device that is no longer the active device
+  | 'conflict' // 503: CAS retries exhausted
+  | 'config' // 500: missing env configuration
+  | 'server_error'; // 500
+
+export interface ApiError {
+  error: ErrorCode;
+  message: string;
+}
+
+export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
+  unauthorized: 401,
+  not_found: 404,
+  bad_request: 400,
+  validation: 422,
+  wrong_status: 409,
+  wrong_phase: 409,
+  too_late: 409,
+  not_allowed: 403,
+  confirm_required: 409,
+  moved: 409,
+  conflict: 503,
+  config: 500,
+  server_error: 500,
+};
+
+// ---------------------------------------------------------------------------
+// Shared view pieces
+// ---------------------------------------------------------------------------
+
+/**
+ * Countdown data. Client remaining time:
+ *   paused ? remainingMsAtPause : max(0, endsAt - (Date.now() + serverOffsetMs))
+ * where serverOffsetMs is estimated from `serverNow`.
+ */
+export interface PhaseTimer {
+  startedAt: Ms;
+  endsAt: Ms | null;
+  durationMs: Ms | null;
+  paused: boolean;
+  /** Set when paused. */
+  remainingMsAtPause: Ms | null;
+  /** Timer ran out; waiting for the host's `next` (manual running). */
+  waitingForHost: boolean;
+}
+
+/** Public team info. Pot is rounded to the nearest whole point. */
+export interface PublicTeam {
+  id: string;
+  name: string;
+  colour: string;
+  potDisplay: number;
+  /** Living members per the public record (banishment applied from the NAME beat). */
+  living: number;
+  /** Frozen starting size, or the current member count before question 1. */
+  startingSize: number;
+}
+
+/** A role made public by a banishment ROLE beat or a finale VERDICT beat. */
+export interface RevealedRole {
+  playerId: string;
+  name: string;
+  teamId: string;
+  role: Role;
+  /** Table of banishment, or null for a finale reveal. */
+  table: TableNo | null;
+}
+
+/** Public leaderboard row. No fractions, no hidden data. */
+export interface PublicLeaderboardEntry {
+  kind: 'team' | 'traitor';
+  /** Team name, or the traitor's name. */
+  label: string;
+  teamId: string;
+  colour: string;
+  display: number;
+  rank: number;
+  winner: boolean;
+  /** For kind 'team': the names sharing the result. */
+  memberNames: string[];
+}
+
+export interface PublicDetective {
+  awarded: boolean;
+  winnerName: string | null;
+  correct: number | null;
+}
+
+/** Correct count for one past question, used for round-table history. */
+export interface HistoryItem {
+  /** 1..11 */
+  number: number;
+  correct: number;
+  living: number;
+}
+
+export interface NamedPlayer {
+  id: string;
+  name: string;
+}
+
+// ---------------------------------------------------------------------------
+// PlayerView (phone). Built by playerView(state, playerId, now).
+// ---------------------------------------------------------------------------
+
+/** Question with the correct option marked. Appears ONLY in a traitor's briefing screen (status 'published') or a replacement traitor's ROLES screen. */
+export interface BriefingQuestion {
+  number: number;
+  round: RoundNo;
+  value: number;
+  text: string;
+  options: [string, string, string, string];
+  correctIndex: OptionIndex;
+}
+
+export type PlayerScreen =
+  /** Status 'setup' after an unpublish: briefing withdrawn. No role, no questions. */
+  | { type: 'withdrawn' }
+  /**
+   * Status 'published'. `role` is the viewer's own role. `traitorBriefing` is
+   * non-null ONLY when role === 'traitor' (contains correct answers). Faithful: null.
+   */
+  | {
+      type: 'briefing';
+      role: Role;
+      teamName: string;
+      teamColour: string;
+      teammates: string[];
+      traitorCount: number;
+      traitorBriefing: { questions: BriefingQuestion[]; questionsChanged: boolean } | null;
+    }
+  /** LOBBY. Rules are fetched from /api/rules/[code]. */
+  | { type: 'lobby'; teammates: string[] }
+  /** BRIEFING phase: "listen to the games master". */
+  | { type: 'listen'; traitorCount: number }
+  /**
+   * ROLES. `role` is own role (shown only while held). `replacementBriefing` is
+   * non-null ONLY for a replacement traitor; always null otherwise.
+   */
+  | {
+      type: 'role';
+      role: Role;
+      howToWin: string;
+      confirmed: boolean;
+      replacementBriefing: BriefingQuestion[] | null;
+    }
+  | { type: 'nextUp'; target: NextUpTarget; label: string }
+  /**
+   * QUESTION_DISCUSS / QUESTION_ANSWER. No correct answer. `aidCorrectIndex`
+   * is present ONLY for a living traitor with settings.answerAid on; absent otherwise.
+   * `readOnly` for jury/watchers/removed (no buttons, myAnswer null).
+   */
+  | {
+      type: 'question';
+      number: number;
+      round: RoundNo;
+      value: number;
+      text: string;
+      options: [string, string, string, string];
+      stage: 'discuss' | 'answer';
+      canAnswer: boolean;
+      myAnswer: OptionIndex | null;
+      readOnly: boolean;
+      aidCorrectIndex?: OptionIndex;
+    }
+  /** QUESTION_REVEAL. Correct answer now public. Own answer only. */
+  | {
+      type: 'questionResult';
+      number: number;
+      round: RoundNo;
+      text: string;
+      options: [string, string, string, string];
+      correctIndex: OptionIndex;
+      funFact: string | null;
+      myAnswer: OptionIndex | null;
+      /** null when readOnly. */
+      myCorrect: boolean | null;
+      readOnly: boolean;
+      teamCorrect: number;
+      teamLiving: number;
+      gainedDisplay: number;
+      potDisplay: number;
+    }
+  /** TABLE_DISCUSS (any table). Counts only. */
+  | {
+      type: 'tableDiscuss';
+      table: TableNo;
+      eligible: boolean;
+      skipReason: TableSkipReason | null;
+      history: HistoryItem[];
+    }
+  /**
+   * TABLE_VOTE / TABLE_REVOTE. `options` excludes the viewer. `voting` false =
+   * sit out (skipReason) or, in revote, team not tied (skipReason null).
+   * myVote is own vote only.
+   */
+  | {
+      type: 'vote';
+      table: TableNo;
+      stage: VoteStage;
+      voting: boolean;
+      skipReason: TableSkipReason | null;
+      options: { target: VoteTarget; label: string }[];
+      myVote: VoteTarget | null;
+    }
+  /** FINAL_DECISION. myChoice is own choice only. */
+  | { type: 'finalDecision'; eligible: boolean; skipReason: TableSkipReason | null; myChoice: FinalChoice | null }
+  /** FINAL_DECISION_REVEAL: every team's outcome together. */
+  | { type: 'finalDecisionReveal'; teams: { teamId: string; name: string; colour: string; outcome: 'end' | 'banish' | 'sits_out' }[] }
+  /**
+   * TABLE_REVEAL. `result` is null until the screen has reached this team's NAME
+   * beat. `banishedRole` is null until this team's ROLE beat.
+   */
+  | {
+      type: 'verdict';
+      table: TableNo;
+      voting: boolean;
+      result: {
+        tally: { label: string; votes: number }[];
+        banishedName: string | null;
+        banishedRole: Role | null;
+        youWereBanished: boolean;
+      } | null;
+    }
+  /** FINALE. myResult null until the LEADERBOARD beat. */
+  | { type: 'finale'; myResult: PlayerResultPublic | null }
+  /** ENDED. */
+  | { type: 'ended'; myResult: PlayerResultPublic; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective }
+  /** The host removed this player. */
+  | { type: 'removed' };
+
+export interface PlayerResultPublic {
+  /** Own role (the game is over). */
+  role: Role;
+  holdsDisplay: number;
+  rank: number | null;
+  won: boolean;
+  /** One line, e.g. "Your team finished clean. You share 812." */
+  line: string;
+  bestDetective: boolean;
+}
+
+/**
+ * Present iff the viewer is banished (not removed, not watcher). Lists only
+ * living players. `myRole` is the viewer's own (already public) role.
+ */
+export interface JuryPanel {
+  myRole: Role;
+  banishedAtTable: TableNo;
+  /** Faithful only: "you still share your team's result if it finishes clean". */
+  sharesTeamResult: boolean;
+  /** True until FINALE is entered. */
+  canPick: boolean;
+  /** publicTraitorCount minus traitors already revealed. */
+  maxPicks: number;
+  candidates: { id: string; name: string; teamId: string; teamName: string; colour: string }[];
+  myPicks: string[];
+}
+
+export interface PlayerView {
+  kind: 'player';
+  rev: number;
+  serverNow: Ms;
+  sessionName: string;
+  joinCode: string;
+  status: SessionStatus;
+  phase: Phase | null;
+  timer: PhaseTimer | null;
+  /** Own identity. Never contains role (role appears only inside specific screens). */
+  me: { id: string; name: string; teamId: string; status: PlayerStatus };
+  /** Header data: own team. */
+  myTeam: PublicTeam;
+  /** Teammates' names and public statuses (banished from their NAME beat). */
+  teammates: { id: string; name: string; status: PlayerStatus }[];
+  /** All teams, public data only (scoreboard). */
+  teams: PublicTeam[];
+  screen: PlayerScreen;
+  jury: JuryPanel | null;
+}
+
+export interface MovedResponse {
+  movedToAnotherDevice: true;
+  serverNow: Ms;
+}
+
+export interface UnchangedResponse {
+  unchanged: true;
+  rev: number;
+  serverNow: Ms;
+}
+
+export type PlayerPollResponse = PlayerView | UnchangedResponse | MovedResponse;
+
+// ---------------------------------------------------------------------------
+// ScreenView (big screen). Built by screenView(state, now). Also the ONLY input
+// to the coach's "say this" builder.
+// ---------------------------------------------------------------------------
+
+export type ScreenStage =
+  /** setup/published: "The game will start soon." */
+  | { type: 'notOpen' }
+  /** LOBBY: QR + code + teams filling up (names, joined flag = has claimed a device). */
+  | { type: 'lobby'; teams: { teamId: string; players: { name: string; joined: boolean }[] }[] }
+  /** BRIEFING: rules rendered; the screen cycles sections client-side across the timer. */
+  | { type: 'briefing'; rules: RulesTemplate }
+  | { type: 'roles'; traitorCount: number; confirmed: number; total: number }
+  | { type: 'nextUp'; target: NextUpTarget; label: string }
+  /** QUESTION_DISCUSS / QUESTION_ANSWER. No correct answer. `answered` only during answer stage (0 during discuss). */
+  | {
+      type: 'question';
+      number: number;
+      round: RoundNo;
+      value: number;
+      text: string;
+      options: [string, string, string, string];
+      stage: 'discuss' | 'answer';
+      teams: { teamId: string; answered: number; living: number }[];
+    }
+  /** QUESTION_REVEAL: correct answer and per-team counts (never who). */
+  | {
+      type: 'questionReveal';
+      number: number;
+      round: RoundNo;
+      value: number;
+      text: string;
+      options: [string, string, string, string];
+      correctIndex: OptionIndex;
+      funFact: string | null;
+      teams: { teamId: string; correct: number; living: number; gainedDisplay: number; potBeforeDisplay: number; potAfterDisplay: number }[];
+    }
+  | {
+      type: 'tableDiscuss';
+      table: TableNo;
+      teams: { teamId: string; eligible: boolean; skipReason: TableSkipReason | null; history: HistoryItem[] }[];
+    }
+  /** TABLE_VOTE / TABLE_REVOTE: counts of votes received only. `revoting` true for tied teams in a revote. */
+  | {
+      type: 'tableVote';
+      table: TableNo;
+      stage: VoteStage;
+      teams: { teamId: string; voting: boolean; revoting: boolean; skipReason: TableSkipReason | null; voted: number; living: number }[];
+    }
+  /**
+   * TABLE_REVEAL. `teams` holds only teams whose VOTES beat has been reached, and
+   * within each only the fields its beats have reached: tally from VOTES,
+   * banishedName/nobody from NAME, role from ROLE (undefined before).
+   */
+  | {
+      type: 'tableReveal';
+      table: TableNo;
+      beat: TableBeatKind;
+      currentTeamId: string | null;
+      teams: {
+        teamId: string;
+        tally: { label: string; votes: number }[];
+        nameShown: boolean;
+        banishedName?: string | null;
+        role?: Role;
+      }[];
+    }
+  | { type: 'finalDecision'; teams: { teamId: string; eligible: boolean; chosen: number; living: number }[] }
+  | { type: 'finalDecisionReveal'; teams: { teamId: string; outcome: 'end' | 'banish' | 'sits_out' }[] }
+  /**
+   * FINALE. Per-team fields appear only from their beat: `asked` from ASK,
+   * `traitorNames` from VERDICT ([] = clean), `heldBy` from POT. leaderboard from
+   * LEADERBOARD, winners flagged from WINNER, detective from DETECTIVE.
+   */
+  | {
+      type: 'finale';
+      beat: FinaleBeatKind;
+      currentTeamId: string | null;
+      teams: { teamId: string; asked: boolean; traitorNames?: string[]; heldBy?: 'team' | 'traitor' | 'traitors'; potDisplay: number }[];
+      leaderboard: PublicLeaderboardEntry[] | null;
+      showWinner: boolean;
+      detective: PublicDetective | null;
+    }
+  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective };
+
+export interface ScreenView {
+  kind: 'screen';
+  rev: number;
+  serverNow: Ms;
+  sessionName: string;
+  joinCode: string;
+  status: SessionStatus;
+  phase: Phase | null;
+  timer: PhaseTimer | null;
+  /** Scoreboard strip. */
+  teams: PublicTeam[];
+  /** null before START; the rules/briefing use settings count until then. */
+  publicTraitorCount: number | null;
+  /** Only roles already revealed. */
+  revealedRoles: RevealedRole[];
+  soundOn: boolean;
+  /** Round number for headers (null outside rounds). */
+  round: RoundNo | null;
+  stage: ScreenStage;
+}
+
+export type ScreenPollResponse = ScreenView | UnchangedResponse;
+
+// ---------------------------------------------------------------------------
+// Coach
+// ---------------------------------------------------------------------------
+
+export type CoachSeverity = 'info' | 'action' | 'problem';
+
+export type CoachAction =
+  | { kind: 'host_action'; label: string; action: HostAction }
+  | { kind: 'link'; label: string; href: string };
+
+export interface CoachMessage {
+  /** Deterministic id, e.g. 'missing:p_abc', 'disconnected:p_abc', 'two_left:t_1:2'. */
+  id: string;
+  severity: CoachSeverity;
+  text: string;
+  /** action/problem messages stay until resolved or dismissed. */
+  dismissable: boolean;
+  actions: CoachAction[];
+}
+
+export interface ChecklistItem {
+  id: 'roster' | 'teams' | 'questions' | 'mix' | 'rehearsal' | 'publish' | 'links';
+  label: string;
+  done: boolean;
+  /** The first not-done item. */
+  current: boolean;
+}
+
+export interface Projection {
+  /** lobbyBudgetSeconds + (projectedEndAt - startedAt)/1000 (or full schedule before start). */
+  projectedRunSeconds: number;
+  targetRunSeconds: number;
+  /** projected - target (positive = late). */
+  deltaSeconds: number;
+  projectedEndAt: Ms;
+  status: 'on_time' | 'late' | 'early';
+}
+
+export interface TimingFix {
+  /** Deterministic: derived from the changes, e.g. 'fix:tableDiscussSeconds=90,discussSeconds=30'. */
+  id: string;
+  label: string;
+  changes: Partial<Pick<Settings, TimerSettingKey>>;
+  projectedRunSecondsAfter: number;
+}
+
+export interface CoachOutput {
+  /** What the room is doing and how long is left. Never empty. */
+  now: string;
+  /** What happens next and whether the host must act. Never empty. */
+  next: string;
+  nextNeedsHost: boolean;
+  /** Lines to read aloud. Built ONLY from the ScreenView. Never empty in LOBBY..ENDED. */
+  sayThis: string[];
+  /** Private notes (names of slow players, etc.). */
+  forYourEyes: string[];
+  /** Excludes dismissed ids. */
+  messages: CoachMessage[];
+  /** Present in setup/published. */
+  checklist: ChecklistItem[] | null;
+  /** Present from LOBBY to FINALE. */
+  projection: Projection | null;
+  /** Present when projection.status === 'late'. */
+  fix: TimingFix | null;
+}
+
+// ---------------------------------------------------------------------------
+// HostView (console). Built by hostView(state, now). Host is fully trusted.
+// ---------------------------------------------------------------------------
+
+export interface HostPlayer {
+  id: string;
+  name: string;
+  teamId: string;
+  /** Console shows only behind hold-to-show. */
+  role: Role | null;
+  status: PlayerStatus;
+  /** '/play/<token>' or null before publish. Client prefixes window.location.origin. */
+  personalPath: string | null;
+  briefingOpenedAt: Ms | null;
+  joinedAt: Ms | null;
+  /** lastSeenAt within 40 s. */
+  connected: boolean;
+  lastSeenAt: Ms | null;
+  roleConfirmed: boolean;
+  addedLate: boolean;
+  replacementTraitor: boolean;
+  isBot: boolean;
+  banishedAtTable: TableNo | null;
+}
+
+/** Who has / has not acted in the current input phase. */
+export interface LivePanel {
+  kind: 'roles' | 'answers' | 'votes' | 'decisions' | null;
+  done: { playerId: string; name: string; teamId: string; detail: string | null }[];
+  waiting: { playerId: string; name: string; teamId: string }[];
+  /** QUESTION_ANSWER: live correct counts per team (console only). */
+  liveCorrect: { teamId: string; correct: number; living: number }[] | null;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  problems: string[];
+  warnings: string[];
+}
+
+export interface HostView {
+  kind: 'host';
+  rev: number;
+  serverNow: Ms;
+  session: {
+    id: string;
+    name: string;
+    status: SessionStatus;
+    joinCode: string;
+    /** '/screen/<screenToken>'. */
+    screenPath: string;
+    isRehearsal: boolean;
+    /** A big screen polled within the last 40 s. */
+    screenConnected: boolean;
+    createdAt: Ms;
+    lobbyOpenedAt: Ms | null;
+    startedAt: Ms | null;
+    endedAt: Ms | null;
+  };
+  settings: Settings;
+  /** Team/traitor counts in effect (defaults resolved). */
+  effective: { teamCount: number; traitorCount: number; defaultTeamCount: number; defaultTraitorCount: number };
+  /** Effective rules template (session override or default). */
+  rulesTemplate: RulesTemplate;
+  rulesIsDefault: boolean;
+  players: HostPlayer[];
+  teams: (Team & { potDisplay: number; living: number; memberIds: string[] })[];
+  questionPool: Question[];
+  slots: (string | null)[];
+  /** Locked when status !== 'setup'. */
+  questionsLocked: boolean;
+  playQuestions: PlayQuestion[] | null;
+  publish: PublishInfo | null;
+  publicTraitorCount: number | null;
+  /** "traitors briefed: 2 of 3" without naming them. */
+  traitorsBriefed: { opened: number; total: number };
+  linksOpened: { opened: number; total: number };
+  phase: PhaseState | null;
+  timer: PhaseTimer | null;
+  /** The current question (with correct answer) when in a QUESTION_* phase. */
+  currentQuestion: PlayQuestion | null;
+  live: LivePanel;
+  answers: Answer[];
+  votes: Vote[];
+  finalDecisions: FinalDecision[];
+  juryPicks: JuryPick[];
+  questionResults: QuestionResult[];
+  tables: TableRecord[];
+  finalResults: FinalResults | null;
+  /** Pending first, without `secret`. */
+  joinRequests: Omit<JoinRequest, 'secret'>[];
+  /** Label for the "next" button, e.g. "Open answers", "Reveal Red's vote". null = no next. */
+  nextLabel: string | null;
+  canUndo: boolean;
+  canPause: boolean;
+  canResume: boolean;
+  publishCheck: CheckResult;
+  startCheck: CheckResult;
+  coach: CoachOutput;
+  /** Last 200 log entries, newest last. */
+  log: LogEntry[];
+}
+
+export interface SessionSummary {
+  id: string;
+  name: string;
+  status: SessionStatus;
+  phase: Phase | null;
+  playerCount: number;
+  isRehearsal: boolean;
+  joinCode: string;
+  createdAt: Ms;
+  updatedAt: Ms;
+}
+
+// ---------------------------------------------------------------------------
+// Host actions: POST /api/host/sessions/[id]/action  body: HostActionRequest
+// ---------------------------------------------------------------------------
+
+export type HostAction =
+  // --- session / setup
+  | { type: 'rename_session'; name: string }
+  | { type: 'set_roster'; names: string[] }
+  | { type: 'add_player'; name: string; teamId?: string }
+  | { type: 'rename_player'; playerId: string; name: string }
+  | { type: 'remove_player'; playerId: string }
+  | { type: 'set_team_count'; teamCount: 2 | 3 | null }
+  | { type: 'update_team'; teamId: string; name?: string; colour?: string }
+  | { type: 'shuffle_teams' }
+  | { type: 'move_player'; playerId: string; teamId: string }
+  | { type: 'update_settings'; patch: Partial<Settings> }
+  | { type: 'set_rules_template'; template: RulesTemplate | null }
+  // --- questions (setup only)
+  | { type: 'load_question_set'; setId: string; mode: 'replace' | 'append' }
+  | { type: 'import_questions'; text: string; mode: 'replace' | 'append' }
+  | { type: 'upsert_question'; question: QuestionInput }
+  | { type: 'delete_question'; questionId: string }
+  | { type: 'set_slot'; slot: number; questionId: string | null }
+  | { type: 'move_slot'; from: number; to: number }
+  | { type: 'auto_fill_slots' }
+  // --- publishing
+  | { type: 'publish' }
+  | { type: 'unpublish' }
+  | { type: 'redraw_roles' }
+  | { type: 'appoint_replacement_traitor'; playerId?: string }
+  | { type: 'open_lobby' }
+  // --- running
+  | { type: 'start'; force?: boolean }
+  | { type: 'next' }
+  | { type: 'undo' }
+  | { type: 'pause' }
+  | { type: 'resume' }
+  | { type: 'add_time'; seconds?: number }
+  | { type: 'end_now' }
+  | { type: 'approve_rejoin'; requestId: string }
+  | { type: 'reject_rejoin'; requestId: string }
+  | { type: 'apply_coach_fix'; fixId: string }
+  | { type: 'dismiss_coach_message'; messageId: string };
+
+export interface HostActionRequest {
+  action: HostAction;
+}
+
+export interface HostActionResponse {
+  ok: true;
+  view: HostView;
+}
+
+// ---------------------------------------------------------------------------
+// Player actions: POST /api/play/action  body: PlayerActionRequest
+// headers: x-player-token, x-device-id
+// ---------------------------------------------------------------------------
+
+export type PlayerAction =
+  | { type: 'confirm_role' }
+  | { type: 'answer'; questionIndex: number; option: OptionIndex }
+  | { type: 'vote'; table: TableNo; stage: VoteStage; target: VoteTarget }
+  | { type: 'final_decision'; choice: FinalChoice }
+  | { type: 'jury_picks'; suspectIds: string[] };
+
+export interface PlayerActionRequest {
+  action: PlayerAction;
+}
+
+export interface PlayerActionResponse {
+  ok: true;
+  view: PlayerView;
+}
+
+/** POST /api/play/claim */
+export interface ClaimRequest {
+  deviceId: string;
+}
+export interface ClaimResponse {
+  ok: true;
+  view: PlayerView;
+}
+
+// ---------------------------------------------------------------------------
+// Other API bodies
+// ---------------------------------------------------------------------------
+
+/** POST /api/host/login */
+export interface HostLoginRequest {
+  passcode: string;
+}
+export interface OkResponse {
+  ok: true;
+}
+/** GET /api/host/me */
+export interface HostMeResponse {
+  authed: boolean;
+}
+
+/** GET /api/host/sessions */
+export interface SessionsListResponse {
+  sessions: SessionSummary[];
+}
+
+/** POST /api/host/sessions */
+export interface CreateSessionRequest {
+  name: string;
+  /** Copy this set into the pool (default: none; rehearsal always uses 'starter'). */
+  questionSetId?: string | null;
+  /** Create a rehearsal with simulated players (default 8, range 8-24). */
+  rehearsal?: { players?: number } | null;
+}
+export interface CreateSessionResponse {
+  sessionId: string;
+}
+
+/** POST /api/host/sessions/[id]/duplicate */
+export interface DuplicateSessionRequest {
+  name?: string;
+}
+
+/** GET /api/host/question-sets */
+export interface QuestionSetsListResponse {
+  sets: QuestionSetSummary[];
+}
+/** GET /api/host/question-sets/[id] */
+export interface QuestionSetResponse {
+  set: QuestionSet;
+}
+/** POST /api/host/question-sets: create (from questions, pasted text, or duplicate of fromSetId). */
+export interface CreateQuestionSetRequest {
+  name: string;
+  questions?: QuestionInput[];
+  pasteText?: string;
+  fromSetId?: string;
+}
+export interface CreateQuestionSetResponse {
+  id: string;
+  /** Row-level parse errors when pasteText was given. */
+  errors: ImportError[];
+}
+/** PUT /api/host/question-sets/[id] */
+export interface UpdateQuestionSetRequest {
+  name?: string;
+  questions?: QuestionInput[];
+}
+
+export interface ImportError {
+  /** 1-based line number in the pasted text. */
+  line: number;
+  message: string;
+}
+
+/** GET /api/join/[code]: public roster for the "pick your name" screen. */
+export interface JoinInfoResponse {
+  sessionName: string;
+  /** true when status is published, lobby or in_game. */
+  open: boolean;
+  players: { id: string; name: string; teamName: string; teamColour: string }[];
+}
+
+/** POST /api/join/[code] */
+export interface JoinRequestBody {
+  playerId: string;
+  deviceId: string;
+}
+export interface JoinRequestCreated {
+  requestId: string;
+  requestSecret: string;
+}
+
+/** GET /api/join/[code]/request/[requestId]?secret=... */
+export interface JoinRequestStatusResponse {
+  status: 'pending' | 'approved' | 'rejected';
+  /** Present only when approved: the player's personal token. */
+  playerToken?: string;
+}
+
+/** GET /api/rules and /api/rules/[code] */
+export interface RulesResponse {
+  /** null for the generic page. */
+  sessionName: string | null;
+  numbers: RulesNumbers;
+  /** Placeholders already substituted. */
+  rules: RulesTemplate;
+}
+
+// ---------------------------------------------------------------------------
+// Storage (implemented by A in src/lib/store/)
+// ---------------------------------------------------------------------------
+
+export interface StoredSession {
+  state: GameState;
+  version: number;
+}
+
+export interface Store {
+  getSession(sessionId: string): Promise<StoredSession | null>;
+  /** Writes newState with version = expectedVersion + 1 iff the stored version equals expectedVersion. Returns the new version, or null on conflict. */
+  casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null>;
+  /** Inserts with version 1. Throws DuplicateKeyError (name 'DuplicateKeyError') if id, join code or screen token exists. */
+  createSession(state: GameState): Promise<void>;
+  /** Deletes the session and its player tokens. */
+  deleteSession(sessionId: string): Promise<void>;
+  listSessions(): Promise<SessionSummary[]>;
+  findSessionIdByJoinCode(joinCode: string): Promise<string | null>;
+  findSessionIdByScreenToken(screenToken: string): Promise<string | null>;
+  findPlayerByToken(token: string): Promise<{ sessionId: string; playerId: string } | null>;
+  /** Replaces the session's token rows with exactly these. */
+  syncPlayerTokens(sessionId: string, tokens: { token: string; playerId: string }[]): Promise<void>;
+  /** User sets only; the starter set is added by the API layer. */
+  listQuestionSets(): Promise<QuestionSet[]>;
+  getQuestionSet(id: string): Promise<QuestionSet | null>;
+  saveQuestionSet(set: QuestionSet): Promise<void>;
+  deleteQuestionSet(id: string): Promise<void>;
+}
