@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyHostAction, applyPlayerAction, coach, hostView, QUICK_REHEARSAL_SETTINGS, tick } from '@/lib/engine';
+import { applyHostAction, applyPlayerAction, claimDevice, coach, hostView, QUICK_REHEARSAL_SETTINGS, tick, touchPlayer } from '@/lib/engine';
 import { mulberry32 } from '@/lib/engine/rng';
 import { Game, host, makeCtx, rehearsal, T0 } from './engine-helpers';
 
@@ -65,6 +65,29 @@ describe('rehearsal harness: auto play', () => {
     const bot2 = r.s.players[2];
     const bad = applyPlayerAction(r.s, bot2.id, null, { type: 'answer', questionIndex: 0, option: 0 }, makeCtx(1, r.now));
     expect(bad.ok).toBe(false);
+  });
+
+  it('bots with a connected phone (table view) still play while autoPlay is on, and answers end early', () => {
+    let { s } = startedRehearsal(7);
+    let now = T0;
+    for (const p of s.players) {
+      const r = claimDevice(s, p.id, `dev-${p.id}`, makeCtx(1, now));
+      if (!r.ok) throw new Error(r.message);
+      s = r.state;
+    }
+    const rng = mulberry32(7);
+    while (s.phase!.phase !== 'QUESTION_ANSWER') {
+      s = tick(s, (now += 1000), rng);
+      for (const p of s.players) s = touchPlayer(s, p.id, now) ?? s;
+    }
+    const entered = s.phase!.enteredAt;
+    while (s.phase!.phase === 'QUESTION_ANSWER') {
+      s = tick(s, (now += 1000), rng);
+      for (const p of s.players) s = touchPlayer(s, p.id, now) ?? s;
+      expect(s.players.every((p) => now - p.lastSeenAt! < 40_000)).toBe(true);
+    }
+    expect(s.answers.filter((a) => a.questionIndex === 0)).toHaveLength(8);
+    expect(s.phase!.enteredAt - entered).toBeLessThan(15_000);
   });
 
   it('set_auto_play and apply_quick_timings are rejected outside rehearsals', () => {

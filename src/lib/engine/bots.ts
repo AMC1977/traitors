@@ -3,7 +3,7 @@ import type { GameState, Ms, OptionIndex, Player, Rng } from '@/lib/types';
 import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordVote } from './playerActions';
 import { hash01, hash32, mulberry32, randInt, shuffle } from './rng';
 import { isRevoting, offeredOptions, teamTable } from './votes';
-import { EngineError, isConnected, maxPicks } from './util';
+import { EngineError, maxPicks } from './util';
 
 /**
  * Earliest point in a window at which a bot acts. TECH_SPEC 10 says 0.6; raised to 0.8 so that
@@ -99,7 +99,6 @@ export function botStep(s: GameState, now: Ms, rng?: Rng, dry = false): boolean 
   const elapsed = D - (endsAt - Math.min(now, endsAt));
   const due: { p: Player; at: Ms; u: number }[] = [];
   for (const p of task.candidates) {
-    if (p.activeDeviceId != null && isConnected(p, now)) continue;
     const u = BOT_U_MIN + (0.98 - BOT_U_MIN) * hash01(`${s.botSeed}:${ph.seq}:${p.id}`);
     if (elapsed >= u * D) due.push({ p, at: Math.floor(endsAt - (1 - u) * D), u });
   }
