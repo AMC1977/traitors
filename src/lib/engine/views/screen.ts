@@ -12,6 +12,10 @@ import {
   publicDetective,
   publicLeaderboard,
   publicSpread,
+  splitStealOutcomeShown,
+  splitStealPartyRows,
+  splitStealRevealRows,
+  splitStealWinnerLabels,
   tiebreakRevealParties,
   tiebreakWinnerLabels,
   publicRole,
@@ -261,6 +265,39 @@ function stageOf(state: GameState): ScreenStage {
         funFact: tb?.question.funFact ?? null,
         parties: tiebreakRevealParties(state),
         winnerLabels: tiebreakWinnerLabels(state),
+      };
+    }
+    case 'SPLITSTEAL_TALK':
+      return {
+        type: 'splitStealTalk',
+        jackpot: state.splitSteal?.jackpotDisplay ?? 0,
+        parties: splitStealPartyRows(state).map((p) => ({ key: p.key, kind: p.kind, label: p.label, colour: p.colour, display: p.display })),
+      };
+    case 'SPLITSTEAL_CHOOSE':
+      return {
+        type: 'splitStealChoose',
+        jackpot: state.splitSteal?.jackpotDisplay ?? 0,
+        parties: splitStealPartyRows(state).map((p) => ({
+          key: p.key,
+          kind: p.kind,
+          label: p.label,
+          colour: p.colour,
+          chosen: p.chosen,
+          eligible: p.eligible,
+        })),
+      };
+    case 'SPLITSTEAL_REVEAL': {
+      const beat = ph.splitStealBeats?.[ph.beatIndex ?? 0];
+      const shown = splitStealOutcomeShown(state);
+      return {
+        type: 'splitStealReveal',
+        beat: beat?.kind ?? 'JACKPOT',
+        currentPartyKey: beat?.partyKey ?? null,
+        jackpot: state.splitSteal?.jackpotDisplay ?? 0,
+        parties: splitStealRevealRows(state),
+        outcome: shown ? state.splitSteal!.outcome : null,
+        winnerLabels: splitStealWinnerLabels(state),
+        crownPassedTo: shown ? state.splitSteal!.crownPassedTo : null,
       };
     }
     case 'ENDED':

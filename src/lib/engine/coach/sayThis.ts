@@ -31,7 +31,10 @@ export function sayThis(screen: ScreenView): string[] {
       lines.push('Press "got it" when you have seen it.');
       break;
     case 'nextUp':
-      if (st.target.kind === 'tiebreak') {
+      if (st.target.kind === 'splitsteal') {
+        lines.push('We have a tie for first place!');
+        lines.push('Time for split or steal.');
+      } else if (st.target.kind === 'tiebreak') {
         lines.push('We have a tie for first place!');
         lines.push('One tie-break question decides it. Closest guess wins.');
       } else {
@@ -165,6 +168,37 @@ export function sayThis(screen: ScreenView): string[] {
         case 'DETECTIVE':
           lines.push(...detectiveLines(st.detective));
           break;
+      }
+      break;
+    }
+    case 'splitStealTalk': {
+      const secs = screen.timer?.durationMs != null ? Math.round(screen.timer.durationMs / 1000) : 75;
+      lines.push(
+        `It's a tie. Between them they hold ${formatNumber(st.jackpot)} points. You have ${secs} seconds to convince each other. Then you choose, in secret: split or steal.`,
+      );
+      lines.push(`In the showdown: ${joinNames(st.parties.map((p) => p.label))}.`);
+      break;
+    }
+    case 'splitStealChoose':
+      lines.push('Choose now, in secret: split or steal.');
+      lines.push('If everyone splits, you share. If one steals, they take it all. If more than one steals, the stealers get nothing.');
+      break;
+    case 'splitStealReveal': {
+      const cur = st.parties.find((p) => p.key === st.currentPartyKey);
+      if (st.beat === 'JACKPOT') {
+        lines.push(`The jackpot is ${formatNumber(st.jackpot)} points. Let's see what you chose.`);
+      } else if (st.beat === 'CHOICE' && cur && cur.decision) {
+        lines.push(cur.decision === 'steal' ? `${cur.label} steals!` : `${cur.label} chooses to split.`);
+      } else if (st.beat === 'OUTCOME') {
+        if (st.outcome === 'all_split') lines.push(`Everyone split. ${joinNames(st.parties.map((p) => p.label))} share the win.`);
+        else if (st.outcome === 'one_steals') lines.push(`${joinNames(st.winnerLabels ?? [])} takes the whole jackpot of ${formatNumber(st.jackpot)}!`);
+        else if (st.outcome === 'splitter_takes') lines.push(`The stealers get nothing. ${joinNames(st.winnerLabels ?? [])} takes the jackpot.`);
+        else if (st.outcome === 'all_steal') {
+          lines.push('Everyone stole, so everyone gets nothing.');
+          if (st.crownPassedTo && st.crownPassedTo.length === 1) lines.push(`The crown passes to ${st.crownPassedTo[0]}.`);
+          else if (st.crownPassedTo && st.crownPassedTo.length > 1) lines.push(`The crown passes to ${joinNames(st.crownPassedTo)}, who are tied. A tie-break question decides it.`);
+          else lines.push('Nobody wins this time.');
+        }
       }
       break;
     }

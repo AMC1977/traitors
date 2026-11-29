@@ -149,3 +149,90 @@ export function TiebreakSetup({ view, act }: TabProps) {
     </div>
   );
 }
+
+const OUTCOME_TEXT: Record<string, string> = {
+  all_split: 'Everyone split: the jackpot is shared.',
+  one_steals: 'One party stole and takes the whole jackpot.',
+  splitter_takes: 'Two or more stole, so the splitter takes the jackpot.',
+  all_steal: 'Everyone stole: nobody gets the jackpot.',
+};
+
+/** Split-or-steal showdown: parties, every member's pick (host only), decisions and payouts. */
+export function SplitStealPanel({ view }: { view: HostView }) {
+  const ss = view.splitSteal;
+  if (!ss) return null;
+  const name = nameLookup(view);
+  const resultOf = new Map((ss.results ?? []).map((r) => [r.key, r]));
+  return (
+    <div className={s.card}>
+      <div className={s.row}>
+        <h2 className={s.h2} style={{ margin: 0 }}>Split or steal</h2>
+        <span className={s.badgeGold}>Jackpot {ss.jackpotDisplay}</span>
+        {view.finalResults?.decidedBy === 'split_steal' && <span className={s.badgeGold}>Decided the win</span>}
+      </div>
+      <table className={s.table} style={{ marginTop: 8 }}>
+        <thead>
+          <tr>
+            <th>Party</th>
+            <th>Points in</th>
+            <th>Picks</th>
+            <th>Decision</th>
+            <th>Payout</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ss.parties.map((p) => {
+            const r = resultOf.get(p.key);
+            const picks = p.memberIds.map((id) => ({ id, pick: ss.picks.find((x) => x.playerId === id) }));
+            const won = ss.winnerKeys?.includes(p.key);
+            return (
+              <tr key={p.key}>
+                <td>
+                  <span className={s.row}>
+                    <TeamDot colour={p.colour} />
+                    {p.label}
+                    {p.kind === 'traitor' && <span className={s.badge}>traitor</span>}
+                    {won && <span className={s.badgeGold}>Winner</span>}
+                  </span>
+                </td>
+                <td>{p.display}</td>
+                <td className={s.small}>
+                  {picks.map(({ id, pick }) => (
+                    <span key={id} style={{ marginRight: 8, whiteSpace: 'nowrap' }}>
+                      {name(id)}{' '}
+                      {pick ? (
+                        <strong className={pick.choice === 'steal' ? s.roleTraitor : s.correctCell}>{pick.choice}</strong>
+                      ) : (
+                        <span className={s.muted}>no pick</span>
+                      )}
+                    </span>
+                  ))}
+                </td>
+                <td>
+                  {r ? (
+                    <>
+                      <strong className={r.decision === 'steal' ? s.roleTraitor : s.correctCell}>{r.decision.toUpperCase()}</strong>{' '}
+                      <span className={`${s.muted} ${s.small}`}>
+                        ({r.steals} of {r.chose} chose steal)
+                      </span>
+                    </>
+                  ) : (
+                    ''
+                  )}
+                </td>
+                <td>{r ? r.payoutDisplay : ''}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {ss.outcome && <p style={{ margin: '8px 0 0' }}>{OUTCOME_TEXT[ss.outcome] ?? ss.outcome}</p>}
+      {ss.crownPassedTo && ss.crownPassedTo.length > 0 && (
+        <p className={s.muted} style={{ margin: '4px 0 0' }}>
+          The crown passes to {ss.crownPassedTo.join(', ')}.
+        </p>
+      )}
+      <p className={`${s.muted} ${s.small}`}>A team steals only if a strict majority of those who chose picked steal. A traitor with no pick splits.</p>
+    </div>
+  );
+}

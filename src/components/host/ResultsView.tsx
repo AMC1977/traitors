@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { OkResponse, TallyEntry } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
-import { TiebreakPanel } from './Tiebreak';
+import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { nameLookup, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import s from './host.module.css';
 
@@ -65,7 +65,12 @@ export function ResultsView({ view }: TabProps) {
         <div className={s.grid2}>
           <div className={s.card}>
             <h2 className={s.h2}>
-              Leaderboard {fr.decidedByTiebreak && <span className={s.badgeGold}>decided by the tie-break</span>}
+              Leaderboard{' '}
+              {fr.decidedBy === 'split_steal' ? (
+                <span className={s.badgeGold}>tie settled by split or steal</span>
+              ) : (fr.decidedBy === 'number' || fr.decidedByTiebreak) ? (
+                <span className={s.badgeGold}>decided by the tie-break</span>
+              ) : null}
             </h2>
             {fr.leaderboard.map((e, i) => (
               <div key={i} className={s.leaderRow}>
@@ -113,6 +118,7 @@ export function ResultsView({ view }: TabProps) {
         </div>
       )}
 
+      <SplitStealPanel view={view} />
       <TiebreakPanel view={view} />
 
       {view.questionResults.length > 0 && (

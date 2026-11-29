@@ -206,4 +206,59 @@ describe('phone screens', () => {
     expect(inferCorrect({ A: 2, B: 2, C: 0, D: 0, none: 0 }, 2)).toBeNull();
     expect(inferCorrect({ A: 2, B: 0, C: 0, D: 0, none: 2 }, 0)).toBeNull();
   });
+
+  it('split or steal screens render; team member and lone traitor look the same', () => {
+    const parties = [
+      { key: 't_1', kind: 'team' as const, label: 'Red', colour: '#e5484d' },
+      { key: 'p_9', kind: 'traitor' as const, label: 'Bo', colour: '#3e63dd' },
+    ];
+    const talk = (partyLabel: string | null, inParty = true): PlayerScreen => ({
+      type: 'splitStealTalk',
+      inParty,
+      partyLabel,
+      partyKey: parties.find((p) => p.label === partyLabel)?.key ?? null,
+      jackpot: 1600,
+      parties: parties.map((p) => ({ ...p, display: 800 })),
+    });
+    const choose = (partyLabel: string, myChoice: 'split' | 'steal' | null): PlayerScreen => ({
+      type: 'splitStealChoose',
+      inParty: true,
+      partyLabel,
+      partyKey: parties.find((p) => p.label === partyLabel)?.key ?? null,
+      canChoose: true,
+      myChoice,
+      jackpot: 1600,
+      parties: parties.map((p) => ({ ...p, chosen: 1, eligible: p.kind === 'team' ? 3 : 1 })),
+    });
+    expect(render(view(talk('Red')))).toMatch(/in the showdown/);
+    expect(render(view(talk(null, false)))).toMatch(/Watch the big screen/);
+    expect(render(view({ ...choose('Red', null), inParty: false } as PlayerScreen))).toMatch(/Watch the big screen/);
+
+    const team = render(view(choose('Red', 'steal')));
+    const lone = render(view(choose('Bo', 'steal')));
+    expect(team).toMatch(/Your choice: STEAL/);
+    expect(team).toMatch(/more than half of you/);
+    // Same markup apart from the reserved team-rule line being visible or hidden.
+    const norm = (h: string) => h.replace(/visibility:(visible|hidden)/g, 'V').replace(/aria-hidden="(true|false)"/g, 'A');
+    expect(norm(lone)).toBe(norm(team));
+    expect(lone).toMatch(/visibility:hidden/);
+    expect(team).not.toMatch(/traitor|faithful/i);
+
+    const reveal: PlayerScreen = {
+      type: 'splitStealReveal',
+      jackpot: 1600,
+      parties: [
+        { key: 't_1', kind: 'team', label: 'Red', colour: '#e5484d', shown: true, decision: 'split', payoutDisplay: 0 },
+        { key: 'p_9', kind: 'traitor', label: 'Bo', colour: '#3e63dd', shown: false, decision: null, payoutDisplay: null },
+      ],
+      outcome: 'one_steals',
+      youWon: false,
+      myHolding: 0,
+    };
+    const rh = render(view(reveal));
+    expect(rh).toMatch(/SPLIT/);
+    expect(rh).not.toMatch(/Bo</);
+    expect(rh).toMatch(/stealer takes the lot/);
+    expect(rh).toMatch(/You now hold/);
+  });
 });

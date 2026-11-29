@@ -63,6 +63,12 @@ export type Phase =
   | 'TIEBREAK_QUESTION'
   /** Beats: ANSWER, one GUESS per tied party, WINNER. Then FINALE resumes at its WINNER beat. */
   | 'TIEBREAK_REVEAL'
+  /** Split or steal (2-3 parties tied for first, tieMode 'split_steal'): parties talk out loud. */
+  | 'SPLITSTEAL_TALK'
+  /** Each eligible player secretly chooses split or steal. */
+  | 'SPLITSTEAL_CHOOSE'
+  /** Beats: JACKPOT, one CHOICE per party (leaderboard order), OUTCOME. Then WINNER/DETECTIVE (or the number tie-break if the crown passes to a tie). */
+  | 'SPLITSTEAL_REVEAL'
   | 'ENDED';
 
 export type RoundNo = 1 | 2 | 3;
@@ -115,6 +121,11 @@ export interface Settings {
   finaleBeatSeconds: number; // 10
   /** Tie-break question window (only when first place is tied). */
   tiebreakSeconds: number; // 30
+  /** How a tie for first is settled: split-or-steal showdown (2-3 parties) or the number question. */
+  tieMode: 'split_steal' | 'number'; // 'split_steal'
+  /** Split or steal: talking time, then the secret choice window. */
+  splitStealTalkSeconds: number; // 75
+  splitStealChooseSeconds: number; // 15
 
   /** Points for a round 1/2 question. Setup only. */
   baseQuestionValue: number; // 100
@@ -444,6 +455,8 @@ export interface FinalResults {
   players: PlayerFinalResult[];
   /** True once a tie for first place was settled by the tie-break question. */
   decidedByTiebreak?: boolean;
+  /** How the winner was decided when first place was tied (absent/null = no tie). */
+  decidedBy?: 'split_steal' | 'number' | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +513,58 @@ export interface TiebreakState {
   winnerKeys: string[] | null;
 }
 
+export type SplitStealChoice = 'split' | 'steal';
+
+/** A party in the showdown (same shape as a tie-break party) with its points going in. */
+export interface SplitStealParty extends TiebreakParty {
+  points: Fraction;
+  display: number;
+}
+
+/** SERVER/HOST ONLY, forever. One per player; changeable until the window closes. */
+export interface SplitStealPick {
+  playerId: string;
+  choice: SplitStealChoice;
+  at: Ms;
+}
+
+export interface SplitStealPartyResult {
+  key: string;
+  /** Team: steal only if steal votes are more than half of its living members (no-shows count as split). Traitor: own pick (none = split). */
+  decision: SplitStealChoice;
+  chose: number;
+  steals: number;
+  payout: Fraction;
+  payoutDisplay: number;
+}
+
+/**
+ * all_split: everyone keeps an equal share (shared win). one_steals: the stealer takes the jackpot.
+ * splitter_takes: 2+ stole, the splitter(s) take the jackpot. all_steal: all hold 0; the crown passes on.
+ */
+export type SplitStealOutcome = 'all_split' | 'one_steals' | 'splitter_takes' | 'all_steal';
+
+export interface SplitStealState {
+  parties: SplitStealParty[];
+  jackpot: Fraction;
+  jackpotDisplay: number;
+  picks: SplitStealPick[];
+  /** Set when SPLITSTEAL_CHOOSE closes. */
+  results: SplitStealPartyResult[] | null;
+  outcome: SplitStealOutcome | null;
+  /** Winning leaderboard keys after the showdown ([] = nobody; with a tied crown pass, set by the number tie-break). */
+  winnerKeys: string[] | null;
+  /** all_steal only: the entries the crown passed to (labels). */
+  crownPassedTo: string[] | null;
+}
+
+export type SplitStealBeatKind = 'JACKPOT' | 'CHOICE' | 'OUTCOME';
+export interface SplitStealBeat {
+  kind: SplitStealBeatKind;
+  /** Set for CHOICE. */
+  partyKey: string | null;
+}
+
 export type TiebreakBeatKind = 'ANSWER' | 'GUESS' | 'WINNER';
 export interface TiebreakBeat {
   kind: TiebreakBeatKind;
@@ -516,7 +581,9 @@ export type NextUpTarget =
   | { kind: 'table'; table: TableNo }
   | { kind: 'finale' }
   /** "We have a tie!" card before TIEBREAK_QUESTION. */
-  | { kind: 'tiebreak' };
+  | { kind: 'tiebreak' }
+  /** "We have a tie!" card before SPLITSTEAL_TALK. */
+  | { kind: 'splitsteal' };
 
 export type TableBeatKind = 'INTRO' | 'VOTES' | 'NAME' | 'PAUSE' | 'ROLE';
 export interface TableBeat {
@@ -564,6 +631,8 @@ export interface PhaseState {
   beatIndex: number | null;
   /** For TIEBREAK_REVEAL. */
   tiebreakBeats?: TiebreakBeat[] | null;
+  /** For SPLITSTEAL_REVEAL. */
+  splitStealBeats?: SplitStealBeat[] | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -716,8 +785,10 @@ export interface GameState {
   botSeed: number;
   /** The tie-break question (host-set, or drawn from the bank at publish). Absent in older sessions. */
   tiebreakQuestion?: TiebreakQuestion | null;
-  /** Present from FINALE entry when first place is tied. */
+  /** Present from FINALE entry when first place is tied and the number question settles it. */
   tiebreak?: TiebreakState | null;
+  /** Present from FINALE entry when 2-3 parties tie for first and tieMode is 'split_steal'. */
+  splitSteal?: SplitStealState | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,6 +1082,47 @@ export type PlayerScreen =
       /** True when the viewer is in a winning party (null until WINNER). */
       youWon: boolean | null;
     }
+  /** SPLITSTEAL_TALK. inParty: the viewer chooses for (part of) a tied party. */
+  | {
+      type: 'splitStealTalk';
+      inParty: boolean;
+      partyLabel: string | null;
+      /** Key of the viewer's own party (matches parties[].key), or null. */
+      partyKey: string | null;
+      jackpot: number;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; display: number }[];
+    }
+  /** SPLITSTEAL_CHOOSE. myChoice is own only; parties show "locked in" counts, never choices. */
+  | {
+      type: 'splitStealChoose';
+      inParty: boolean;
+      partyLabel: string | null;
+      /** Key of the viewer's own party (matches parties[].key), or null. */
+      partyKey: string | null;
+      canChoose: boolean;
+      myChoice: SplitStealChoice | null;
+      jackpot: number;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; chosen: number; eligible: number }[];
+    }
+  /** SPLITSTEAL_REVEAL. decision from the party's CHOICE beat; payouts, outcome, youWon, myHolding from OUTCOME. */
+  | {
+      type: 'splitStealReveal';
+      jackpot: number;
+      parties: {
+        key: string;
+        kind: 'team' | 'traitor';
+        label: string;
+        colour: string;
+        shown: boolean;
+        decision: SplitStealChoice | null;
+        payoutDisplay: number | null;
+      }[];
+      outcome: SplitStealOutcome | null;
+      /** null until OUTCOME. */
+      youWon: boolean | null;
+      /** What the viewer now holds; null until OUTCOME. */
+      myHolding: number | null;
+    }
   /** The host removed this player. */
   | { type: 'removed' };
 
@@ -1187,6 +1299,39 @@ export type ScreenStage =
       funFact: string | null;
       parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; shown: boolean; guess: number | null; distance: number | null }[];
       winnerLabels: string[] | null;
+    }
+  /** SPLITSTEAL_TALK: the parties and the jackpot (sum of their points). */
+  | {
+      type: 'splitStealTalk';
+      jackpot: number;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; display: number }[];
+    }
+  /** SPLITSTEAL_CHOOSE: per party how many have locked in. Never a choice. */
+  | {
+      type: 'splitStealChoose';
+      jackpot: number;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; chosen: number; eligible: number }[];
+    }
+  /** SPLITSTEAL_REVEAL: decisions per CHOICE beat; payouts, outcome and winners from OUTCOME. */
+  | {
+      type: 'splitStealReveal';
+      beat: SplitStealBeatKind;
+      currentPartyKey: string | null;
+      jackpot: number;
+      parties: {
+        key: string;
+        kind: 'team' | 'traitor';
+        label: string;
+        colour: string;
+        shown: boolean;
+        decision: SplitStealChoice | null;
+        payoutDisplay: number | null;
+      }[];
+      outcome: SplitStealOutcome | null;
+      /** Winners after the showdown (from OUTCOME); [] = nobody; null before OUTCOME or while a number tie-break must decide. */
+      winnerLabels: string[] | null;
+      /** all_steal: who the crown passed to (from OUTCOME). */
+      crownPassedTo: string[] | null;
     };
 
 export interface ScreenView {
@@ -1387,6 +1532,8 @@ export interface HostView {
   tiebreak: TiebreakState | null;
   /** The built-in tie-break bank, for the picker. */
   tiebreakBank: TiebreakQuestion[];
+  /** Split-or-steal showdown state, including every member's choice (host only). */
+  splitSteal: SplitStealState | null;
   /** Last 200 log entries, newest last. */
   log: LogEntry[];
 }
@@ -1454,7 +1601,9 @@ export type HostAction =
   // --- tie-break question (setup only). null = clear (a bank question is drawn at publish).
   | { type: 'set_tiebreak_question'; question: { text: string; answer: number; unit?: string; funFact?: string } | null }
   /** Copy a bank question (by id), or a random one when questionId is absent/null. */
-  | { type: 'pick_tiebreak_question'; questionId?: string | null };
+  | { type: 'pick_tiebreak_question'; questionId?: string | null }
+  /** Any status before the finale is entered (also settable via update_settings { tieMode }). */
+  | { type: 'set_tie_mode'; mode: 'split_steal' | 'number' };
 
 export interface HostActionRequest {
   action: HostAction;
@@ -1477,7 +1626,9 @@ export type PlayerAction =
   | { type: 'final_decision'; choice: FinalChoice }
   | { type: 'jury_picks'; suspectIds: string[] }
   /** TIEBREAK_QUESTION, tied parties only. Finite, |value| <= 1e12. Changeable until the window closes. */
-  | { type: 'tiebreak_guess'; value: number };
+  | { type: 'tiebreak_guess'; value: number }
+  /** SPLITSTEAL_CHOOSE, tied parties only. Changeable until the window closes. */
+  | { type: 'split_steal_choice'; choice: SplitStealChoice };
 
 export interface PlayerActionRequest {
   action: PlayerAction;

@@ -11,6 +11,7 @@ import type {
 } from '@/lib/types';
 import { display } from '../fraction';
 import { nextUpLabel, tiebreakPending } from '../phases';
+import { splitStealPending } from '../splitsteal';
 import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
 import { windowOpen } from '../playerActions';
@@ -25,6 +26,10 @@ import {
   publicRole,
   publicSpread,
   publicTeams,
+  splitStealOutcomeShown,
+  splitStealPartyRows,
+  splitStealRevealRows,
+  splitStealWinnerLabels,
   reached,
   tiebreakRevealParties,
   tiebreakWinnerLabels,
@@ -56,7 +61,7 @@ function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic 
   } else {
     line = `Your team finished clean. You share ${holds}.`;
   }
-  const tiePending = tiebreakPending(state) && r?.rank === 1;
+  const tiePending = (tiebreakPending(state) || splitStealPending(state)) && r?.rank === 1;
   if (tiePending) line += ' You are tied for first: a tie-break question decides it.';
   else if (r?.won) line += ' You won!';
   const won = tiePending ? false : r?.won ?? false;
@@ -250,6 +255,45 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         })),
         winnerLabels: winners,
         youWon: winners == null ? null : state.finalResults?.players.find((x) => x.playerId === me.id)?.won ?? false,
+      };
+    }
+    case 'SPLITSTEAL_TALK':
+    case 'SPLITSTEAL_CHOOSE': {
+      const ss = state.splitSteal;
+      const party = ss && me.status === 'active' ? ss.parties.find((p) => p.memberIds.includes(me.id)) ?? null : null;
+      const rows = splitStealPartyRows(state);
+      if (ph.phase === 'SPLITSTEAL_TALK') {
+        return {
+          type: 'splitStealTalk',
+          inParty: party != null,
+          partyLabel: party ? party.label : null,
+          partyKey: party ? party.key : null,
+          jackpot: ss?.jackpotDisplay ?? 0,
+          parties: rows.map((p) => ({ key: p.key, kind: p.kind, label: p.label, colour: p.colour, display: p.display })),
+        };
+      }
+      const mine = party ? ss!.picks.find((x) => x.playerId === me.id) : undefined;
+      return {
+        type: 'splitStealChoose',
+        inParty: party != null,
+        partyLabel: party ? party.label : null,
+        partyKey: party ? party.key : null,
+        canChoose: party != null && windowOpen(ph, now),
+        myChoice: mine ? mine.choice : null,
+        jackpot: ss?.jackpotDisplay ?? 0,
+        parties: rows.map((p) => ({ key: p.key, kind: p.kind, label: p.label, colour: p.colour, chosen: p.chosen, eligible: p.eligible })),
+      };
+    }
+    case 'SPLITSTEAL_REVEAL': {
+      const shown = splitStealOutcomeShown(state);
+      const r = state.finalResults?.players.find((x) => x.playerId === me.id);
+      return {
+        type: 'splitStealReveal',
+        jackpot: state.splitSteal?.jackpotDisplay ?? 0,
+        parties: splitStealRevealRows(state),
+        outcome: shown ? state.splitSteal!.outcome : null,
+        youWon: shown ? (splitStealWinnerLabels(state) == null ? false : r?.won ?? false) : null,
+        myHolding: shown ? r?.display ?? 0 : null,
       };
     }
     case 'ENDED':

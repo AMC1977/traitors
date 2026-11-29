@@ -371,6 +371,18 @@ function SettingsTab({ view, act }: TabProps) {
             </label>
           </div>
           {!setup && <p className={`${s.muted} ${s.small}`}>Traitor count and points are fixed once the briefings are published.</p>}
+          <label className={s.label}>
+            If first place is tied
+            <select
+              className={s.select}
+              disabled={ended || view.phase?.phase === 'FINALE' || !!view.finalResults}
+              value={st.tieMode}
+              onChange={(e) => act({ type: 'set_tie_mode', mode: e.target.value as 'split_steal' | 'number' })}
+            >
+              <option value="split_steal">Split or steal (2 or 3 tied)</option>
+              <option value="number">Number question (closest guess)</option>
+            </select>
+          </label>
           {view.session.isRehearsal && (
             <div className={s.row}>
               <QuickTimingsButton view={view} act={act} />
@@ -395,6 +407,24 @@ function SettingsTab({ view, act }: TabProps) {
                 </td>
               </tr>
             ))}
+            <tr>
+              <td>Split or steal: talking time</td>
+              <td>
+                <NumberField value={st.splitStealTalkSeconds} min={10} max={600} disabled={ended} onCommit={(v) => patch({ splitStealTalkSeconds: v })} />
+              </td>
+            </tr>
+            <tr>
+              <td>Split or steal: secret choice</td>
+              <td>
+                <NumberField value={st.splitStealChooseSeconds} min={5} max={120} disabled={ended} onCommit={(v) => patch({ splitStealChooseSeconds: v })} />
+              </td>
+            </tr>
+            <tr>
+              <td>Tie-break number question</td>
+              <td>
+                <NumberField value={st.tiebreakSeconds} min={5} max={300} disabled={ended} onCommit={(v) => patch({ tiebreakSeconds: v })} />
+              </td>
+            </tr>
             <tr>
               <td>Lobby allowance (counted in the run length)</td>
               <td>

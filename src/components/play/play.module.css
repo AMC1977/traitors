@@ -607,3 +607,42 @@
   outline: none;
   border-color: var(--accent);
 }
+
+/* Split or steal */
+.ssButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ssBtn {
+  min-height: 140px;
+  border-radius: 20px;
+  border: 4px solid transparent;
+  font: inherit;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.ssBtn:disabled {
+  cursor: default;
+}
+.ssSplit {
+  background: #1f7a4d;
+}
+.ssSteal {
+  background: #b4232a;
+}
+.ssOn {
+  opacity: 1;
+  border-color: #fff;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 24px rgba(255, 255, 255, 0.35);
+}
+.reserved {
+  min-height: 2.8em;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}

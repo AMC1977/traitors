@@ -10,7 +10,7 @@ import type {
 import { STARTER_SET } from '@/lib/questions/starter';
 import { computeFix, nominalRunSeconds } from './coach/projection';
 import { advance, undoCutoffs } from './phases';
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordTiebreakGuess, recordVote } from './playerActions';
+import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordSplitStealChoice, recordTiebreakGuess, recordVote } from './playerActions';
 import { bankQuestion, pickBankQuestion } from './tiebreak';
 import { appointReplacement, openLobby, publish, redrawRoles, unpublish } from './publish';
 import {
@@ -29,6 +29,7 @@ import {
   setTeamCount,
   shuffleTeams,
   startCheck,
+  assertTieModeChangeable,
   updateSettings,
   updateTeam,
   upsertQuestion,
@@ -83,7 +84,11 @@ export function canUndo(s: GameState): boolean {
   const newGuess = (s.tiebreak?.guesses ?? []).some(
     (g) => g.at >= since && !snapGuesses.some((h) => h.playerId === g.playerId && h.at === g.at && h.value === g.value),
   );
-  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess);
+  const snapPicks = snap.splitSteal?.picks ?? [];
+  const newChoice = (s.splitSteal?.picks ?? []).some(
+    (c) => c.at >= since && !snapPicks.some((d) => d.playerId === c.playerId && d.at === c.at && d.choice === c.choice),
+  );
+  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice);
 }
 
 function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
@@ -371,6 +376,13 @@ function hostDispatch(
       addLog(s, now, 'set_tiebreak_question', ctx.actor, { cleared: q === null });
       return s;
     }
+    case 'set_tie_mode': {
+      if (action.mode !== 'split_steal' && action.mode !== 'number') bail('validation', 'mode must be split_steal or number');
+      assertTieModeChangeable(s);
+      s.settings = { ...s.settings, tieMode: action.mode };
+      addLog(s, now, 'set_tie_mode', ctx.actor, { mode: action.mode });
+      return s;
+    }
     case 'pick_tiebreak_question': {
       if (s.status !== 'setup') bail('wrong_status', 'The tie-break question is locked once the briefings are published');
       const q = action.questionId != null ? bankQuestion(action.questionId) : pickBankQuestion(ctx.rng);
@@ -452,6 +464,9 @@ export function applyPlayerAction(
         break;
       case 'tiebreak_guess':
         recordTiebreakGuess(s, p, action.value, ctx.now, actor);
+        break;
+      case 'split_steal_choice':
+        recordSplitStealChoice(s, p, action.choice, ctx.now, actor);
         break;
       default:
         bail('bad_request', 'Unknown action');

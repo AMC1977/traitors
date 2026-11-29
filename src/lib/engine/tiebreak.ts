@@ -41,7 +41,11 @@ export function bankQuestion(id: string): TiebreakQuestion | null {
 
 /** The tie-break state when first place is tied, else null. */
 export function buildTiebreak(s: GameState, fr: FinalResults): TiebreakState | null {
-  const tied = fr.leaderboard.filter((e) => e.rank === 1);
+  return buildTiebreakFor(s, fr.leaderboard.filter((e) => e.rank === 1));
+}
+
+/** Number tie-break among the given (tied) entries; null when fewer than two. */
+export function buildTiebreakFor(s: GameState, tied: LeaderboardEntry[]): TiebreakState | null {
   if (tied.length < 2) return null;
   const question = s.tiebreakQuestion ?? { ...TIEBREAK_QUESTIONS[hash32(`${s.botSeed}:tiebreak`) % TIEBREAK_QUESTIONS.length] };
   return {
@@ -121,12 +125,14 @@ function applyTiebreakWinners(s: GameState): void {
   const fr = s.finalResults;
   const keys = s.tiebreak?.winnerKeys;
   if (!fr || !keys) return;
+  // Only the entries that took part can win (after a split-or-steal crown pass, stealers may share rank 1 at 0).
   for (const e of fr.leaderboard) e.winner = e.rank === 1 && keys.includes(partyKey(e));
   for (const pr of fr.players) {
     const e = fr.leaderboard.find((x) => (x.kind === 'team' ? x.memberIds.includes(pr.playerId) : x.playerId === pr.playerId));
     pr.won = e ? e.winner : false;
   }
   fr.decidedByTiebreak = true;
+  fr.decidedBy = 'number';
 }
 
 export function buildTiebreakBeats(tb: TiebreakState): TiebreakBeat[] {

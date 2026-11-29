@@ -4,6 +4,7 @@ import { publishCheck, rosterPlayers, slottedQuestions, teamSize } from '../setu
 import { isConnected, listText, playerById } from '../util';
 import { tableRecord } from '../votes';
 import { eligibleGuessers } from '../tiebreak';
+import { eligibleChoosers } from '../splitsteal';
 import { screenView } from '../views/screen';
 import { computeFix, projectRun } from './projection';
 import { sayThis } from './sayThis';
@@ -62,6 +63,10 @@ function waitingNames(state: GameState): string[] {
       const rec = tableRecord(state, 3);
       const teams = new Set((rec?.teams ?? []).filter((t) => t.eligible).map((t) => t.teamId));
       return active.filter((p) => teams.has(p.teamId) && !state.finalDecisions.some((d) => d.playerId === p.id)).map((p) => p.name);
+    }
+    case 'SPLITSTEAL_CHOOSE': {
+      const ids = new Set(eligibleChoosers(state));
+      return active.filter((p) => ids.has(p.id) && !state.splitSteal?.picks.some((x) => x.playerId === p.id)).map((p) => p.name);
     }
     case 'TIEBREAK_QUESTION': {
       const ids = new Set(eligibleGuessers(state));
@@ -142,6 +147,20 @@ function nowLine(state: GameState, now: Ms): string {
       const ids = eligibleGuessers(state);
       const n = ids.filter((id) => state.tiebreak?.guesses.some((g) => g.playerId === id)).length;
       line = `Tie-break: ${n} of ${ids.length} guesses in, ${left}`;
+      break;
+    }
+    case 'SPLITSTEAL_TALK':
+      line = `Split or steal: talking, ${left}`;
+      break;
+    case 'SPLITSTEAL_CHOOSE': {
+      const ids = eligibleChoosers(state);
+      const n = ids.filter((id) => state.splitSteal?.picks.some((x) => x.playerId === id)).length;
+      line = `Split or steal: ${n} of ${ids.length} locked in, ${left}`;
+      break;
+    }
+    case 'SPLITSTEAL_REVEAL': {
+      const b = ph.splitStealBeats?.[ph.beatIndex ?? 0];
+      line = `Split or steal reveal: ${b?.kind.toLowerCase() ?? 'jackpot'}`;
       break;
     }
     case 'TIEBREAK_REVEAL': {
@@ -290,7 +309,7 @@ function forYourEyes(state: GameState, now: Ms): string[] {
     if (left != null && left <= 5000 && waiting.length) out.push(`Not answered: ${listText(waiting)}.`);
   } else if (waiting.length) {
     const what =
-      ph.phase === 'ROLES' ? 'Not confirmed' : ph.phase === 'TIEBREAK_QUESTION' ? 'Not guessed' : ph.phase === 'FINAL_DECISION' ? 'Not chosen' : ph.phase === 'TABLE_VOTE' || ph.phase === 'TABLE_REVOTE' ? 'Not voted' : null;
+      ph.phase === 'ROLES' ? 'Not confirmed' : ph.phase === 'TIEBREAK_QUESTION' ? 'Not guessed' : ph.phase === 'FINAL_DECISION' || ph.phase === 'SPLITSTEAL_CHOOSE' ? 'Not chosen' : ph.phase === 'TABLE_VOTE' || ph.phase === 'TABLE_REVOTE' ? 'Not voted' : null;
     if (what) out.push(`${what}: ${listText(waiting)}.`);
   }
   return out;

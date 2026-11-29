@@ -11,7 +11,7 @@ const Q: TiebreakQuestion = { id: 'tb_test', text: 'Zebra tie-break question?', 
 /** A human game with a fixed tie-break question. */
 function game(seed = 1): Game {
   const g = Game.start(8, seed);
-  g.s = { ...g.s, tiebreakQuestion: { ...Q } };
+  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number' } };
   return g;
 }
 
@@ -242,6 +242,7 @@ describe('tie-break', () => {
   it('rehearsal bots complete a tie-break by tick alone', () => {
     const { state, ctx } = rehearsal(12);
     let s = host(state, { type: 'set_auto_play', on: false }, ctx);
+    s = host(s, { type: 'set_tie_mode', mode: 'number' }, ctx);
     s = host(s, { type: 'start' }, ctx);
     let now = ctx.now;
     const rng = mulberry32(3);

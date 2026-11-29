@@ -363,3 +363,82 @@
 }
 .tbGuess { font-family: Georgia, serif; font-size: 4em; color: var(--ink); line-height: 1.2; }
 .tbWinner { animation: glow 2s infinite; }
+
+/* ---------- split or steal ---------- */
+.ssTitle {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 7em;
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.05;
+  animation: rise 0.8s ease-out both;
+}
+.ssSplit { color: #4fd39a; text-shadow: 0 0 0.4em rgba(79, 211, 154, 0.5); }
+.ssSteal { color: #ff4d55; text-shadow: 0 0 0.4em rgba(255, 77, 85, 0.55); }
+.ssJackpotLabel { font-size: 1.8em; letter-spacing: 0.35em; text-transform: uppercase; color: var(--muted); margin-top: 0.6em; }
+.ssJackpot {
+  font-family: Georgia, serif;
+  font-size: 10em;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 0.3em rgba(227, 192, 111, 0.6);
+  font-variant-numeric: tabular-nums;
+  animation: drumroll 1.6s ease-in-out infinite;
+}
+.ssJackpotSmall { font-family: Georgia, serif; font-size: 3.4em; color: var(--gold); margin-top: 0.2em; }
+.ssVersus { display: flex; gap: 2em; justify-content: center; align-items: center; margin-top: 1em; }
+.ssVsItem { display: flex; align-items: center; gap: 2em; }
+.ssVs { font-family: Georgia, serif; font-size: 3em; color: var(--muted); font-style: italic; }
+.ssParty {
+  border: 0.15em solid;
+  border-radius: 1em;
+  padding: 0.8em 2em;
+  background: rgba(255, 255, 255, 0.05);
+  min-width: 18em;
+  text-align: center;
+  transition: box-shadow 0.4s;
+}
+.ssLocked { box-shadow: 0 0 1.5em rgba(79, 211, 154, 0.45); }
+.ssPartyName { font-family: Georgia, serif; font-size: 3.6em; line-height: 1.15; }
+.ssPartySub { font-size: 1.8em; color: var(--muted); }
+.ssLockText { font-size: 2.2em; margin-top: 0.2em; }
+.ssRule { font-size: 2em; color: var(--ink); margin-top: 1.2em; max-width: 60em; }
+
+.ssCardWrap { display: flex; flex-direction: column; align-items: center; gap: 0.6em; }
+.ssCardName { font-family: Georgia, serif; font-size: 3em; }
+.ssCard {
+  position: relative;
+  width: 22em;
+  height: 13em;
+  transform-style: preserve-3d;
+  transition: transform 0.9s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.ssCurrent:not(.ssFlipped) { animation: drumroll 0.7s infinite; }
+.ssFlipped { transform: rotateY(180deg); }
+.ssFront, .ssBack {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: grid;
+  place-items: center;
+  font-family: Georgia, serif;
+}
+.ssFront {
+  border: 0.2em solid;
+  background: repeating-linear-gradient(45deg, #1b1724, #1b1724 1em, #221d2e 1em, #221d2e 2em);
+  font-size: 6em;
+  color: var(--muted);
+  border-radius: 0.17em;
+}
+.ssFront span { font-size: 1em; }
+.ssBack { transform: rotateY(180deg); border-radius: 0.19em; font-size: 5.4em; letter-spacing: 0.1em; color: #fff; }
+.ssBackSplit { background: linear-gradient(180deg, #1f9d63, #0f5c39); box-shadow: 0 0 2em rgba(79, 211, 154, 0.6); }
+.ssBackSteal { background: linear-gradient(180deg, #d42a33, #7a1015); box-shadow: 0 0 2em rgba(255, 60, 70, 0.7); }
+.ssPayout { font-family: Georgia, serif; font-size: 3.4em; color: var(--gold); font-variant-numeric: tabular-nums; }
+.ssOutcome { font-family: Georgia, serif; font-weight: normal; font-size: 4.2em; color: var(--gold); margin: 0.6em 0 0; }
+.ssCrown { font-family: Georgia, serif; font-size: 3em; color: var(--gold); margin-top: 0.4em; animation: rise 0.8s ease-out both, glow 2s infinite; padding: 0.2em 0.8em; border-radius: 0.5em; }
+@media (prefers-reduced-motion: reduce) {
+  .ssJackpot, .ssCurrent:not(.ssFlipped) { animation: none; }
+}

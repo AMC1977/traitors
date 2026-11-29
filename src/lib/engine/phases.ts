@@ -15,6 +15,7 @@ import type {
 import { OPTION_LETTERS, SLOT_ROUNDS } from '@/lib/types';
 import type { AnswerSpread } from '@/lib/types';
 import { buildTiebreak, buildTiebreakBeats, resolveTiebreak, tiebreakBeatSeconds, tiebreakSeconds } from './tiebreak';
+import { buildSplitSteal, buildSplitStealBeats, chooseSeconds, resolveSplitSteal, splitStealPending, talkSeconds } from './splitsteal';
 import { ROUND_END, ROUND_FIRST_Q, ROUND_QUESTION_COUNT } from './defaults';
 import { computeFinalResults } from './finale';
 import { add, norm } from './fraction';
@@ -38,8 +39,16 @@ export interface StepTarget {
   nextUp?: NextUpTarget | null;
 }
 
-export const BEAT_PHASES: Phase[] = ['TABLE_REVEAL', 'FINALE', 'FINAL_DECISION_REVEAL', 'TIEBREAK_REVEAL'];
-export const INPUT_PHASES: Phase[] = ['ROLES', 'QUESTION_ANSWER', 'TABLE_VOTE', 'TABLE_REVOTE', 'FINAL_DECISION', 'TIEBREAK_QUESTION'];
+export const BEAT_PHASES: Phase[] = ['TABLE_REVEAL', 'FINALE', 'FINAL_DECISION_REVEAL', 'TIEBREAK_REVEAL', 'SPLITSTEAL_REVEAL'];
+export const INPUT_PHASES: Phase[] = [
+  'ROLES',
+  'QUESTION_ANSWER',
+  'TABLE_VOTE',
+  'TABLE_REVOTE',
+  'FINAL_DECISION',
+  'TIEBREAK_QUESTION',
+  'SPLITSTEAL_CHOOSE',
+];
 
 export function isBeatStep(phase: Phase): boolean {
   return BEAT_PHASES.includes(phase);
@@ -89,7 +98,12 @@ export function phaseDurationMs(
     case 'TIEBREAK_QUESTION':
       return tiebreakSeconds(s) * 1000;
     case 'TIEBREAK_REVEAL':
+    case 'SPLITSTEAL_REVEAL':
       return s.manualReveals ? null : tiebreakBeatSeconds(s) * 1000;
+    case 'SPLITSTEAL_TALK':
+      return talkSeconds(s) * 1000;
+    case 'SPLITSTEAL_CHOOSE':
+      return chooseSeconds(s) * 1000;
   }
 }
 
@@ -104,7 +118,7 @@ export function nextUpLabel(s: GameState, target: NextUpTarget): string {
     return `Round ${target.round}: ${n} questions at ${v} points`;
   }
   if (target.kind === 'table') return target.table === 3 ? 'The final vote' : `Round table ${target.table}`;
-  if (target.kind === 'tiebreak') return 'We have a tie!';
+  if (target.kind === 'tiebreak' || target.kind === 'splitsteal') return 'We have a tie!';
   return 'The finale';
 }
 
@@ -255,7 +269,12 @@ export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): vo
   s.rev += 1;
   applyBeatEffects(s, at, actor);
   addLog(s, at, 'beat', actor, {
-    kind: ph.tableBeats?.[index]?.kind ?? ph.finaleBeats?.[index]?.kind ?? ph.tiebreakBeats?.[index]?.kind ?? null,
+    kind:
+      ph.tableBeats?.[index]?.kind ??
+      ph.finaleBeats?.[index]?.kind ??
+      ph.tiebreakBeats?.[index]?.kind ??
+      ph.splitStealBeats?.[index]?.kind ??
+      null,
     index,
   });
 }
@@ -305,11 +324,15 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
       ph.finaleBeats = buildFinaleBeats(s);
       if (target.resumeBeat == null) {
         s.finalResults = computeFinalResults(s, at);
-        s.tiebreak = buildTiebreak(s, s.finalResults);
+        s.splitSteal = buildSplitSteal(s, s.finalResults);
+        s.tiebreak = s.splitSteal ? null : buildTiebreak(s, s.finalResults);
       }
       break;
     case 'TIEBREAK_REVEAL':
       ph.tiebreakBeats = s.tiebreak ? buildTiebreakBeats(s.tiebreak) : [{ kind: 'WINNER', partyKey: null }];
+      break;
+    case 'SPLITSTEAL_REVEAL':
+      ph.splitStealBeats = s.splitSteal ? buildSplitStealBeats(s.splitSteal) : [{ kind: 'OUTCOME', partyKey: null }];
       break;
     case 'ENDED':
       s.status = 'ended';
@@ -329,7 +352,12 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
     question: target.questionIndex ?? null,
     table,
   });
-  if (target.phase === 'TABLE_REVEAL' || target.phase === 'FINALE' || target.phase === 'TIEBREAK_REVEAL') {
+  if (
+    target.phase === 'TABLE_REVEAL' ||
+    target.phase === 'FINALE' ||
+    target.phase === 'TIEBREAK_REVEAL' ||
+    target.phase === 'SPLITSTEAL_REVEAL'
+  ) {
     const first = target.resumeBeat ?? 0;
     ph.beatIndex = first;
     enterBeat(s, first, at, actor);
@@ -355,6 +383,7 @@ function exitAndChoose(s: GameState): StepTarget {
       if (nu.kind === 'round') return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[nu.round] };
       if (nu.kind === 'table') return { phase: 'TABLE_DISCUSS', table: nu.table };
       if (nu.kind === 'tiebreak') return { phase: 'TIEBREAK_QUESTION' };
+      if (nu.kind === 'splitsteal') return { phase: 'SPLITSTEAL_TALK' };
       return { phase: 'FINALE' };
     }
     case 'QUESTION_DISCUSS':
@@ -388,8 +417,18 @@ function exitAndChoose(s: GameState): StepTarget {
       if (t! < 3) return { phase: 'NEXT_UP', nextUp: { kind: 'round', round: (t! + 1) as RoundNo } };
       return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
     case 'FINALE':
+      if (splitStealPending(s)) return { phase: 'NEXT_UP', nextUp: { kind: 'splitsteal' } };
       if (tiebreakPending(s)) return { phase: 'NEXT_UP', nextUp: { kind: 'tiebreak' } };
       return { phase: 'ENDED' };
+    case 'SPLITSTEAL_TALK':
+      return { phase: 'SPLITSTEAL_CHOOSE' };
+    case 'SPLITSTEAL_CHOOSE':
+      resolveSplitSteal(s);
+      return { phase: 'SPLITSTEAL_REVEAL' };
+    case 'SPLITSTEAL_REVEAL':
+      // All stole and the next place is tied: the number tie-break settles it.
+      if (tiebreakPending(s)) return { phase: 'TIEBREAK_QUESTION' };
+      return { phase: 'FINALE', resumeBeat: finaleWinnerBeat(s) };
     case 'TIEBREAK_QUESTION':
       resolveTiebreak(s);
       return { phase: 'TIEBREAK_REVEAL' };
@@ -414,10 +453,11 @@ function finaleWinnerBeat(s: GameState): number {
 export function advance(s: GameState, at: Ms, actor: Actor): void {
   const ph = s.phase;
   if (!ph) bail('wrong_status', 'The game has not started');
-  const beats = ph.tableBeats ?? ph.finaleBeats ?? ph.tiebreakBeats ?? null;
+  const beats = ph.tableBeats ?? ph.finaleBeats ?? ph.tiebreakBeats ?? ph.splitStealBeats ?? null;
   // A tie for first place: after the LEADERBOARD beat, leave the finale for the tie-break.
   const atLeaderboard = ph.phase === 'FINALE' && ph.finaleBeats?.[ph.beatIndex ?? 0]?.kind === 'LEADERBOARD';
-  if (beats && ph.beatIndex != null && ph.beatIndex < beats.length - 1 && !(atLeaderboard && tiebreakPending(s))) {
+  const tiePending = tiebreakPending(s) || splitStealPending(s);
+  if (beats && ph.beatIndex != null && ph.beatIndex < beats.length - 1 && !(atLeaderboard && tiePending)) {
     enterBeat(s, ph.beatIndex + 1, at, actor);
     return;
   }
@@ -452,6 +492,12 @@ function describeStep(s: GameState, beatOnly: boolean): string {
       case 'ROLE':
         return 'Reveal the role';
     }
+  }
+  if (beatOnly && ph.phase === 'SPLITSTEAL_REVEAL' && ph.splitStealBeats && ph.beatIndex != null) {
+    const b = ph.splitStealBeats[ph.beatIndex];
+    if (b.kind === 'JACKPOT') return 'Reveal the jackpot';
+    if (b.kind === 'CHOICE') return `Reveal ${s.splitSteal?.parties.find((p) => p.key === b.partyKey)?.label ?? 'the next'}'s choice`;
+    return 'Reveal the outcome';
   }
   if (beatOnly && ph.phase === 'TIEBREAK_REVEAL' && ph.tiebreakBeats && ph.beatIndex != null) {
     const b = ph.tiebreakBeats[ph.beatIndex];
@@ -511,6 +557,12 @@ function describeStep(s: GameState, beatOnly: boolean): string {
       return ph.beatIndex != null && ph.beatIndex > 0 ? 'Announce the winner' : 'Start the finale';
     case 'TIEBREAK_QUESTION':
       return 'Ask the tie-break question';
+    case 'SPLITSTEAL_TALK':
+      return 'Start split or steal';
+    case 'SPLITSTEAL_CHOOSE':
+      return 'Open split or steal choices';
+    case 'SPLITSTEAL_REVEAL':
+      return 'Reveal the jackpot';
     case 'TIEBREAK_REVEAL':
       return 'Reveal the tie-break answer';
     case 'ENDED':

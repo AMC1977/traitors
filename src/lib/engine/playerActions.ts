@@ -2,6 +2,8 @@ import type { Actor, FinalChoice, GameState, Ms, OptionIndex, PhaseState, Player
 import { isRevoting, offeredOptions, tableRecord, teamTable } from './votes';
 import { addLog, bail, maxPicks } from './util';
 import { partyOf, recordGuessValue } from './tiebreak';
+import { splitStealPartyOf } from './splitsteal';
+import type { SplitStealChoice } from '@/lib/types';
 
 /** The input window is open: not waiting, and paused or before endsAt. */
 export function windowOpen(ph: PhaseState | null, now: Ms): boolean {
@@ -133,4 +135,24 @@ export function recordTiebreakGuess(s: GameState, p: Player, value: number, at: 
     tb.guesses.push({ playerId: p.id, value: v, at });
   }
   addLog(s, at, 'tiebreak_guess', actor, { playerId: p.id, value: v });
+}
+
+export function recordSplitStealChoice(s: GameState, p: Player, choice: SplitStealChoice, at: Ms, actor: Actor): void {
+  if (choice !== 'split' && choice !== 'steal') bail('validation', 'Choose split or steal');
+  const ph = s.phase;
+  const ss = s.splitSteal;
+  if (s.status !== 'in_game' || ph?.phase !== 'SPLITSTEAL_CHOOSE' || !ss) {
+    if (ss?.results != null || s.status === 'ended') bail('too_late', 'Choices have closed');
+    bail('wrong_phase', 'Split or steal is not open');
+  }
+  if (p.status !== 'active' || !splitStealPartyOf(ss, p.id)) bail('not_allowed', 'Only the tied players choose');
+  if (!windowOpen(ph, at)) bail('too_late', 'Choices have closed');
+  const existing = ss.picks.find((x) => x.playerId === p.id);
+  if (existing) {
+    existing.choice = choice;
+    existing.at = at;
+  } else {
+    ss.picks.push({ playerId: p.id, choice, at });
+  }
+  addLog(s, at, 'split_steal_choice', actor, { playerId: p.id, choice });
 }

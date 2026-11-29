@@ -288,6 +288,8 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   revealBeatSeconds: [1, 60],
   finaleBeatSeconds: [1, 60],
   tiebreakSeconds: [5, 300],
+  splitStealTalkSeconds: [10, 600],
+  splitStealChooseSeconds: [5, 120],
   lobbyBudgetSeconds: [0, 3600],
   targetRunMinutes: [5, 240],
 };
@@ -305,7 +307,10 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
     if (SETUP_ONLY.includes(k) && s.status !== 'setup' && value !== s.settings[k]) {
       bail('wrong_status', `${key} can only change before publishing`);
     }
-    if (k === 'teamCount') {
+    if (k === 'tieMode') {
+      if (value !== 'split_steal' && value !== 'number') bail('validation', 'tieMode must be split_steal or number');
+      if (value !== (s.settings.tieMode ?? 'split_steal')) assertTieModeChangeable(s);
+    } else if (k === 'teamCount') {
       if (value !== null && value !== 2 && value !== 3) bail('validation', 'Team count must be 2, 3 or default');
     } else if (k === 'traitorCount') {
       if (value !== null && value !== 2 && value !== 3 && value !== 4) bail('validation', 'Traitor count must be 2 to 4 or default');
@@ -569,4 +574,9 @@ export function startCheck(s: GameState): CheckResult {
   const traitors = nonRemoved(s).filter((p) => p.role === 'traitor').length;
   if (traitors < 2) warnings.push(`Only ${traitors} traitor${traitors === 1 ? '' : 's'} left. Consider appointing a replacement.`);
   return { ok: problems.length === 0, problems, warnings };
+}
+
+/** The tie mode can change in any status until the finale has been entered. */
+export function assertTieModeChangeable(s: GameState): void {
+  if (s.finalResults != null || s.status === 'ended') bail('wrong_status', 'The tie mode is fixed once the finale has started');
 }

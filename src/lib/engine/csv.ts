@@ -18,7 +18,9 @@ export function resultsCsv(state: GameState): string {
     't1_vote', 't1_revote', 't2_vote', 't2_revote', 't3_decision', 't3_vote', 't3_revote',
     'jury_picks', 'jury_correct', 'holds', 'rank', 'winner', 'best_detective',
     'tiebreak_question', 'tiebreak_answer', 'tiebreak_guess', 'tiebreak_party_guess', 'won_by_tiebreak',
+    'showdown_party', 'showdown_choice', 'showdown_decision', 'showdown_payout', 'decided_by',
   ];
+  const ss = state.splitSteal ?? null;
   const tb = state.tiebreak ?? null;
   const tbResolved = tb != null && tb.results != null;
   const nameOf = (id: string) => (id === NOBODY ? 'nobody' : state.players.find((p) => p.id === id)?.name ?? id);
@@ -34,6 +36,14 @@ export function resultsCsv(state: GameState): string {
     const partyGuess = party && tbResolved ? tb.results!.find((r) => r.key === party.key)?.guess ?? '' : '';
     const won = tbResolved && fr?.players.find((x) => x.playerId === playerId)?.won === true;
     return [tb.question.text, tb.question.answer, own ? own.value : '', partyGuess, yesNo(won)];
+  };
+  const showdownCols = (playerId: string): (string | number)[] => {
+    const decidedBy = fr?.decidedBy ?? (fr?.decidedByTiebreak ? 'number' : '');
+    if (!ss) return ['', '', '', '', decidedBy];
+    const party = ss.parties.find((x) => x.memberIds.includes(playerId));
+    const own = ss.picks.find((x) => x.playerId === playerId);
+    const r = party ? ss.results?.find((x) => x.key === party.key) : undefined;
+    return [party ? party.label : '', own ? own.choice : '', r ? r.decision : '', r ? r.payoutDisplay : '', decidedBy];
   };
   const rows = players.map((p) => {
     const answers = qCols.map((_, i) => state.answers.find((a) => a.playerId === p.id && a.questionIndex === i));
@@ -72,6 +82,7 @@ export function resultsCsv(state: GameState): string {
       yesNo(res?.won ?? false),
       yesNo(fr?.detective.awarded === true && fr.detective.winnerId === p.id),
       ...tiebreakCols(p.id),
+      ...showdownCols(p.id),
     ];
   });
   return '﻿' + [header, ...rows].map((r) => r.map(field).join(',')).join('\r\n') + '\r\n';

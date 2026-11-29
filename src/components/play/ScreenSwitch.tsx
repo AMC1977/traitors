@@ -8,6 +8,7 @@ import { QuestionResultScreen, QuestionScreen } from './QuestionScreens';
 import { FinalDecisionRevealScreen, FinalDecisionScreen, TableDiscussScreen, VerdictScreen, VoteScreen } from './TableScreens';
 import { EndedScreen, FinaleScreen } from './EndScreens';
 import { TiebreakQuestionScreen, TiebreakRevealScreen } from './TiebreakScreens';
+import { SplitStealChooseScreen, SplitStealRevealScreen, SplitStealTalkScreen } from './SplitStealScreens';
 import { ListenScreen, LobbyScreen, NextUpScreen, RemovedScreen, WithdrawnScreen } from './Simple';
 
 /** Remount a screen (dropping local selections) when its step changes. */
@@ -65,6 +66,12 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
       return <TiebreakQuestionScreen t={s} act={act} />;
     case 'tiebreakReveal':
       return <TiebreakRevealScreen t={s} />;
+    case 'splitStealTalk':
+      return <SplitStealTalkScreen t={s} />;
+    case 'splitStealChoose':
+      return <SplitStealChooseScreen c={s} act={act} />;
+    case 'splitStealReveal':
+      return <SplitStealRevealScreen r={s} />;
     case 'removed':
       return <RemovedScreen />;
     default: {

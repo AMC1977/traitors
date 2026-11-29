@@ -226,3 +226,60 @@ export function tiebreakWinnerLabels(state: GameState): string[] | null {
   if (!reached(ph.beatIndex, beats.findIndex((b) => b.kind === 'WINNER'))) return null;
   return tb.parties.filter((p) => tb.winnerKeys!.includes(p.key)).map((p) => p.label);
 }
+
+/** Split-or-steal party rows for talk/choose: points and locked-in counts only. */
+export function splitStealPartyRows(state: GameState) {
+  const ss = state.splitSteal;
+  if (!ss) return [];
+  const active = new Set(state.players.filter((p) => p.status === 'active').map((p) => p.id));
+  return ss.parties.map((p) => {
+    const eligible = p.memberIds.filter((id) => active.has(id));
+    return {
+      key: p.key,
+      kind: p.kind,
+      label: p.label,
+      colour: p.colour,
+      display: p.display,
+      chosen: eligible.filter((id) => ss.picks.some((x) => x.playerId === id)).length,
+      eligible: eligible.length,
+    };
+  });
+}
+
+function splitStealBeatReached(state: GameState, kind: string, partyKey: string | null): boolean {
+  const ph = state.phase;
+  if (!ph || ph.phase !== 'SPLITSTEAL_REVEAL') return state.splitSteal?.results != null && ph?.phase !== 'SPLITSTEAL_CHOOSE' && ph?.phase !== 'SPLITSTEAL_TALK';
+  const beats = ph.splitStealBeats ?? [];
+  return reached(ph.beatIndex, beats.findIndex((b) => b.kind === kind && b.partyKey === partyKey));
+}
+
+/** Reveal rows: a party's decision from its CHOICE beat, payouts from OUTCOME. */
+export function splitStealRevealRows(state: GameState) {
+  const ss = state.splitSteal;
+  if (!ss) return [];
+  const outcomeShown = splitStealBeatReached(state, 'OUTCOME', null);
+  return ss.parties.map((p) => {
+    const shown = splitStealBeatReached(state, 'CHOICE', p.key);
+    const r = ss.results?.find((x) => x.key === p.key);
+    return {
+      key: p.key,
+      kind: p.kind,
+      label: p.label,
+      colour: p.colour,
+      shown,
+      decision: shown && r ? r.decision : null,
+      payoutDisplay: outcomeShown && r ? r.payoutDisplay : null,
+    };
+  });
+}
+
+export function splitStealOutcomeShown(state: GameState): boolean {
+  return state.splitSteal?.results != null && splitStealBeatReached(state, 'OUTCOME', null);
+}
+
+/** Winners after the showdown, from OUTCOME; null while a number tie-break must still decide. */
+export function splitStealWinnerLabels(state: GameState): string[] | null {
+  const ss = state.splitSteal;
+  if (!ss || !splitStealOutcomeShown(state) || ss.winnerKeys == null) return null;
+  return (state.finalResults?.leaderboard ?? []).filter((e) => e.winner).map((e) => e.label);
+}

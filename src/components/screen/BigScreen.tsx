@@ -92,6 +92,20 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
     }
     case 'tiebreakQuestion':
       return { key: 'tbq', sound: 'open' };
+    case 'splitStealTalk':
+      return { key: 'sst', sound: 'card' };
+    case 'splitStealChoose':
+      return { key: 'ssc', sound: 'open' };
+    case 'splitStealReveal': {
+      let sound: SoundName | null = null;
+      if (st.beat === 'JACKPOT') sound = 'reveal';
+      if (st.beat === 'CHOICE') {
+        const cur = st.parties.find((p) => p.key === st.currentPartyKey);
+        sound = cur?.decision === 'steal' ? 'traitor' : 'faithful';
+      }
+      if (st.beat === 'OUTCOME') sound = st.outcome === 'all_steal' ? 'banish' : st.outcome === 'all_split' ? 'fanfare' : 'steal';
+      return { key: `ssr:${st.beat}:${st.currentPartyKey ?? ''}`, sound };
+    }
     case 'tiebreakReveal': {
       const sound: SoundName = st.beat === 'WINNER' ? 'fanfare' : st.beat === 'ANSWER' ? 'reveal' : 'tick';
       return { key: `tbr:${st.beat}:${st.currentPartyKey ?? ''}`, sound };
@@ -306,6 +320,12 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
       return <Finale v={v} st={st} />;
     case 'tiebreakQuestion':
       return <TiebreakQuestionStage st={st} />;
+    case 'splitStealTalk':
+      return <SplitStealTalkStage st={st} />;
+    case 'splitStealChoose':
+      return <SplitStealChooseStage st={st} />;
+    case 'splitStealReveal':
+      return <SplitStealRevealStage st={st} />;
     case 'tiebreakReveal':
       return <TiebreakRevealStage st={st} />;
     case 'ended':
@@ -904,6 +924,145 @@ function TiebreakRevealStage({ st }: { st: Stage<'tiebreakReveal'> }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Split or steal
+
+const SS_RULE = 'Both split: share it. One steals: they take it all. Both steal: nobody gets it.';
+
+function SplitStealTalkStage({ st }: { st: Stage<'splitStealTalk'> }) {
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <h1 className={s.ssTitle}>
+        <span className={s.ssSplit}>Split</span> or <span className={s.ssSteal}>steal</span>
+      </h1>
+      <div className={s.ssJackpotLabel}>The jackpot</div>
+      <div className={s.ssJackpot}>
+        <CountUp from={0} value={st.jackpot} />
+      </div>
+      <div className={s.ssVersus}>
+        {st.parties.map((p, i) => (
+          <div key={p.key} className={s.ssVsItem}>
+            {i > 0 && <span className={s.ssVs}>vs</span>}
+            <div className={s.ssParty} style={{ borderColor: p.colour }}>
+              <div className={s.ssPartyName} style={{ color: p.colour }}>
+                {p.label}
+              </div>
+              <div className={s.ssPartySub}>
+                {p.kind === 'traitor' ? 'Traitor' : 'Team'} · {p.display}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className={s.ssRule}>{SS_RULE}</div>
+      <div className={s.sub} style={{ fontSize: '2em', marginTop: '0.4em' }}>Talk it over. Then choose in secret.</div>
+    </div>
+  );
+}
+
+function SplitStealChooseStage({ st }: { st: Stage<'splitStealChoose'> }) {
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>Split or steal</div>
+      <h1 className={s.title}>Choose in secret</h1>
+      <div className={s.ssJackpotSmall}>Jackpot {st.jackpot}</div>
+      <div className={s.ssVersus}>
+        {st.parties.map((p) => {
+          const locked = p.eligible > 0 && p.chosen >= p.eligible;
+          return (
+            <div key={p.key} className={s.ssVsItem}>
+              <div className={`${s.ssParty} ${locked ? s.ssLocked : ''}`} style={{ borderColor: p.colour }}>
+                <div className={s.ssPartyName} style={{ color: p.colour }}>
+                  {p.label}
+                </div>
+                <div className={s.ssLockText}>
+                  {locked ? (
+                    <>
+                      <span className={s.tick}>✓</span> Locked in
+                    </>
+                  ) : p.kind === 'team' ? (
+                    `${p.chosen} of ${p.eligible} chosen`
+                  ) : (
+                    'Choosing…'
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className={s.ssRule}>{SS_RULE}</div>
+    </div>
+  );
+}
+
+function SplitStealRevealStage({ st }: { st: Stage<'splitStealReveal'> }) {
+  const outcomeLine = (() => {
+    if (st.beat !== 'OUTCOME' || !st.outcome) return null;
+    const stealers = st.parties.filter((p) => p.decision === 'steal').map((p) => p.label);
+    const splitters = st.parties.filter((p) => p.decision === 'split').map((p) => p.label);
+    switch (st.outcome) {
+      case 'all_split':
+        return 'Everyone split! The jackpot is shared.';
+      case 'one_steals':
+        return `${andList(stealers)} ${stealers.length > 1 ? 'steal' : 'steals'} the lot!`;
+      case 'splitter_takes':
+        return `Greed punished: ${andList(splitters)} ${splitters.length > 1 ? 'take' : 'takes'} it all.`;
+      case 'all_steal':
+        return 'Everyone stole. Nobody gets the jackpot.';
+    }
+  })();
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>Split or steal</div>
+      <div className={st.beat === 'JACKPOT' ? s.ssJackpot : s.ssJackpotSmall}>
+        {st.beat === 'JACKPOT' ? <CountUp from={0} value={st.jackpot} /> : `Jackpot ${st.jackpot}`}
+      </div>
+      <div className={s.ssVersus} style={{ marginTop: '1.2em' }}>
+        {st.parties.map((p) => {
+          const current = p.key === st.currentPartyKey;
+          const winner = !!st.winnerLabels?.includes(p.label);
+          return (
+            <div key={p.key} className={s.ssVsItem}>
+              <div className={s.ssCardWrap}>
+                <div className={s.ssCardName} style={{ color: p.colour }}>
+                  {winner && <span className={s.crown}>♛</span>}
+                  {p.label}
+                </div>
+                <div className={`${s.ssCard} ${p.shown ? s.ssFlipped : ''} ${current ? s.ssCurrent : ''}`}>
+                  <div className={s.ssFront} style={{ borderColor: p.colour }}>
+                    <span>?</span>
+                  </div>
+                  <div className={`${s.ssBack} ${p.decision === 'steal' ? s.ssBackSteal : s.ssBackSplit}`}>
+                    {p.decision === 'steal' ? 'STEAL' : p.decision === 'split' ? 'SPLIT' : ''}
+                  </div>
+                </div>
+                {p.payoutDisplay != null && st.beat === 'OUTCOME' && (
+                  <div className={`${s.ssPayout} ${s.enter}`}>
+                    {p.payoutDisplay > 0 ? '+' : ''}
+                    <CountUp from={0} value={p.payoutDisplay} />
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {outcomeLine && <h2 className={`${s.ssOutcome} ${s.enter}`}>{outcomeLine}</h2>}
+      {st.beat === 'OUTCOME' && st.winnerLabels && st.winnerLabels.length > 0 && st.outcome !== 'all_steal' && (
+        <div className={`${s.sub} ${s.enter}`} style={{ marginTop: '0.3em' }}>
+          {andList(st.winnerLabels)} {st.winnerLabels.length > 1 ? 'win' : 'wins'} the night.
+        </div>
+      )}
+      {st.crownPassedTo && st.crownPassedTo.length > 0 && (
+        <div className={`${s.ssCrown} ${s.enter}`}>
+          ♛ The crown passes to {andList(st.crownPassedTo)}
+        </div>
+      )}
     </div>
   );
 }

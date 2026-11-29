@@ -1,7 +1,8 @@
 import type { GameState, Ms, OptionIndex, Player, Rng } from '@/lib/types';
 
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordTiebreakGuess, recordVote } from './playerActions';
+import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordSplitStealChoice, recordTiebreakGuess, recordVote } from './playerActions';
 import { eligibleGuessers } from './tiebreak';
+import { eligibleChoosers } from './splitsteal';
 import { hash01, hash32, mulberry32, randInt, shuffle } from './rng';
 import { isRevoting, offeredOptions, teamTable } from './votes';
 import { EngineError, maxPicks } from './util';
@@ -65,6 +66,19 @@ function taskFor(s: GameState): { candidates: Player[]; act: BotTask } | null {
         ),
         act: (p, at, rng) => recordDecision(s, p, rng() < 0.3 ? 'banish' : 'end', at, 'bot'),
       };
+    case 'SPLITSTEAL_CHOOSE': {
+      const ss = s.splitSteal;
+      if (!ss) return null;
+      const eligible = new Set(eligibleChoosers(s));
+      return {
+        candidates: bots.filter((p) => eligible.has(p.id) && !ss.picks.some((x) => x.playerId === p.id)),
+        act: (p, at, rng) => {
+          const party = ss.parties.find((x) => x.memberIds.includes(p.id))!;
+          const pSteal = party.kind === 'traitor' ? 0.5 : 0.3;
+          recordSplitStealChoice(s, p, rng() < pSteal ? 'steal' : 'split', at, 'bot');
+        },
+      };
+    }
     case 'TIEBREAK_QUESTION': {
       const tb = s.tiebreak;
       if (!tb) return null;

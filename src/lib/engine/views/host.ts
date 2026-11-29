@@ -3,6 +3,7 @@ import { OPTION_LETTERS } from '@/lib/types';
 import { DEFAULT_RULES_TEMPLATE } from '@/lib/rules';
 import { TIEBREAK_QUESTIONS } from '@/lib/questions/tiebreak';
 import { eligibleGuessers } from '../tiebreak';
+import { eligibleChoosers } from '../splitsteal';
 import { canUndo } from '../actions';
 import { coach } from '../coach';
 import { display } from '../fraction';
@@ -42,6 +43,19 @@ function livePanel(state: GameState): LivePanel {
   switch (ph.phase) {
     case 'ROLES':
       return { kind: 'roles', ...split(active, (id) => (active.find((p) => p.id === id)!.roleConfirmedAt != null ? null : undefined)), liveCorrect: null, liveSpread: null };
+    case 'SPLITSTEAL_CHOOSE': {
+      const ss = state.splitSteal;
+      const ids = new Set(eligibleChoosers(state));
+      return {
+        kind: 'decisions',
+        ...split(
+          active.filter((p) => ids.has(p.id)),
+          (id) => ss?.picks.find((x) => x.playerId === id)?.choice,
+        ),
+        liveCorrect: null,
+        liveSpread: null,
+      };
+    }
     case 'TIEBREAK_QUESTION': {
       const tb = state.tiebreak;
       const ids = new Set(eligibleGuessers(state));
@@ -224,6 +238,7 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
     tiebreakQuestion: state.tiebreakQuestion ? clone(state.tiebreakQuestion) : null,
     tiebreak: state.tiebreak ? clone(state.tiebreak) : null,
     tiebreakBank: clone(TIEBREAK_QUESTIONS),
+    splitSteal: state.splitSteal ? clone(state.splitSteal) : null,
     log: clone(state.log.slice(-200)),
   };
 }

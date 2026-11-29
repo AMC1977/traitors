@@ -3,6 +3,7 @@ import { botStep } from './bots';
 import { advance } from './phases';
 import { tableRecord } from './votes';
 import { eligibleGuessers } from './tiebreak';
+import { eligibleChoosers } from './splitsteal';
 import { clone } from './util';
 
 function maxAt(times: (number | null | undefined)[]): number | null {
@@ -44,6 +45,12 @@ export function earlyExitAt(s: GameState): number | null {
       const teams = new Set(rec.teams.filter((tt) => tt.eligible).map((tt) => tt.teamId));
       const voters = active.filter((p) => teams.has(p.teamId));
       at = maxAt(voters.map((p) => s.finalDecisions.find((d) => d.playerId === p.id)?.at));
+      break;
+    }
+    case 'SPLITSTEAL_CHOOSE': {
+      const ss = s.splitSteal;
+      if (!ss) return null;
+      at = maxAt(eligibleChoosers(s).map((id) => ss.picks.find((x) => x.playerId === id)?.at));
       break;
     }
     case 'TIEBREAK_QUESTION': {

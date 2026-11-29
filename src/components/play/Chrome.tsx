@@ -39,6 +39,8 @@ const TIMER_LABELS: Partial<Record<Phase, string>> = {
   TABLE_REVOTE: 'Revote',
   FINAL_DECISION: 'Decide',
   TIEBREAK_QUESTION: 'Tie-break',
+  SPLITSTEAL_TALK: 'Showdown',
+  SPLITSTEAL_CHOOSE: 'Choose',
 };
 
 /** Countdown strip, driven by phase only (identical for every role). */

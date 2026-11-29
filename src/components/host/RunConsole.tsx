@@ -5,7 +5,7 @@ import type { HostView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
-import { TiebreakPanel } from './Tiebreak';
+import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { fmtDateTime } from './api';
 import { InlineEdit, PHASE_LABEL, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import { goClass } from './YourMove';
@@ -18,6 +18,7 @@ export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOff
       <div className={s.runGrid}>
         <div>
           <Controls view={view} act={act} serverOffsetMs={serverOffsetMs} />
+          <SplitStealPanel view={view} />
           <TiebreakPanel view={view} />
           <CurrentQuestion view={view} />
           <LivePanel view={view} />
@@ -224,6 +225,8 @@ function LivePanel({ view }: { view: HostView }) {
   const title =
     view.phase?.phase === 'TIEBREAK_QUESTION'
       ? 'Tie-break guesses'
+      : view.phase?.phase === 'SPLITSTEAL_CHOOSE'
+        ? 'Split or steal choices'
       : ({ roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' } as Record<string, string>)[live.kind] ?? 'Live';
   const spreadOf = new Map((live.liveSpread ?? []).map((x) => [x.teamId, x.spread]));
   return (
