@@ -8,8 +8,8 @@ import type {
   QuestionSet,
 } from '@/lib/types';
 import { STARTER_SET } from '@/lib/questions/starter';
-import { computeFix } from './coach/projection';
-import { advance } from './phases';
+import { computeFix, nominalRunSeconds } from './coach/projection';
+import { advance, undoCutoffs } from './phases';
 import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordVote } from './playerActions';
 import { appointReplacement, openLobby, publish, redrawRoles, unpublish } from './publish';
 import {
@@ -33,8 +33,10 @@ import {
   upsertQuestion,
 } from './setup';
 import { runTick } from './tick';
-import { PRESENCE_WRITE_MS } from './defaults';
+import { PRESENCE_WRITE_MS, QUICK_REHEARSAL_SETTINGS } from './defaults';
 import { addLog, bail, bump, clone, EngineError, fail, listText, ok, playerById } from './util';
+
+const MAX_PENDING_PER_PLAYER = 3;
 
 function guard(fn: () => GameState): EngineResult {
   try {
@@ -56,13 +58,15 @@ export function canUndo(s: GameState): boolean {
   if (!u || !ph || s.status !== 'in_game' || ph.phase === 'ENDED') return false;
   const since = ph.enteredAt;
   const snap = u.state;
+  const { fromQ, fromT } = undoCutoffs(snap);
   const newAnswer = s.answers.some(
     (a) =>
       a.at >= since &&
+      a.questionIndex >= fromQ &&
       !snap.answers.some((b) => b.playerId === a.playerId && b.questionIndex === a.questionIndex && b.at === a.at && b.option === a.option),
   );
   const newVote = s.votes.some(
-    (v) => v.at >= since && !snap.votes.some((w) => w.playerId === v.playerId && w.table === v.table && w.stage === v.stage),
+    (v) => v.at >= since && v.table >= fromT && !snap.votes.some((w) => w.playerId === v.playerId && w.table === v.table && w.stage === v.stage),
   );
   const newDecision = s.finalDecisions.some((d) => d.at >= since && !snap.finalDecisions.some((e) => e.playerId === d.playerId));
   const newPick = s.juryPicks.some(
@@ -87,6 +91,11 @@ function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
   r.settings = cur.settings;
   r.rulesTemplate = cur.rulesTemplate;
   r.screenLastSeenAt = cur.screenLastSeenAt;
+  r.questionPool = cur.questionPool;
+  r.playQuestions = cur.playQuestions;
+  const { fromQ, fromT } = undoCutoffs(u.state);
+  r.answers = cur.answers.filter((a) => a.questionIndex < fromQ).concat(r.answers);
+  r.votes = cur.votes.filter((v) => v.table < fromT).concat(r.votes);
   r.rev = cur.rev;
   r.version = cur.version;
   r.logSeq = cur.logSeq;
@@ -100,6 +109,7 @@ function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
     p.lastSeenAt = c.lastSeenAt;
     p.joinedAt = c.joinedAt;
     p.briefingOpenedAt = c.briefingOpenedAt;
+    if (c.autoPlay !== undefined) p.autoPlay = c.autoPlay;
     if (c.status === 'removed') {
       p.status = 'removed';
       p.removedAt = c.removedAt;
@@ -260,7 +270,10 @@ function hostDispatch(
     case 'resume': {
       const ph = s.phase;
       if (s.status !== 'in_game' || !ph || ph.pausedAt == null) bail('wrong_phase', 'Not paused');
+      // Re-base the step on resume: it runs again from now with the time it had left.
       ph.endsAt = (ph.endsAt ?? now) + (now - ph.pausedAt);
+      ph.startedAt = now;
+      ph.durationMs = ph.endsAt - now;
       ph.pausedAt = null;
       addLog(s, now, 'resume', ctx.actor, {});
       return s;
@@ -317,6 +330,30 @@ function hostDispatch(
       if (!s.coachDismissed.includes(action.messageId)) s.coachDismissed.push(action.messageId);
       return s;
     }
+    case 'set_auto_play': {
+      if (!s.isRehearsal) bail('not_allowed', 'Only rehearsal players can play by themselves');
+      if (typeof action.on !== 'boolean') bail('validation', 'on must be true or false');
+      let targets = s.players.filter((p) => p.isBot);
+      if (action.playerId != null) {
+        const p = playerById(s, action.playerId);
+        if (!p) bail('not_found', 'No such player');
+        if (!p.isBot) bail('validation', `${p.name} is not a simulated player`);
+        targets = [p];
+      }
+      for (const p of targets) p.autoPlay = action.on;
+      addLog(s, now, 'set_auto_play', ctx.actor, { playerId: action.playerId ?? null, on: action.on, count: targets.length });
+      return s;
+    }
+    case 'apply_quick_timings': {
+      if (!s.isRehearsal) bail('not_allowed', 'Quick timings are for rehearsals');
+      if (s.status === 'in_game' || s.status === 'ended') bail('wrong_status', 'Quick timings must be set before the start');
+      const settings = { ...s.settings, ...QUICK_REHEARSAL_SETTINGS };
+      // The target scales with the timers so the coach does not report a quick run as off schedule.
+      settings.targetRunMinutes = Math.max(5, Math.ceil(nominalRunSeconds(s, settings) / 60));
+      s.settings = settings;
+      addLog(s, now, 'apply_quick_timings', ctx.actor, { targetRunMinutes: settings.targetRunMinutes });
+      return s;
+    }
     default:
       return bail('bad_request', 'Unknown action');
   }
@@ -357,6 +394,11 @@ export function applyPlayerAction(
     if (p.activeDeviceId != null && deviceId !== p.activeDeviceId) bail('moved', 'This player is now on another device');
     if (p.status === 'removed') bail('not_allowed', 'You have been removed from the game');
     const actor = `player:${p.id}` as const;
+    // A simulated player's own phone took over: the bot must never overwrite a human choice.
+    if (p.isBot && p.autoPlay !== false) {
+      p.autoPlay = false;
+      addLog(s, ctx.now, 'auto_play_off', actor, { playerId: p.id });
+    }
     switch (action.type) {
       case 'confirm_role':
         recordConfirm(s, p, ctx.now, actor);
@@ -416,11 +458,11 @@ export function createJoinRequest(
     const p = playerById(s, playerId);
     if (!p) bail('not_found', 'No such player');
     if (p.status === 'removed') bail('not_allowed', 'That player has been removed');
-    for (const j of s.joinRequests) {
-      if (j.playerId === playerId && j.status === 'pending') {
-        j.status = 'rejected';
-        j.decidedAt = ctx.now;
-      }
+    // Keep earlier pending requests for the host to choose from; at most 3 per player.
+    const pending = s.joinRequests.filter((j) => j.playerId === playerId && j.status === 'pending');
+    for (const j of pending.slice(0, Math.max(0, pending.length - (MAX_PENDING_PER_PLAYER - 1)))) {
+      j.status = 'rejected';
+      j.decidedAt = ctx.now;
     }
     requestId = ctx.newId('j');
     secret = ctx.newToken();

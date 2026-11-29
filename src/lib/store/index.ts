@@ -1,11 +1,12 @@
-import type { Store } from '@/lib/types';
 import { FileStore } from './file';
 import { SupabaseStore } from './supabase';
 import { ConfigError } from './errors';
+import type { ServerStore } from './types';
 
 export { DuplicateKeyError, isDuplicateKeyError, ConfigError, isConfigError } from './errors';
 export { FileStore } from './file';
 export { SupabaseStore } from './supabase';
+export * from './types';
 
 export type StoreKind = 'supabase' | 'file';
 
@@ -43,14 +44,14 @@ export function resolveStoreConfig(env: NodeJS.ProcessEnv = process.env): StoreC
   return { kind: 'file', dir: explicitDir || '.data' };
 }
 
-let memo: { key: string; store: Store } | null = null;
+let memo: { key: string; store: ServerStore } | null = null;
 
 /** Memoised store for the current environment (re-created if the env config changes, e.g. in tests). */
-export function getStore(): Store {
+export function getStore(): ServerStore {
   const cfg = resolveStoreConfig();
   const key = cfg.kind === 'supabase' ? `supabase|${cfg.url}|${cfg.key}` : `file|${cfg.dir}`;
   if (memo && memo.key === key) return memo.store;
-  const store: Store = cfg.kind === 'supabase' ? new SupabaseStore(cfg.url!, cfg.key!) : new FileStore(cfg.dir!);
+  const store: ServerStore = cfg.kind === 'supabase' ? new SupabaseStore(cfg.url!, cfg.key!) : new FileStore(cfg.dir!);
   memo = { key, store };
   return store;
 }

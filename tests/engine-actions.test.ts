@@ -78,7 +78,16 @@ describe('player actions', () => {
     const second = createJoinRequest(first.result.state, pid, 'dev-b', g.ctx);
     if (!second.result.ok) throw new Error('join');
     g.s = second.result.state;
-    expect(g.s.joinRequests.find((j) => j.id === first.requestId)!.status).toBe('rejected');
+    // Earlier requests stay pending for the host to choose from (a stranger cannot cancel them).
+    expect(g.s.joinRequests.find((j) => j.id === first.requestId)!.status).toBe('pending');
+    let st = g.s;
+    for (const d of ['dev-c', 'dev-d']) {
+      const r = createJoinRequest(st, pid, d, g.ctx);
+      if (!r.result.ok) throw new Error('join');
+      st = r.result.state;
+    }
+    const pending = st.joinRequests.filter((j) => j.playerId === pid && j.status === 'pending');
+    expect(pending.map((j) => j.deviceId)).toEqual(['dev-b', 'dev-c', 'dev-d']);
     g.s = host(g.s, { type: 'approve_rejoin', requestId: second.requestId! }, g.ctx);
     expect(g.s.players[2].activeDeviceId).toBe('dev-b');
     expect(g.s.joinRequests.find((j) => j.id === second.requestId)!.status).toBe('approved');

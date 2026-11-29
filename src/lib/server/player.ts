@@ -1,29 +1,47 @@
-import type { EngineCtx, EngineResult, GameState, Store } from '@/lib/types';
-import { getStore } from '@/lib/store';
+import type { EngineCtx, EngineResult, GameState, Ms } from '@/lib/types';
+import { getStore, PRESENCE_WRITE_MS, type PlayerTokenInfo, type ServerStore } from '@/lib/store';
 import { deviceIdHeader, playerToken } from './auth';
 import { ApiFailure } from './http';
 import { isMoved, makeCtx, playerForToken, runSession, type SessionResult } from './session';
 
 export interface PlayerRequest {
-  store: Store;
+  store: ServerStore;
+  token: string;
+  info: PlayerTokenInfo;
   sessionId: string;
   playerId: string;
   deviceId: string | null;
+  /** Request arrival time (fixed across CAS retries). */
+  arrivedAt: Ms;
 }
 
 export async function resolvePlayerRequest(req: Request): Promise<PlayerRequest> {
+  const arrivedAt = Date.now();
   const store = getStore();
-  const { sessionId, playerId } = await playerForToken(playerToken(req), store);
-  return { store, sessionId, playerId, deviceId: deviceIdHeader(req) };
+  const token = playerToken(req);
+  const info = await playerForToken(token, store);
+  return { store, token: token!, info, sessionId: info.sessionId, playerId: info.playerId, deviceId: deviceIdHeader(req), arrivedAt };
 }
 
 export function playerExists(state: GameState, playerId: string): boolean {
   return state.players.some((p) => p.id === playerId);
 }
 
+/** Moved check from the token row (mirror of activeDeviceId): no state load. */
+export function movedByRow(pr: PlayerRequest): boolean {
+  return pr.info.deviceId !== null && pr.deviceId !== pr.info.deviceId;
+}
+
+/** Presence: one tiny row update at most every 15 s; never touches the state or rev. */
+export async function touchPresence(pr: PlayerRequest, now: Ms): Promise<void> {
+  if (pr.info.lastSeenAt == null || now - pr.info.lastSeenAt > PRESENCE_WRITE_MS) {
+    await pr.store.touchPlayerPresence(pr.token, now);
+  }
+}
+
 /**
- * Runs a player mutation: player must exist; unless `skipDeviceCheck`, the request
- * device must be the active device (else `moved`).
+ * Runs a player mutation at the request's arrival time: player must exist; unless
+ * `skipDeviceCheck`, the request device must be the active device (else `moved`).
  */
 export function mutateAsPlayer(
   pr: PlayerRequest,
@@ -41,6 +59,7 @@ export function mutateAsPlayer(
       return r.ok ? { ok: true, state: r.state, extra: undefined } : r;
     },
     pr.store,
+    { now: pr.arrivedAt },
   );
 }
 

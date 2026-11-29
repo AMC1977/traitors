@@ -22,7 +22,8 @@ export { resultsCsv } from './csv';
 export { describeNext } from './phases';
 export { parseQuestionRows } from './questionsParse';
 export { publishCheck, startCheck, effectiveTraitorCount, effectiveTeamCount } from './setup';
-export { DEFAULT_SETTINGS } from './defaults';
+export { DEFAULT_SETTINGS, QUICK_REHEARSAL_SETTINGS } from './defaults';
+export { nominalRunSeconds } from './coach/projection';
 export { mulberry32, hash01 } from './rng';
 
 export function summarize(state: GameState): SessionSummary {

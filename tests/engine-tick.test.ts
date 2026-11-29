@@ -60,16 +60,16 @@ describe('tick', () => {
     let now = T0 + 1000;
     const rng = mulberry32(3);
     const phases: string[] = [];
+    const entered: Record<string, number> = {};
     for (let i = 0; i < 4000 && s.status !== 'ended'; i++) {
       s = tick(s, (now += 1000), rng);
       if (phases[phases.length - 1] !== s.phase!.phase) phases.push(s.phase!.phase);
+      if (s.phase!.questionIndex === 0) entered[s.phase!.phase] ??= s.phase!.enteredAt;
     }
     expect(s.status).toBe('ended');
     expect(s.answers.some((a) => a.playerId === silent)).toBe(false);
     // Answer windows ran their full length while the silent player was living.
-    const firstAnswer = s.log.find((l) => l.action === 'phase_enter' && l.detail.phase === 'QUESTION_ANSWER')!;
-    const firstReveal = s.log.find((l) => l.action === 'phase_enter' && l.detail.phase === 'QUESTION_REVEAL')!;
-    expect(firstReveal.at - firstAnswer.at).toBe(15_000);
+    expect(entered.QUESTION_REVEAL - entered.QUESTION_ANSWER).toBe(15_000);
     expect(phases).toContain('FINALE');
   });
 

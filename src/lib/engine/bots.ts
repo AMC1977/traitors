@@ -15,7 +15,7 @@ type BotTask = (p: Player, at: Ms, rng: Rng) => void;
 
 function taskFor(s: GameState): { candidates: Player[]; act: BotTask } | null {
   const ph = s.phase!;
-  const bots = s.players.filter((p) => p.isBot);
+  const bots = s.players.filter((p) => p.isBot && p.autoPlay !== false);
   switch (ph.phase) {
     case 'ROLES':
       return {

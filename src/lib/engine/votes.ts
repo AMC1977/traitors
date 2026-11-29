@@ -57,18 +57,22 @@ export function isRevoting(tt: TeamTable): boolean {
 
 /** Tally with the non-voter rule: active non-voters add to NOBODY when it is an option, else abstain. */
 export function tally(s: GameState, t: TableNo, stage: VoteStage, tt: TeamTable): TallyEntry[] {
-  const options = stage === 'main' ? tt.options : tt.revoteOptions ?? [];
-  const counts = new Map<VoteTarget, number>(options.map((o) => [o, 0] as const));
   const living = livingMembers(s, tt.teamId);
+  const livingIds = new Set(living.map((p) => p.id));
+  // Options whose player is no longer living (removed mid-vote) drop out; votes for them
+  // count like a non-vote (NOBODY when it is an option, else abstain).
+  const options = (stage === 'main' ? tt.options : tt.revoteOptions ?? []).filter((o) => o === NOBODY || livingIds.has(o));
+  const counts = new Map<VoteTarget, number>(options.map((o) => [o, 0] as const));
   for (const p of living) {
     const v = s.votes.find((x) => x.playerId === p.id && x.table === t && x.stage === stage);
     if (v && counts.has(v.target)) counts.set(v.target, (counts.get(v.target) ?? 0) + 1);
-    else if (!v && counts.has(NOBODY)) counts.set(NOBODY, (counts.get(NOBODY) ?? 0) + 1);
+    else if (counts.has(NOBODY)) counts.set(NOBODY, (counts.get(NOBODY) ?? 0) + 1);
   }
   return options.map((o) => ({ target: o, votes: counts.get(o) ?? 0 }));
 }
 
 function tops(entries: TallyEntry[]): VoteTarget[] {
+  if (entries.length === 0) return [NOBODY];
   const max = Math.max(...entries.map((e) => e.votes));
   return entries.filter((e) => e.votes === max).map((e) => e.target);
 }
@@ -82,7 +86,7 @@ export function resolveMain(s: GameState, t: TableNo): boolean {
     if (!tt.voting) continue;
     const entries = tally(s, t, 'main', tt);
     tt.mainTally = entries;
-    const top = entries.length ? tops(entries) : [NOBODY];
+    const top = tops(entries);
     if (top.length === 1) {
       tt.outcome = top[0] === NOBODY ? { kind: 'nobody', reason: 'most_votes' } : { kind: 'banish', playerId: top[0] };
       tt.revoteOptions = null;

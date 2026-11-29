@@ -48,7 +48,10 @@ export function earlyExitAt(s: GameState): number | null {
     default:
       return null;
   }
-  return at == null ? null : Math.max(at, ph.enteredAt);
+  // Never before the moment the step last started running (entry, resume, or undo re-base):
+  // actions cast while paused, or restored by undo, must not schedule the next phase in the past.
+  if (at == null || ph.pausedAt != null) return null;
+  return Math.max(at, ph.startedAt, ph.enteredAt);
 }
 
 function running(s: GameState): boolean {

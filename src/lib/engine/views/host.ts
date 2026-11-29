@@ -110,6 +110,7 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
     addedLate: p.addedLate,
     replacementTraitor: p.replacementTraitor,
     isBot: p.isBot,
+    autoPlay: p.isBot && p.autoPlay !== false,
     banishedAtTable: p.banishedAtTable,
   }));
   const timed = state.status === 'in_game' && ph != null && ph.endsAt != null;

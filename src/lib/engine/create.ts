@@ -70,6 +70,7 @@ export function buildRehearsal(input: { players?: number }, questions: Question[
   s.players = BOT_NAMES.slice(0, n).map((name) => {
     const p = newPlayer(ctx.newId('p'), name, '');
     p.isBot = true;
+    p.autoPlay = true;
     p.joinedAt = ctx.now;
     return p;
   });

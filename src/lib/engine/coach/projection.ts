@@ -135,6 +135,18 @@ function remainingMs(s: GameState, now: Ms, set: Settings): number {
   return total;
 }
 
+/** Planned run length (lobby allowance + the whole schedule) for these settings, as if in the lobby. */
+export function nominalRunSeconds(state: GameState, settings: Settings): number {
+  let total = 0;
+  let c: Cursor | null = nextCursor(state, { phase: 'LOBBY', q: null, table: null, nextUp: null });
+  let guard = 0;
+  while (c && guard++ < 200) {
+    total += stepMs(state, settings, c);
+    c = nextCursor(state, c);
+  }
+  return settings.lobbyBudgetSeconds + total / 1000;
+}
+
 export function projectRun(state: GameState, now: Ms, settings?: Settings): Projection | null {
   const ph = state.phase;
   if (!ph || (state.status !== 'lobby' && state.status !== 'in_game') || ph.phase === 'ENDED') return null;

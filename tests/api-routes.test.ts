@@ -20,6 +20,8 @@ import * as joinStatus from '@/app/api/join/[code]/request/[requestId]/route';
 import * as screenRoute from '@/app/api/screen/[screenToken]/route';
 import * as rules from '@/app/api/rules/route';
 import * as rulesByCode from '@/app/api/rules/[code]/route';
+import { getStore } from '@/lib/store';
+import { loginLimitConfig, resetLoginLimits } from '@/lib/server/loginLimit';
 
 const BASE = 'http://localhost';
 const PASS = 'correct-horse';
@@ -30,6 +32,7 @@ beforeAll(() => {
   dataDir = mkdtempSync(path.join(tmpdir(), 'traitors-api-'));
   process.env.TRAITORS_DATA_DIR = dataDir;
   process.env.HOST_PASSCODE = PASS;
+  loginLimitConfig.delayMs = 0;
 });
 afterAll(() => {
   process.env.TRAITORS_DATA_DIR = saved.dir;
@@ -38,6 +41,8 @@ afterAll(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  resetLoginLimits();
 });
 
 function params<T>(p: T): { params: Promise<T> } {
@@ -388,4 +393,139 @@ describe('join flow, rules and question sets', () => {
     expect(del.status).toBe(200);
     expect((await playerGet(tok)).status).toBe(401);
   });
+});
+
+describe('login rate limiting', () => {
+  it('delays a wrong passcode and locks an IP out after 10 failures a minute', async () => {
+    loginLimitConfig.delayMs = 120;
+    const t0 = Date.now();
+    const slow = await login.POST(req('/api/host/login', { body: { passcode: 'x' }, headers: { 'x-forwarded-for': '1.1.1.1' } }));
+    expect(slow.status).toBe(401);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(100);
+    loginLimitConfig.delayMs = 0;
+
+    const ip = { 'x-forwarded-for': '9.9.9.9, 10.0.0.1' };
+    for (let i = 0; i < 10; i++) {
+      expect((await login.POST(req('/api/host/login', { body: { passcode: `bad${i}` }, headers: ip }))).status).toBe(401);
+    }
+    const locked = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: ip }));
+    expect(locked.status).toBe(401);
+    expect(locked.headers.get('set-cookie')).toBeNull();
+    expect((await body<{ message: string }>(locked)).json.message).toMatch(/Too many/);
+    const other = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: { 'x-forwarded-for': '8.8.8.8' } }));
+    expect(other.status).toBe(200);
+  });
+});
+
+describe('cheap polling, presence and deadline retries', () => {
+  it('fast path answers unchanged without reading the state', async () => {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    const tok = tokenOf(view, faithful[0].id);
+    const first = await playerGet(tok);
+    const rev = first.json.rev;
+    const screenToken = view.session.screenPath.replace('/screen/', '');
+    const scr = await body<ScreenView>(await screenRoute.GET(req(`/api/screen/${screenToken}`), params({ screenToken })));
+
+    const store = getStore();
+    const getSession = vi.spyOn(store, 'getSession');
+    const cas = vi.spyOn(store, 'casSession');
+    for (let i = 0; i < 3; i++) {
+      expect((await playerGet(tok, { since: rev })).json).toEqual({ unchanged: true, rev, serverNow: expect.any(Number) });
+    }
+    const s2 = await body<{ unchanged?: boolean }>(
+      await screenRoute.GET(req(`/api/screen/${screenToken}?since=${scr.json.rev}`), params({ screenToken })),
+    );
+    expect(s2.json.unchanged).toBe(true);
+    expect(getSession).not.toHaveBeenCalled();
+    expect(cas).not.toHaveBeenCalled();
+
+    // A change makes the next poll take the slow path.
+    getSession.mockClear();
+    await hostAct(cookie, id, { type: 'rename_session', name: 'Changed' });
+    getSession.mockClear();
+    const after = await playerGet(tok, { since: rev });
+    expect(after.json.kind).toBe('player');
+    expect(getSession).toHaveBeenCalled();
+  });
+
+  it('presence writes go to the token row, never bump rev or rewrite the state', async () => {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    const tok = tokenOf(view, faithful[0].id);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let now = Date.now();
+    vi.setSystemTime(now);
+    const first = await playerGet(tok);
+    const rev = first.json.rev;
+    const version = (await getStore().getSession(id))!.version;
+
+    const store = getStore();
+    const cas = vi.spyOn(store, 'casSession');
+    const touch = vi.spyOn(store, 'touchPlayerPresence');
+    now += 16_000;
+    vi.setSystemTime(now);
+    const again = await playerGet(tok);
+    expect(again.json.rev).toBe(rev);
+    expect(touch).toHaveBeenCalledTimes(1);
+    // Within 15 s: no presence write at all.
+    now += 2_000;
+    vi.setSystemTime(now);
+    await playerGet(tok, { since: rev });
+    expect(touch).toHaveBeenCalledTimes(1);
+    expect(cas).not.toHaveBeenCalled();
+    expect((await getStore().getSession(id))!.version).toBe(version);
+
+    // The host view still sees the presence.
+    const host = await hostGet(cookie, id);
+    const hp = host.players.find((p) => p.id === faithful[0].id)!;
+    expect(hp.lastSeenAt).toBe(now - 2_000);
+    expect(hp.connected).toBe(true);
+  });
+
+  it('an answer that arrived before the deadline survives a CAS retry after it', async () => {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let now = Date.now();
+    vi.setSystemTime(now);
+    await hostAct(cookie, id, { type: 'start', force: true });
+    let host = await hostGet(cookie, id);
+    for (let i = 0; i < 400 && host.phase?.phase !== 'QUESTION_ANSWER'; i++) {
+      now += 1000;
+      vi.setSystemTime(now);
+      host = await hostGet(cookie, id);
+    }
+    expect(host.phase?.phase).toBe('QUESTION_ANSWER');
+    const endsAt = host.phase!.endsAt!;
+    vi.setSystemTime(endsAt - 50);
+
+    const store = getStore();
+    const realCas = store.casSession.bind(store);
+    let conflicts = 0;
+    vi.spyOn(store, 'casSession').mockImplementation(async (sid, v, st) => {
+      if (conflicts === 0) {
+        conflicts++;
+        vi.setSystemTime(endsAt + 500); // the retry happens after the deadline
+        return null;
+      }
+      return realCas(sid, v, st);
+    });
+
+    const tok = tokenOf(view, faithful[0].id);
+    const res = await playAction.POST(
+      req('/api/play/action', { body: { action: { type: 'answer', questionIndex: 0, option: 1 } }, headers: { 'x-player-token': tok } }),
+    );
+    const b = await body<{ ok: boolean; view: PlayerView }>(res);
+    expect(b.status, b.text).toBe(200);
+    expect(conflicts).toBe(1);
+    vi.restoreAllMocks();
+
+    host = await hostGet(cookie, id);
+    expect(host.answers.some((a) => a.playerId === faithful[0].id && a.questionIndex === 0 && a.option === 1)).toBe(true);
+    expect(host.phase?.phase).toBe('QUESTION_REVEAL');
+  }, 60_000);
 });

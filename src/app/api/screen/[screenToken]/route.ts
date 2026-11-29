@@ -1,6 +1,6 @@
 import type { UnchangedResponse } from '@/lib/types';
-import { screenView, touchScreen } from '@/lib/engine';
-import { getStore } from '@/lib/store';
+import { screenView } from '@/lib/engine';
+import { getStore, PRESENCE_WRITE_MS } from '@/lib/store';
 import { ApiFailure, handle, json, parseSince } from '@/lib/server/http';
 import { runSession } from '@/lib/server/session';
 
@@ -11,16 +11,24 @@ type Ctx = { params: Promise<{ screenToken: string }> };
 
 export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
+    const now0 = Date.now();
     const { screenToken } = await ctx.params;
     const store = getStore();
     const sessionId = await store.findSessionIdByScreenToken(screenToken);
     if (!sessionId) throw new ApiFailure('not_found', 'Screen link not found.');
     const since = parseSince(req);
-    const { state, now } = await runSession(
-      sessionId,
-      (s, t) => ({ ok: true, state: touchScreen(s, t) ?? s, extra: undefined }),
-      store,
-    );
+
+    // Fast path: cheap columns only. Screen presence goes to its own column.
+    const meta = await store.getSessionMeta(sessionId);
+    if (meta && (meta.screenSeenAt == null || now0 - meta.screenSeenAt > PRESENCE_WRITE_MS)) {
+      await store.touchScreenPresence(sessionId, now0);
+    }
+    if (since !== null && meta && meta.rev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+      const unchanged: UnchangedResponse = { unchanged: true, rev: meta.rev, serverNow: now0 };
+      return json(unchanged);
+    }
+
+    const { state, now } = await runSession(sessionId, (s) => ({ ok: true, state: s, extra: undefined }), store);
     if (since !== null && since === state.rev) {
       const unchanged: UnchangedResponse = { unchanged: true, rev: state.rev, serverNow: now };
       return json(unchanged);

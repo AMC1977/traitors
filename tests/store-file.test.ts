@@ -2,9 +2,9 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { GameState, QuestionSet, Store, StoredSession } from '@/lib/types';
+import type { GameState, QuestionSet, StoredSession } from '@/lib/types';
 import { FileStore } from '@/lib/store/file';
-import { ConfigError, getStore, isDuplicateKeyError, resolveStoreConfig } from '@/lib/store';
+import { ConfigError, computeWakeAt, getStore, isDuplicateKeyError, resolveStoreConfig, type ServerStore } from '@/lib/store';
 import { ApiFailure } from '@/lib/server/http';
 import { runSession } from '@/lib/server/session';
 
@@ -166,15 +166,15 @@ describe('FileStore player tokens', () => {
     ]);
     await store.syncPlayerTokens('s_b', [{ token: 'tokB1', playerId: 'p_9' }]);
 
-    expect(await store.findPlayerByToken('tokA2')).toEqual({ sessionId: 's_a', playerId: 'p_2' });
-    expect(await store.findPlayerByToken('tokB1')).toEqual({ sessionId: 's_b', playerId: 'p_9' });
+    expect(await store.findPlayerByToken('tokA2')).toMatchObject({ sessionId: 's_a', playerId: 'p_2' });
+    expect(await store.findPlayerByToken('tokB1')).toMatchObject({ sessionId: 's_b', playerId: 'p_9' });
     expect(await store.findPlayerByToken('unknown')).toBeNull();
     expect(await store.findPlayerByToken('constructor')).toBeNull();
 
     // Replace s_a's rows with exactly one; s_b untouched.
     await store.syncPlayerTokens('s_a', [{ token: 'tokA2', playerId: 'p_2' }]);
     expect(await store.findPlayerByToken('tokA1')).toBeNull();
-    expect(await store.findPlayerByToken('tokA2')).toEqual({ sessionId: 's_a', playerId: 'p_2' });
+    expect(await store.findPlayerByToken('tokA2')).toMatchObject({ sessionId: 's_a', playerId: 'p_2' });
     expect(await store.findPlayerByToken('tokB1')).not.toBeNull();
 
     await store.deleteSession('s_a');
@@ -188,7 +188,7 @@ describe('FileStore player tokens', () => {
     await Promise.all(
       Array.from({ length: 8 }, (_, i) => store.syncPlayerTokens(`s_${i}`, [{ token: `t${i}`, playerId: `p_${i}` }])),
     );
-    for (let i = 0; i < 8; i++) expect(await store.findPlayerByToken(`t${i}`)).toEqual({ sessionId: `s_${i}`, playerId: `p_${i}` });
+    for (let i = 0; i < 8; i++) expect(await store.findPlayerByToken(`t${i}`)).toMatchObject({ sessionId: `s_${i}`, playerId: `p_${i}` });
   });
 });
 
@@ -238,9 +238,9 @@ describe('store selection', () => {
 
 describe('runSession CAS retry loop', () => {
   /** Wraps a store so the first `failures` CAS calls report a conflict. */
-  function flaky(inner: Store, failures: number): Store & { casCalls: number } {
+  function flaky(inner: ServerStore, failures: number): ServerStore & { casCalls: number } {
     let left = failures;
-    const wrapped = Object.create(inner) as Store & { casCalls: number };
+    const wrapped = Object.create(inner) as ServerStore & { casCalls: number };
     wrapped.casCalls = 0;
     wrapped.casSession = async (id, v, s) => {
       wrapped.casCalls++;
@@ -273,14 +273,14 @@ describe('runSession CAS retry loop', () => {
     expect((await inner.getSession('s_a'))!.state.name).toBe('renamed');
   });
 
-  it('gives up with conflict after 5 attempts', async () => {
+  it('gives up with conflict after 10 attempts', async () => {
     const inner = new FileStore(tempDir());
     await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
     const store = flaky(inner, 99);
     const err = await runSession('s_a', (s) => ({ ok: true, state: { ...s, name: 'x' }, extra: null }), store).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiFailure);
     expect((err as ApiFailure).code).toBe('conflict');
-    expect(store.casCalls).toBe(5);
+    expect(store.casCalls).toBe(10);
   });
 
   it('does not write when the step returns the same state, and syncs tokens when they change', async () => {
@@ -291,7 +291,7 @@ describe('runSession CAS retry loop', () => {
     expect(store.casCalls).toBe(0);
     const withTokens = fakeState('s_a', 'ABCDE', 'scr_a', [['p_1', 'tok_1']]);
     await runSession('s_a', () => ({ ok: true, state: withTokens, extra: null }), store);
-    expect(await inner.findPlayerByToken('tok_1')).toEqual({ sessionId: 's_a', playerId: 'p_1' });
+    expect(await inner.findPlayerByToken('tok_1')).toMatchObject({ sessionId: 's_a', playerId: 'p_1', deviceId: null });
   });
 
   it('maps a missing session to not_found and an engine error to its code', async () => {
@@ -301,5 +301,49 @@ describe('runSession CAS retry loop', () => {
     expect((nf as ApiFailure).code).toBe('not_found');
     const ws = await runSession('s_a', () => ({ ok: false, error: 'wrong_status', message: 'no' }), inner).catch((e: unknown) => e);
     expect((ws as ApiFailure).code).toBe('wrong_status');
+  });
+});
+
+describe('FileStore cheap columns and presence', () => {
+  it('keeps rev, wakeAt and summary in sync on every write', async () => {
+    const store = new FileStore(tempDir());
+    const st = fakeState('s_a', 'ABCDE', 'scr_a');
+    await store.createSession(st);
+    expect(await store.getSessionMeta('s_a')).toEqual({ rev: 1, wakeAt: null, screenSeenAt: null });
+    const timed: GameState = {
+      ...st,
+      rev: 7,
+      status: 'in_game',
+      phase: {
+        phase: 'QUESTION_DISCUSS', seq: 3, enteredAt: 100, startedAt: 100, durationMs: 40_000, endsAt: 40_100,
+        pausedAt: null, waitingForHost: false, questionIndex: 0, table: null, nextUp: null, tableBeats: null, finaleBeats: null, beatIndex: null,
+      },
+    };
+    await store.casSession('s_a', 1, timed);
+    expect(await store.getSessionMeta('s_a')).toEqual({ rev: 7, wakeAt: 40_100, screenSeenAt: null });
+    expect((await store.listSessions())[0]).toMatchObject({ id: 's_a', status: 'in_game', phase: 'QUESTION_DISCUSS' });
+    // Paused or waiting: nothing changes until an action.
+    expect(computeWakeAt({ ...timed, phase: { ...timed.phase!, pausedAt: 200 } })).toBeNull();
+    expect(computeWakeAt({ ...timed, phase: { ...timed.phase!, waitingForHost: true } })).toBeNull();
+    // Bot sessions always reload.
+    const bots = fakeState('s_b', 'B', 'B', [['p_1', 't']]);
+    bots.players[0].isBot = true;
+    expect(computeWakeAt({ ...timed, players: bots.players })).toBe(0);
+  });
+
+  it('writes presence without touching the state, and keeps it across token syncs', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await store.syncPlayerTokens('s_a', [{ token: 'tok', playerId: 'p_1', deviceId: 'dev' }]);
+    await store.touchPlayerPresence('tok', 5000);
+    await store.touchScreenPresence('s_a', 6000);
+    expect(await store.findPlayerByToken('tok')).toEqual({ sessionId: 's_a', playerId: 'p_1', deviceId: 'dev', lastSeenAt: 5000 });
+    expect((await store.getSessionMeta('s_a'))!.screenSeenAt).toBe(6000);
+    expect((await store.getSession('s_a'))!.version).toBe(1);
+    await store.syncPlayerTokens('s_a', [{ token: 'tok', playerId: 'p_1', deviceId: 'dev2' }]);
+    expect(await store.listPlayerPresence('s_a')).toEqual([{ playerId: 'p_1', deviceId: 'dev2', lastSeenAt: 5000 }]);
+    // A CAS keeps the screen presence column.
+    await store.casSession('s_a', 1, fakeState('s_a', 'ABCDE', 'scr_a'));
+    expect((await store.getSessionMeta('s_a'))!.screenSeenAt).toBe(6000);
   });
 });

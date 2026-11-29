@@ -12,7 +12,8 @@ import { playerById } from './util';
 
 export function computeDetective(s: GameState): DetectiveResult {
   const jurors = s.players.filter((p) => p.status === 'banished');
-  const traitorIds = new Set(s.players.filter((p) => p.role === 'traitor').map((p) => p.id));
+  // Removed traitors are never revealed, so a pick of one never counts.
+  const traitorIds = new Set(s.players.filter((p) => p.role === 'traitor' && p.status !== 'removed').map((p) => p.id));
   const scores = jurors.map((j) => {
     const pick = s.juryPicks.find((x) => x.juryPlayerId === j.id);
     const ids = pick?.suspectIds ?? [];

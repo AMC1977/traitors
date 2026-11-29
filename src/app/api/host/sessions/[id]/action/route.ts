@@ -15,6 +15,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
+    const arrivedAt = Date.now();
     requireHost(req);
     const { id } = await ctx.params;
     const store = getStore();
@@ -41,6 +42,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       'host',
       (s, engineCtx) => applyHostAction(s, hostAction, engineCtx, { questionSets }),
       store,
+      arrivedAt,
     );
     const res: HostActionResponse = { ok: true, view: await buildHostView(state, now, store) };
     return json(res);

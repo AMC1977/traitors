@@ -98,6 +98,15 @@ export function nextUpLabel(s: GameState, target: NextUpTarget): string {
 
 // ---------------------------------------------------------------------------
 // Undo snapshot
+
+/** Answers for questions before fromQ and votes for tables before fromT are final at this point. */
+export function undoCutoffs(s: Pick<GameState, 'phase' | 'questionResults' | 'tables'>): { fromQ: number; fromT: number } {
+  const ph = s.phase;
+  return {
+    fromQ: ph?.questionIndex ?? s.questionResults.length,
+    fromT: ph?.table ?? s.tables.length + 1,
+  };
+}
 // ---------------------------------------------------------------------------
 
 export function makeUndo(s: GameState, at: Ms): UndoSnapshot | null {
@@ -107,7 +116,18 @@ export function makeUndo(s: GameState, at: Ms): UndoSnapshot | null {
   const { log, undo, joinRequests, coachDismissed, ...rest } = s;
   let remainingMs = 0;
   if (ph.endsAt != null) remainingMs = Math.max(0, ph.endsAt - (ph.pausedAt ?? at));
-  return { takenAt: at, phaseSeq: ph.seq, remainingMs, state: clone(rest) };
+  // Keep the snapshot small: the question pool and play questions are locked in game, and answers
+  // and votes for earlier questions and tables can no longer change. Undo restores those from the
+  // live state (see undoCutoffs).
+  const { fromQ, fromT } = undoCutoffs(rest);
+  const snap = clone({
+    ...rest,
+    questionPool: [],
+    playQuestions: null,
+    answers: rest.answers.filter((a) => a.questionIndex >= fromQ),
+    votes: rest.votes.filter((v) => v.table >= fromT),
+  });
+  return { takenAt: at, phaseSeq: ph.seq, remainingMs, state: snap };
 }
 
 // ---------------------------------------------------------------------------

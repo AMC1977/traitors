@@ -43,7 +43,11 @@ export function addLog(
     actor,
     detail,
   });
+  if (s.log.length > LOG_KEEP) s.log.splice(0, s.log.length - LOG_KEEP);
 }
+
+/** Most recent log entries kept in state; `logSeq` is the running count. */
+export const LOG_KEEP = 150;
 
 export function bump(s: GameState, now: Ms): void {
   s.rev += 1;

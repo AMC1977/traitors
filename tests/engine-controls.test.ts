@@ -18,6 +18,7 @@ describe('pause, add time and undo in every phase', () => {
     let s = host(state, { type: 'start' }, ctx);
     const rng = mulberry32(8);
     let lastSeq = -1;
+    let prev = s;
     const checked = new Set<Phase>();
     const undone = new Set<Phase>();
     for (let i = 0; i < 4000 && s.status !== 'ended'; i++) {
@@ -44,10 +45,18 @@ describe('pause, add time and undo in every phase', () => {
         // Undo returns to the previous phase, paused.
         if (canUndo(s)) {
           const u = host(s, { type: 'undo' }, makeCtx(1, now));
+          const key = (x: { playerId: string; at: number }) => `${x.playerId}:${x.at}:${JSON.stringify(x)}`;
+          const has = (list: { playerId: string; at: number }[], x: { playerId: string; at: number }) => list.some((y) => key(y) === key(x));
+          // Everything that existed before the tick is back; nothing newer than the snapshot appears.
+          for (const a of prev.answers) expect(has(u.answers, a)).toBe(true);
+          for (const v of prev.votes) expect(has(u.votes, v)).toBe(true);
+          for (const a of u.answers) expect(has(s.answers, a)).toBe(true);
+          for (const v of u.votes) expect(has(s.votes, v)).toBe(true);
+          expect(u.questionResults.length).toBeLessThanOrEqual(s.questionResults.length);
           expect(u.phase!.seq).toBe(s.undo!.phaseSeq);
           expect(u.phase!.pausedAt === now || u.phase!.endsAt == null).toBe(true);
           expect(u.rev).toBeGreaterThan(s.rev);
-          expect(u.log.length).toBeGreaterThan(s.log.length);
+          expect(u.logSeq).toBeGreaterThan(s.logSeq);
           if (ph.phase === 'BRIEFING') {
             expect(u.status).toBe('lobby');
             expect(u.phase!.phase).toBe('LOBBY');
@@ -62,6 +71,7 @@ describe('pause, add time and undo in every phase', () => {
           undone.add(ph.phase);
         }
       }
+      prev = s;
       s = tick(s, (now += 1000), rng);
     }
     expect(s.status).toBe('ended');

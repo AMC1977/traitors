@@ -26,6 +26,24 @@ export const DEFAULT_SETTINGS: Settings = {
   targetRunMinutes: 30,
 };
 
+/** Short timers for a quick rehearsal run-through (about 9 minutes from START). */
+export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
+  briefingSeconds: 15,
+  rolesSeconds: 15,
+  nextUpSeconds: 3,
+  discussSeconds: 10,
+  answerSeconds: 10,
+  revealSeconds: 6,
+  tableDiscussSeconds: 15,
+  finalDiscussSeconds: 10,
+  voteSeconds: 15,
+  revoteSeconds: 10,
+  finalDecisionSeconds: 10,
+  revealBeatSeconds: 3,
+  finaleBeatSeconds: 3,
+  lobbyBudgetSeconds: 30,
+};
+
 export function defaultSettings(): Settings {
   return { ...DEFAULT_SETTINGS };
 }

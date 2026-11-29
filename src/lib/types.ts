@@ -243,6 +243,11 @@ export interface Player {
   replacementTraitor: boolean;
   /** Rehearsal bot. A bot steps aside while a real device has claimed it in the last 30 s. */
   isBot: boolean;
+  /**
+   * Rehearsal only: the simulated player acts by itself in tick. Absent = true for bots.
+   * Set false by `set_auto_play`, or automatically when the player's own phone acts.
+   */
+  autoPlay?: boolean;
 }
 
 export interface Team {
@@ -1148,6 +1153,8 @@ export interface HostPlayer {
   addedLate: boolean;
   replacementTraitor: boolean;
   isBot: boolean;
+  /** Rehearsal: true while this simulated player plays by itself (always false for real players). */
+  autoPlay: boolean;
   banishedAtTable: TableNo | null;
 }
 
@@ -1283,7 +1290,12 @@ export type HostAction =
   | { type: 'approve_rejoin'; requestId: string }
   | { type: 'reject_rejoin'; requestId: string }
   | { type: 'apply_coach_fix'; fixId: string }
-  | { type: 'dismiss_coach_message'; messageId: string };
+  | { type: 'dismiss_coach_message'; messageId: string }
+  // --- rehearsal harness (rehearsal sessions only; else not_allowed)
+  /** playerId null/absent = every simulated player. Any status. */
+  | { type: 'set_auto_play'; playerId?: string | null; on: boolean }
+  /** Apply QUICK_REHEARSAL_SETTINGS (and a matching target) before START. */
+  | { type: 'apply_quick_timings' };
 
 export interface HostActionRequest {
   action: HostAction;

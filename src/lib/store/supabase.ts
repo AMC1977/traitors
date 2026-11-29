@@ -1,13 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { GameState, Question, QuestionSet, SessionSummary, Store, StoredSession } from '@/lib/types';
-import { summarize } from '@/lib/engine';
+import type { GameState, Ms, Question, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
+import {
+  computeWakeAt,
+  summaryOf,
+  type PlayerTokenInfo,
+  type PresenceRow,
+  type ServerStore,
+  type SessionMeta,
+  type TokenRow,
+} from './types';
 
 interface SessionRow {
   id: string;
   version: number;
   state: GameState;
-  updated_at?: string;
 }
 
 interface QuestionSetRow {
@@ -21,8 +28,23 @@ function fail(what: string, error: { message: string; code?: string } | null): n
   throw new Error(`Supabase ${what} failed: ${error?.message ?? 'unknown error'}`);
 }
 
-/** Supabase (Postgres) store. Server only: uses the service role / secret key. */
-export class SupabaseStore implements Store {
+function num(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Columns kept in sync with the state on every write, for cheap reads. */
+function derivedColumns(state: GameState) {
+  return { rev: state.rev, wake_at: computeWakeAt(state), summary: summaryOf(state) };
+}
+
+/**
+ * Supabase (Postgres) store. Server only: uses the service role / secret key.
+ * Hot paths (polls, presence) read and write single small columns; the state
+ * jsonb is read only when a poll has to build a view.
+ */
+export class SupabaseStore implements ServerStore {
   private db: SupabaseClient;
 
   constructor(url: string, serverKey: string) {
@@ -44,12 +66,24 @@ export class SupabaseStore implements Store {
     return { state, version: data.version };
   }
 
+  async getSessionMeta(sessionId: string): Promise<SessionMeta | null> {
+    const { data, error } = await this.db
+      .from('sessions')
+      .select('rev, wake_at, screen_seen_at')
+      .eq('id', sessionId)
+      .maybeSingle<{ rev: number | null; wake_at: number | string | null; screen_seen_at: number | string | null }>();
+    if (error) fail('getSessionMeta', error);
+    if (!data) return null;
+    // Rows written before the migration have no rev: report -1 so polls always load the full state.
+    return { rev: data.rev ?? -1, wakeAt: data.rev == null ? 0 : num(data.wake_at), screenSeenAt: num(data.screen_seen_at) };
+  }
+
   async casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null> {
     const version = expectedVersion + 1;
     const state: GameState = { ...newState, version };
     const { data, error } = await this.db
       .from('sessions')
-      .update({ state, version, updated_at: new Date().toISOString() })
+      .update({ state, version, updated_at: new Date().toISOString(), ...derivedColumns(state) })
       .eq('id', sessionId)
       .eq('version', expectedVersion)
       .select('version');
@@ -59,12 +93,14 @@ export class SupabaseStore implements Store {
   }
 
   async createSession(state: GameState): Promise<void> {
+    const st: GameState = { ...state, version: 1 };
     const { error } = await this.db.from('sessions').insert({
-      id: state.id,
-      join_code: state.joinCode,
-      screen_token: state.screenToken,
+      id: st.id,
+      join_code: st.joinCode,
+      screen_token: st.screenToken,
       version: 1,
-      state: { ...state, version: 1 },
+      state: st,
+      ...derivedColumns(st),
     });
     if (error) {
       if (error.code === '23505') throw new DuplicateKeyError(error.message);
@@ -80,13 +116,34 @@ export class SupabaseStore implements Store {
   }
 
   async listSessions(): Promise<SessionSummary[]> {
-    const { data, error } = await this.db.from('sessions').select('id, version, state, updated_at');
+    const { data, error } = await this.db.from('sessions').select('id, summary');
     if (error) fail('listSessions', error);
-    return ((data ?? []) as SessionRow[]).map((row) => {
-      const state = row.state;
-      state.version = row.version;
-      return summarize(state);
-    });
+    const rows = (data ?? []) as { id: string; summary: SessionSummary | null }[];
+    const out: SessionSummary[] = [];
+    for (const row of rows) {
+      if (row.summary) {
+        out.push(row.summary);
+      } else {
+        // Pre-migration row: load once and backfill the summary column.
+        const s = await this.getSession(row.id);
+        if (!s) continue;
+        const summary = summaryOf(s.state);
+        out.push(summary);
+        await this.db.from('sessions').update({ summary }).eq('id', row.id).is('summary', null);
+      }
+    }
+    return out;
+  }
+
+  async hasEndedRehearsal(): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('sessions')
+      .select('id')
+      .eq('summary->>isRehearsal', 'true')
+      .eq('summary->>status', 'ended')
+      .limit(1);
+    if (error) fail('hasEndedRehearsal', error);
+    return (data ?? []).length > 0;
   }
 
   async findSessionIdByJoinCode(joinCode: string): Promise<string | null> {
@@ -109,19 +166,27 @@ export class SupabaseStore implements Store {
     return data?.id ?? null;
   }
 
-  async findPlayerByToken(token: string): Promise<{ sessionId: string; playerId: string } | null> {
-    const { data, error } = await this.db
-      .from('player_tokens')
-      .select('session_id, player_id')
-      .eq('token', token)
-      .maybeSingle<{ session_id: string; player_id: string }>();
-    if (error) fail('findPlayerByToken', error);
-    return data ? { sessionId: data.session_id, playerId: data.player_id } : null;
+  async touchScreenPresence(sessionId: string, now: Ms): Promise<void> {
+    const { error } = await this.db.from('sessions').update({ screen_seen_at: now }).eq('id', sessionId);
+    if (error) fail('touchScreenPresence', error);
   }
 
-  async syncPlayerTokens(sessionId: string, tokens: { token: string; playerId: string }[]): Promise<void> {
+  async findPlayerByToken(token: string): Promise<PlayerTokenInfo | null> {
+    const { data, error } = await this.db
+      .from('player_tokens')
+      .select('session_id, player_id, device_id, last_seen_at')
+      .eq('token', token)
+      .maybeSingle<{ session_id: string; player_id: string; device_id: string | null; last_seen_at: number | string | null }>();
+    if (error) fail('findPlayerByToken', error);
+    return data
+      ? { sessionId: data.session_id, playerId: data.player_id, deviceId: data.device_id ?? null, lastSeenAt: num(data.last_seen_at) }
+      : null;
+  }
+
+  async syncPlayerTokens(sessionId: string, tokens: TokenRow[]): Promise<void> {
     if (tokens.length > 0) {
-      const rows = tokens.map((t) => ({ token: t.token, session_id: sessionId, player_id: t.playerId }));
+      // last_seen_at is not in the payload, so upsert leaves it as it is.
+      const rows = tokens.map((t) => ({ token: t.token, session_id: sessionId, player_id: t.playerId, device_id: t.deviceId ?? null }));
       const up = await this.db.from('player_tokens').upsert(rows, { onConflict: 'token' });
       if (up.error) fail('syncPlayerTokens(upsert)', up.error);
     }
@@ -133,6 +198,24 @@ export class SupabaseStore implements Store {
       const del = await this.db.from('player_tokens').delete().in('token', stale);
       if (del.error) fail('syncPlayerTokens(delete)', del.error);
     }
+  }
+
+  async touchPlayerPresence(token: string, now: Ms): Promise<void> {
+    const { error } = await this.db.from('player_tokens').update({ last_seen_at: now }).eq('token', token);
+    if (error) fail('touchPlayerPresence', error);
+  }
+
+  async listPlayerPresence(sessionId: string): Promise<PresenceRow[]> {
+    const { data, error } = await this.db
+      .from('player_tokens')
+      .select('player_id, device_id, last_seen_at')
+      .eq('session_id', sessionId);
+    if (error) fail('listPlayerPresence', error);
+    return ((data ?? []) as { player_id: string; device_id: string | null; last_seen_at: number | string | null }[]).map((r) => ({
+      playerId: r.player_id,
+      deviceId: r.device_id ?? null,
+      lastSeenAt: num(r.last_seen_at),
+    }));
   }
 
   async listQuestionSets(): Promise<QuestionSet[]> {
