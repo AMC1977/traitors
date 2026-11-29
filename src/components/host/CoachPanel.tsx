@@ -1,11 +1,19 @@
 'use client';
 
-import type { CoachMessage } from '@/lib/types';
+import type { CoachMessage, HostAction } from '@/lib/types';
 import { fmtSeconds, fmtTime } from './api';
 import type { TabProps } from './ui';
+import { recommendedKey } from './YourMove';
 import s from './host.module.css';
 
-function MessageRow({ m, act }: { m: CoachMessage } & Pick<TabProps, 'act'>) {
+/** The one handler for a coach host_action button (confirms destructive ones). */
+export function runCoachAction(action: HostAction, label: string, act: TabProps['act']): void {
+  const destructive = action.type === 'remove_player' || action.type === 'appoint_replacement_traitor';
+  if (destructive && !window.confirm(`${label}?`)) return;
+  void act(action);
+}
+
+function MessageRow({ m, act, go }: { m: CoachMessage; go: boolean } & Pick<TabProps, 'act'>) {
   const cls = m.severity === 'problem' ? s.msgProblem : m.severity === 'action' ? s.msgAction : s.msgInfo;
   const tag = m.severity === 'problem' ? 'Problem' : m.severity === 'action' ? 'Action' : 'Note';
   return (
@@ -20,12 +28,8 @@ function MessageRow({ m, act }: { m: CoachMessage } & Pick<TabProps, 'act'>) {
         ) : (
           <button
             key={i}
-            className={i === 0 ? s.btnPrimary : s.btnSmall}
-            onClick={() => {
-              const destructive = a.action.type === 'remove_player' || a.action.type === 'appoint_replacement_traitor';
-              if (destructive && !window.confirm(`${a.label}?`)) return;
-              void act(a.action);
-            }}
+            className={i === 0 ? `${s.btnPrimary} ${go ? s.go : ''}` : s.btnSmall}
+            onClick={() => runCoachAction(a.action, a.label, act)}
           >
             {a.label}
           </button>
@@ -43,6 +47,7 @@ function MessageRow({ m, act }: { m: CoachMessage } & Pick<TabProps, 'act'>) {
 export function CoachPanel({ view, act }: TabProps) {
   const c = view.coach;
   const p = c.projection;
+  const goKey = recommendedKey(view);
   return (
     <section className={s.coach} aria-label="Coach">
       <div>
@@ -109,7 +114,7 @@ export function CoachPanel({ view, act }: TabProps) {
       {c.messages.length > 0 && (
         <div className={s.msgs}>
           {c.messages.map((m) => (
-            <MessageRow key={m.id} m={m} act={act} />
+            <MessageRow key={m.id} m={m} act={act} go={goKey === `coach:${m.id}`} />
           ))}
         </div>
       )}

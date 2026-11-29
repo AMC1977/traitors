@@ -5,7 +5,9 @@ import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { Login } from './HostHome';
 import { QuickTimingsButton } from './RunConsole';
 import { useHostSession } from './SessionConsole';
+import { YourMove } from './YourMove';
 import { PHASE_LABEL, TeamDot, teamLookup } from './ui';
+import { goClass } from './YourMove';
 import s from './host.module.css';
 
 const PHONE_W = 360;
@@ -82,17 +84,17 @@ export function TableView({ sessionId }: { sessionId: string }) {
         {view.timer?.paused && <span className={s.badgeWarn}>Paused</span>}
         {view.timer?.waitingForHost && <span className={s.badgeWarn}>Waiting for you</span>}
         {status === 'lobby' && (
-          <button className={s.btnPrimary} disabled={!view.startCheck.ok} onClick={() => act({ type: 'start' })}>
+          <button className={`${s.btnPrimary} ${goClass(view, 'start')}`} disabled={!view.startCheck.ok} onClick={() => act({ type: 'start' })}>
             Start
           </button>
         )}
         {status === 'in_game' && (
           <>
-            <button className={s.btnPrimary} disabled={!view.nextLabel} onClick={() => act({ type: 'next' })}>
+            <button className={`${s.btnPrimary} ${goClass(view, 'next')}`} disabled={!view.nextLabel} onClick={() => act({ type: 'next' })}>
               {view.nextLabel ?? 'Next'}
             </button>
             {view.canResume ? (
-              <button className={s.btn} onClick={() => act({ type: 'resume' })}>Resume</button>
+              <button className={`${s.btn} ${goClass(view, 'resume')}`} onClick={() => act({ type: 'resume' })}>Resume</button>
             ) : (
               <button className={s.btn} disabled={!view.canPause} onClick={() => act({ type: 'pause' })}>Pause</button>
             )}
@@ -118,6 +120,14 @@ export function TableView({ sessionId }: { sessionId: string }) {
         </select>
         <a className={s.btnSmall} href={view.session.screenPath} target="_blank" rel="noopener">Big screen</a>
       </header>
+      <div style={{ padding: '12px 16px 0' }}>
+        <YourMove
+          view={view}
+          act={act}
+          serverOffsetMs={poll.serverOffsetMs}
+          onGoSetup={() => (window.location.href = `/host/${encodeURIComponent(sessionId)}`)}
+        />
+      </div>
       <div className={s.tableGrid}>
         {players.map((p) => {
           const t = team(p.teamId);

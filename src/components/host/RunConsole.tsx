@@ -7,6 +7,7 @@ import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
 import { fmtDateTime } from './api';
 import { InlineEdit, PHASE_LABEL, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { goClass } from './YourMove';
 import s from './host.module.css';
 
 export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: number }) {
@@ -93,7 +94,7 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
             </ul>
           )}
           <div className={s.row}>
-            <button className={s.btnHuge} disabled={busy || !view.startCheck.ok} onClick={() => run(() => act({ type: 'start' }))}>
+            <button className={`${s.btnHuge} ${goClass(view, 'start')}`} disabled={busy || !view.startCheck.ok} onClick={() => run(() => act({ type: 'start' }))}>
               Start the game
             </button>
             <QuickTimingsButton view={view} act={act} />
@@ -117,13 +118,13 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
           </div>
           <div className={s.row}>
             <span className={timer?.paused ? s.clockPaused : s.clock}>{timed ? formatClock(remaining) : '--:--'}</span>
-            <button className={s.btnHuge} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
+            <button className={`${s.btnHuge} ${goClass(view, 'next')}`} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
               {view.nextLabel ?? 'Next'}
             </button>
           </div>
           <div className={s.controlBar}>
             {view.canResume ? (
-              <button className={s.btnPrimary} disabled={busy} onClick={() => run(() => act({ type: 'resume' }))}>
+              <button className={`${s.btnPrimary} ${goClass(view, 'resume')}`} disabled={busy} onClick={() => run(() => act({ type: 'resume' }))}>
                 Resume
               </button>
             ) : (
@@ -325,7 +326,7 @@ function PlayersPanel({ view, act }: TabProps) {
               <span className={s.msgText}>
                 Rejoin: a phone wants to be <strong>{nameOf(r.playerId)}</strong>
               </span>
-              <button className={s.btnPrimary} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
+              <button className={`${s.btnPrimary} ${goClass(view, `approve:${r.id}`)}`} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
               <button className={s.btnSmall} onClick={() => act({ type: 'reject_rejoin', requestId: r.id })}>Reject</button>
             </div>
           ))}

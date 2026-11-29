@@ -5,7 +5,8 @@ import type { HostAction, HostView, SessionStatus } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { errorText, HostApiError, postHostAction, STATUS_LABEL } from './api';
 import { Login } from './HostHome';
-import { SetupTabs } from './SetupTabs';
+import { SetupTabs, type SetupTab } from './SetupTabs';
+import { YourMove } from './YourMove';
 import { RunConsole } from './RunConsole';
 import { ResultsView } from './ResultsView';
 import { RolesHiddenContext, useHideRolesPref } from './ui';
@@ -72,6 +73,7 @@ export function useHostSession(sessionId: string) {
 export function SessionConsole({ sessionId }: { sessionId: string }) {
   const { poll, view, act, toast, setToast, loginNeeded, setLoginNeeded } = useHostSession(sessionId);
   const [tab, setTab] = useState<MainTab | null>(null);
+  const [setupTab, setSetupTab] = useState<SetupTab>('roster');
   const lastStatus = useRef<SessionStatus | null>(null);
   const [rolesHidden, setRolesHidden] = useHideRolesPref();
 
@@ -154,7 +156,18 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
       </header>
       <RolesHiddenContext.Provider value={rolesHidden}>
       <div className={s.container}>
-        {current === 'setup' && <SetupTabs view={view} act={act} />}
+        {current !== 'results' && (
+          <YourMove
+            view={view}
+            act={act}
+            serverOffsetMs={poll.serverOffsetMs}
+            onGoSetup={(t) => {
+              setSetupTab(t);
+              setTab('setup');
+            }}
+          />
+        )}
+        {current === 'setup' && <SetupTabs view={view} act={act} tab={setupTab} setTab={setSetupTab} />}
         {current === 'run' && <RunConsole view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
         {current === 'results' && <ResultsView view={view} act={act} />}
       </div>

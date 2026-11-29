@@ -563,3 +563,61 @@
   min-width: 56px;
 }
 .autoToggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+/* ---------- "Your move" box ---------- */
+
+.move {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border: 3px solid var(--line);
+  background: #17161f;
+}
+.moveText { flex: 1; min-width: 240px; }
+.moveKicker { font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); }
+.moveMain { font-size: 26px; font-weight: 700; line-height: 1.25; }
+.moveSub { color: var(--muted); font-size: 15px; margin-top: 2px; }
+.moveCalm { composes: move; }
+.moveCalm .moveMain { font-size: 20px; font-weight: 600; color: #cfcbd9; }
+.moveSteady {
+  composes: move;
+  border-color: var(--gold);
+  background: #221d10;
+}
+.moveSteady .moveKicker { color: var(--gold); }
+.moveUrgent {
+  composes: move;
+  border-color: #ffb020;
+  background: #2b200b;
+  animation: moveFlash 1s ease-in-out infinite;
+}
+.moveUrgent .moveKicker { color: #ffb020; font-weight: 700; }
+@keyframes moveFlash {
+  0%, 100% { border-color: #ffb020; box-shadow: 0 0 0 0 rgba(255, 176, 32, 0.0), 0 0 24px rgba(255, 176, 32, 0.35); background: #2b200b; }
+  50% { border-color: #ffe08a; box-shadow: 0 0 0 4px rgba(255, 176, 32, 0.35), 0 0 48px rgba(255, 176, 32, 0.7); background: #3d2c0c; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moveUrgent { animation: none; border-color: #ffd166; box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.6); }
+}
+.moveBtn {
+  composes: btnPrimary;
+  font-size: 20px;
+  padding: 14px 26px;
+  min-height: 60px;
+  border-radius: 12px;
+}
+.moveClock { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 30px; color: var(--gold); }
+
+/* The one recommended button: bright green. Must win over every button style. */
+.go,
+.go:hover:not(:disabled) {
+  background: #22c55e !important;
+  border-color: #86efac !important;
+  color: #04130a !important;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.35), 0 0 18px rgba(34, 197, 94, 0.45);
+}

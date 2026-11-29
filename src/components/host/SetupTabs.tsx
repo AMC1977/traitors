@@ -8,9 +8,10 @@ import { CoachPanel } from './CoachPanel';
 import { QuickTimingsButton } from './RunConsole';
 import { InlineEdit, NumberField, TabProps, TeamDot, teamLookup } from './ui';
 import { QrImage, useJoinUrl } from '../screen/QrImage';
+import { goClass, recommendedKey } from './YourMove';
 import s from './host.module.css';
 
-type SetupTab = 'roster' | 'teams' | 'questions' | 'settings' | 'rules' | 'join' | 'publish';
+export type SetupTab = 'roster' | 'teams' | 'questions' | 'settings' | 'rules' | 'join' | 'publish';
 const TABS: { id: SetupTab; label: string }[] = [
   { id: 'roster', label: 'Roster' },
   { id: 'teams', label: 'Teams' },
@@ -21,14 +22,13 @@ const TABS: { id: SetupTab; label: string }[] = [
   { id: 'join', label: 'Join' },
 ];
 
-export function SetupTabs({ view, act }: TabProps) {
-  const [tab, setTab] = useState<SetupTab>('roster');
+export function SetupTabs({ view, act, tab, setTab }: TabProps & { tab: SetupTab; setTab: (t: SetupTab) => void }) {
   return (
     <>
       <CoachPanel view={view} act={act} />
       <div className={s.tabs}>
         {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? s.tabActive : s.tab} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={tab === t.id ? s.tabActive : s.tab} onClick={() => setTab(t.id)} style={recommendedKey(view) === `setup:${t.id}` ? { color: '#22c55e', borderBottomColor: '#22c55e' } : undefined}>
             {t.label}
           </button>
         ))}
@@ -581,7 +581,7 @@ export function JoinTab({ view, act }: TabProps) {
                 <span className={s.msgText}>
                   A phone wants to join as <strong>{name(r.playerId)}</strong> ({fmtDateTime(r.createdAt)})
                 </span>
-                <button className={s.btnPrimary} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
+                <button className={`${s.btnPrimary} ${goClass(view, `approve:${r.id}`)}`} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
                 <button className={s.btnSmall} onClick={() => act({ type: 'reject_rejoin', requestId: r.id })}>Reject</button>
               </div>
             ))}
