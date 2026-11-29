@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import * as React from 'react';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { PlayerScreen, PlayerView, Role } from '@/lib/types';
+import { ScreenSwitch } from '@/components/play/ScreenSwitch';
+import { Header } from '@/components/play/Chrome';
+import { JuryPanel } from '@/components/play/JuryPanel';
+
+// vitest compiles TSX with the classic runtime (tsconfig jsx: preserve), which needs a global React.
+(globalThis as unknown as { React: typeof React }).React = React;
+
+const act = async () => true;
+
+function view(screen: PlayerScreen, over: Partial<PlayerView> = {}): PlayerView {
+  const team = { id: 't_1', name: 'Red', colour: '#e5484d', potDisplay: 250, living: 4, startingSize: 4 };
+  return {
+    kind: 'player',
+    rev: 1,
+    serverNow: 0,
+    sessionName: 'Christmas',
+    joinCode: 'ABCDE',
+    status: 'in_game',
+    phase: 'QUESTION_ANSWER',
+    timer: { startedAt: 0, endsAt: 15000, durationMs: 15000, paused: false, remainingMsAtPause: null, waitingForHost: false },
+    me: { id: 'p_1', name: 'Sam', teamId: 't_1', status: 'active' },
+    myTeam: team,
+    teammates: [{ id: 'p_2', name: 'Ann', status: 'active' }],
+    teams: [team],
+    screen,
+    jury: null,
+    ...over,
+  };
+}
+
+const render = (v: PlayerView) => renderToStaticMarkup(createElement(ScreenSwitch, { view: v, act }));
+const opts: [string, string, string, string] = ['One', 'Two', 'Three', 'Four'];
+
+const screens: PlayerScreen[] = [
+  { type: 'withdrawn' },
+  { type: 'briefing', role: 'faithful', teamName: 'Red', teamColour: '#e5484d', teammates: ['Ann'], traitorCount: 2, traitorBriefing: null },
+  {
+    type: 'briefing',
+    role: 'traitor',
+    teamName: 'Red',
+    teamColour: '#e5484d',
+    teammates: ['Ann'],
+    traitorCount: 2,
+    traitorBriefing: { questionsChanged: true, questions: [{ number: 1, round: 1, value: 100, text: 'Q?', options: opts, correctIndex: 2 }] },
+  },
+  { type: 'lobby', teammates: ['Ann'] },
+  { type: 'listen', traitorCount: 3 },
+  { type: 'role', role: 'traitor', howToWin: 'x', confirmed: false, replacementBriefing: null },
+  { type: 'nextUp', target: { kind: 'round', round: 1 }, label: 'Round 1: 4 questions at 100 points' },
+  { type: 'question', number: 1, round: 1, value: 100, text: 'Q?', options: opts, stage: 'answer', canAnswer: true, myAnswer: 1, readOnly: false },
+  {
+    type: 'questionResult',
+    number: 1,
+    round: 1,
+    text: 'Q?',
+    options: opts,
+    correctIndex: 2,
+    funFact: 'Fact.',
+    myAnswer: 1,
+    myCorrect: false,
+    readOnly: false,
+    teamCorrect: 2,
+    teamLiving: 4,
+    gainedDisplay: 50,
+    potDisplay: 250,
+  },
+  { type: 'tableDiscuss', table: 1, eligible: true, skipReason: null, history: [{ number: 1, correct: 2, living: 4 }] },
+  { type: 'vote', table: 1, stage: 'main', voting: true, skipReason: null, options: [{ target: 'p_2', label: 'Ann' }, { target: 'nobody', label: 'Nobody' }], myVote: null },
+  { type: 'vote', table: 2, stage: 'revote', voting: false, skipReason: null, options: [], myVote: null },
+  { type: 'finalDecision', eligible: true, skipReason: null, myChoice: null },
+  { type: 'finalDecisionReveal', teams: [{ teamId: 't_1', name: 'Red', colour: '#e5484d', outcome: 'end' }] },
+  { type: 'verdict', table: 1, voting: true, result: null },
+  {
+    type: 'verdict',
+    table: 1,
+    voting: true,
+    result: { tally: [{ label: 'Ann', votes: 3 }], banishedName: 'Ann', banishedRole: 'traitor', youWereBanished: false },
+  },
+  { type: 'finale', myResult: null },
+  { type: 'finale', myResult: { role: 'faithful', holdsDisplay: 812, rank: 1, won: true, line: 'Clean.', bestDetective: false } },
+  {
+    type: 'ended',
+    myResult: { role: 'faithful', holdsDisplay: 0, rank: null, won: false, line: 'Stolen.', bestDetective: true },
+    leaderboard: [{ kind: 'traitor', label: 'Ann', teamId: 't_1', colour: '#e5484d', display: 900, rank: 1, winner: true, memberNames: [] }],
+    detective: { awarded: true, winnerName: 'Sam', correct: 2 },
+  },
+  { type: 'removed' },
+];
+
+describe('phone screens', () => {
+  it('render every screen type', () => {
+    for (const s of screens) {
+      const html = render(view(s));
+      expect(html.length, s.type).toBeGreaterThan(10);
+      expect(html).not.toMatch(/—/);
+    }
+  });
+
+  it('never shows the role in the header', () => {
+    const html = renderToStaticMarkup(createElement(Header, { view: view({ type: 'withdrawn' }), onHelp: () => {} }));
+    expect(html).not.toMatch(/traitor|faithful/i);
+  });
+
+  it('role screen is identical for both roles until held', () => {
+    const r = (role: Role) =>
+      render(view({ type: 'role', role, howToWin: role === 'traitor' ? 'steal' : 'score', confirmed: false, replacementBriefing: null }));
+    expect(r('traitor')).toBe(r('faithful'));
+    expect(r('traitor')).not.toMatch(/traitor|faithful|steal|score/i);
+  });
+
+  it('question screen ignores the answer aid until the text is held', () => {
+    const q: PlayerScreen = { type: 'question', number: 3, round: 1, value: 100, text: 'Q?', options: opts, stage: 'answer', canAnswer: true, myAnswer: null, readOnly: false };
+    expect(render(view({ ...q, aidCorrectIndex: 2 }))).toBe(render(view(q)));
+  });
+
+  it('traitor briefing carries the answers; faithful does not', () => {
+    const [, faithful, traitor] = screens;
+    expect(render(view(faithful, { status: 'published', phase: null }))).not.toMatch(/Answer: /);
+    const t = render(view(traitor, { status: 'published', phase: null }));
+    expect(t).toMatch(/Answer: C, Three/);
+    expect(t).toMatch(/Read this alone and tell nobody/);
+    expect(t).toMatch(/questions have changed/);
+  });
+
+  it('jury panel renders picks', () => {
+    const html = renderToStaticMarkup(
+      createElement(JuryPanel, {
+        act,
+        jury: {
+          myRole: 'faithful',
+          banishedAtTable: 1,
+          sharesTeamResult: true,
+          canPick: true,
+          maxPicks: 2,
+          candidates: [{ id: 'p_3', name: 'Bo', teamId: 't_2', teamName: 'Blue', colour: '#3e63dd' }],
+          myPicks: ['p_3'],
+        },
+      }),
+    );
+    expect(html).toMatch(/1 of 2 picked/);
+    expect(html).toMatch(/still share your team/);
+  });
+});
