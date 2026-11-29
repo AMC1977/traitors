@@ -102,3 +102,81 @@ export function expire(state: GameState): { state: GameState; now: Ms } {
   const end = state.phase!.endsAt!;
   return { state: tick(state, end), now: end };
 }
+
+/** Drives a human (non-bot) game with host `next` and player actions at ctx.now. */
+export class Game {
+  s: GameState;
+  ctx: ReturnType<typeof makeCtx>;
+  constructor(s: GameState, ctx: ReturnType<typeof makeCtx>) {
+    this.s = s;
+    this.ctx = ctx;
+  }
+  static start(n = 8, seed = 1): Game {
+    const ctx = makeCtx(seed);
+    return new Game(startedGame(n, ctx), ctx);
+  }
+  get phase(): Phase {
+    return this.s.phase!.phase;
+  }
+  pid(name: string): string {
+    const p = this.s.players.find((x) => x.name === name);
+    if (!p) throw new Error(`no player ${name}`);
+    return p.id;
+  }
+  name(id: string): string {
+    return this.s.players.find((x) => x.id === id)!.name;
+  }
+  team(i: number): string[] {
+    const t = this.s.teams[i];
+    return this.s.players.filter((p) => p.teamId === t.id && p.status === 'active').map((p) => p.name);
+  }
+  wait(ms: number): void {
+    this.ctx.setNow(this.ctx.now + ms);
+    this.s = tick(this.s, this.ctx.now);
+  }
+  host(action: HostAction): GameState {
+    this.s = host(this.s, action, this.ctx);
+    return this.s;
+  }
+  next(): void {
+    this.ctx.setNow(this.ctx.now + 1);
+    this.host({ type: 'next' });
+  }
+  /** Press next until pred holds. */
+  until(pred: (g: Game) => boolean, limit = 300): void {
+    for (let i = 0; i < limit && !pred(this); i++) this.next();
+    if (!pred(this)) throw new Error(`until: not reached, at ${this.phase}`);
+  }
+  toPhase(phase: Phase, q?: number): void {
+    this.until((g) => g.phase === phase && (q === undefined || g.s.phase!.questionIndex === q));
+  }
+  act(name: string, action: PlayerAction): GameState {
+    this.s = play(this.s, this.pid(name), action, this.ctx);
+    return this.s;
+  }
+  tryAct(name: string, action: PlayerAction) {
+    return applyPlayerAction(this.s, this.pid(name), null, action, this.ctx);
+  }
+  correct(i: number): OptionIndex {
+    return this.s.playQuestions![i].correctIndex;
+  }
+  wrong(i: number): OptionIndex {
+    return ((this.correct(i) + 1) % 4) as OptionIndex;
+  }
+  answer(name: string, right: boolean): void {
+    const i = this.s.phase!.questionIndex!;
+    this.act(name, { type: 'answer', questionIndex: i, option: right ? this.correct(i) : this.wrong(i) });
+  }
+  vote(name: string, target: string): void {
+    const ph = this.s.phase!;
+    this.act(name, {
+      type: 'vote',
+      table: ph.table!,
+      stage: ph.phase === 'TABLE_VOTE' ? 'main' : 'revote',
+      target: target === 'nobody' ? 'nobody' : this.pid(target),
+    });
+  }
+  teamTable(t: number, i: number) {
+    return this.s.tables.find((r) => r.table === t)!.teams.find((x) => x.teamId === this.s.teams[i].id)!;
+  }
+}
