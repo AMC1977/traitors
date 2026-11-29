@@ -52,6 +52,10 @@ function CountUp({ value, from, delayMs = 0, durationMs = 1400 }: { value: numbe
   return <>{shown}</>;
 }
 
+function andList(xs: string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
+
 function Swatch({ colour }: { colour: string }) {
   return <span className={s.swatch} style={{ background: colour, color: colour }} />;
 }
@@ -145,19 +149,65 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
   return (
     <div className={s.outer} onClick={enableSound}>
       <div className={s.stage}>
-        {showStrip && <PotsStrip v={v} />}
-        <div className={s.body} key={`${st.type}`}>
-          {timed && st.type !== 'briefing' && <div className={urgent ? s.clockLow : s.clock}>{formatClock(remaining)}</div>}
-          {v.timer?.paused && <div className={s.pausedTag}>Paused</div>}
-          <StageView v={v} remaining={remaining} />
+        <div className={s.topbar}>
+          <div className={s.topSide}>{v.timer?.paused && <div className={s.pausedTag}>Paused</div>}</div>
+          <div className={s.topMid}>{showStrip && <PotsStrip v={v} />}</div>
+          <div className={s.topSide} style={{ justifyContent: 'flex-end' }}>
+            {timed && st.type !== 'briefing' && <div className={urgent ? s.clockLow : s.clock}>{formatClock(remaining)}</div>}
+          </div>
         </div>
-        {st.type !== 'lobby' && st.type !== 'notOpen' && <div className={s.footer}>Lost your link? Join code {v.joinCode}</div>}
+        <FitBox key={st.type}>
+          <StageView v={v} remaining={remaining} />
+        </FitBox>
+        <div className={s.footer}>{st.type !== 'lobby' && st.type !== 'notOpen' ? `Lost your link? Join code ${v.joinCode}` : ''}</div>
         {v.soundOn && !unlocked && (
           <button className={s.soundHint} onClick={enableSound}>
             Click to enable sound
           </button>
         )}
         {!poll.online && <div className={s.offline}>Reconnecting…</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Fills the space between the top bar and the footer. Content keeps its
+ * designed size and is scaled down (never up) when it would not fit, so nothing
+ * ever overlaps the strip or the footer.
+ */
+function FitBox({ children }: { children: React.ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ k: 1, dy: 0 });
+  useEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const measure = () => {
+      const oh = o.clientHeight;
+      const ow = o.clientWidth;
+      const ih = i.offsetHeight;
+      const iw = i.scrollWidth;
+      if (!oh || !ih) return;
+      const k = Math.min(1, oh / ih, ow / Math.max(iw, 1));
+      const dy = Math.max(0, (oh - ih * k) / 2);
+      setFit((f) => (Math.abs(f.k - k) < 0.002 && Math.abs(f.dy - dy) < 0.5 ? f : { k, dy }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(o);
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={outer} className={s.fitOuter}>
+      <div
+        ref={inner}
+        className={s.fitInner}
+        style={{ transform: `translateY(${fit.dy}px) scale(${fit.k})` }}
+      >
+        {children}
       </div>
     </div>
   );
@@ -368,10 +418,8 @@ function RevealStage({ v, st }: { v: ScreenView; st: Stage<'questionReveal'> }) 
         <span>Round {st.round}</span>
         <span>Question {st.number} of 11</span>
       </div>
-      <h1 className={s.qText} style={{ fontSize: '3.6em', margin: '0.4em 0 0.6em' }}>
-        {st.text}
-      </h1>
-      <div className={s.options}>
+      <h1 className={s.qTextSmall}>{st.text}</h1>
+      <div className={s.optionsSmall}>
         {st.options.map((o, i) => (
           <div key={i} className={i === st.correctIndex ? s.optionCorrect : s.optionDim}>
             <span className={s.letter}>{OPTION_LETTERS[i]}</span>
@@ -389,10 +437,12 @@ function RevealStage({ v, st }: { v: ScreenView; st: Stage<'questionReveal'> }) 
               <strong>
                 {t.correct} of {t.living}
               </strong>
-              {t.gainedDisplay > 0 && <div className={s.gain}>+{t.gainedDisplay}</div>}
-              <span>
-                Pot <CountUp from={t.potBeforeDisplay} value={t.potAfterDisplay} delayMs={1200} />
-              </span>
+              <div className={s.resultLine}>
+                {t.gainedDisplay > 0 && <span className={s.gain}>+{t.gainedDisplay}</span>}
+                <span>
+                  Pot <CountUp from={t.potBeforeDisplay} value={t.potAfterDisplay} delayMs={1200} />
+                </span>
+              </div>
             </div>
           );
         })}
@@ -669,7 +719,7 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
         <div className={s.kicker}>{st.showWinner ? 'The winner' : 'The leaderboard'}</div>
         {st.showWinner && winners.length > 0 && (
           <h1 className={`${s.titleGold} ${s.enter}`} style={{ fontSize: '5em' }}>
-            {winners.map((w) => w.label).join(' and ')} {winners.length > 1 ? 'win' : 'wins'}!
+            {andList(winners.map((w) => w.label))} {winners.length > 1 ? 'win' : 'wins'}!
           </h1>
         )}
         <Leaderboard entries={st.leaderboard} showWinner={st.showWinner} />
@@ -693,7 +743,7 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
             </div>
           ) : cur.traitorNames.length > 0 ? (
             <div className={s.roleTraitor} style={{ fontSize: '4.6em' }}>
-              {cur.traitorNames.join(' and ')} {cur.traitorNames.length > 1 ? 'are traitors' : 'is a traitor'}
+              {andList(cur.traitorNames)} {cur.traitorNames.length > 1 ? 'are traitors' : 'is a traitor'}
             </div>
           ) : (
             <div className={s.roleFaithful} style={{ fontSize: '4.6em' }}>
@@ -706,7 +756,7 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
                 ? `${pt.name} keeps the pot: `
                 : cur.heldBy === 'traitor'
                   ? `${cur.traitorNames?.[0] ?? 'The traitor'} steals the pot: `
-                  : `${(cur.traitorNames ?? []).join(' and ')} split the pot: `}
+                  : `${andList(cur.traitorNames ?? [])} split the pot: `}
               <strong style={{ color: 'var(--gold)' }}>
                 <CountUp from={0} value={cur.potDisplay} />
               </strong>

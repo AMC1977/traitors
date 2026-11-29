@@ -8,6 +8,7 @@ import { Login } from './HostHome';
 import { SetupTabs } from './SetupTabs';
 import { RunConsole } from './RunConsole';
 import { ResultsView } from './ResultsView';
+import { RolesHiddenContext, useHideRolesPref } from './ui';
 import s from './host.module.css';
 
 type MainTab = 'setup' | 'run' | 'results';
@@ -18,30 +19,17 @@ function defaultTab(status: SessionStatus): MainTab {
   return 'run';
 }
 
-export function SessionConsole({ sessionId }: { sessionId: string }) {
+/** Host view polling plus an action dispatcher with error toasts. */
+export function useHostSession(sessionId: string) {
   const [loginNeeded, setLoginNeeded] = useState(false);
   const url = loginNeeded ? null : `/api/host/sessions/${encodeURIComponent(sessionId)}`;
   const poll = usePoll<HostView>(url, { since: false, intervalMs: 1000 });
-  const view = poll.data;
   const [toast, setToast] = useState<string | null>(null);
-  const [tab, setTab] = useState<MainTab | null>(null);
-  const lastStatus = useRef<SessionStatus | null>(null);
   const { replace, refresh } = poll;
 
   useEffect(() => {
     if (poll.error?.error === 'unauthorized') setLoginNeeded(true);
   }, [poll.error]);
-
-  // Follow the session status into the matching tab when it changes.
-  useEffect(() => {
-    if (!view) return;
-    const st = view.session.status;
-    if (lastStatus.current !== st) {
-      const prev = lastStatus.current;
-      lastStatus.current = st;
-      if (prev === null || defaultTab(prev) !== defaultTab(st)) setTab(defaultTab(st));
-    }
-  }, [view]);
 
   useEffect(() => {
     if (!toast) return;
@@ -77,6 +65,26 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
     },
     [sessionId, replace, refresh],
   );
+
+  return { poll, view: poll.data, act, toast, setToast, loginNeeded, setLoginNeeded };
+}
+
+export function SessionConsole({ sessionId }: { sessionId: string }) {
+  const { poll, view, act, toast, setToast, loginNeeded, setLoginNeeded } = useHostSession(sessionId);
+  const [tab, setTab] = useState<MainTab | null>(null);
+  const lastStatus = useRef<SessionStatus | null>(null);
+  const [rolesHidden, setRolesHidden] = useHideRolesPref();
+
+  // Follow the session status into the matching tab when it changes.
+  useEffect(() => {
+    if (!view) return;
+    const st = view.session.status;
+    if (lastStatus.current !== st) {
+      const prev = lastStatus.current;
+      lastStatus.current = st;
+      if (prev === null || defaultTab(prev) !== defaultTab(st)) setTab(defaultTab(st));
+    }
+  }, [view]);
 
   if (loginNeeded) {
     return (
@@ -131,16 +139,26 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
             </button>
           ))}
         </nav>
+        <button className={rolesHidden ? s.btnGhost : s.btn} onClick={() => setRolesHidden(!rolesHidden)} title="Hidden roles show only while you hold a button">
+          {rolesHidden ? 'Show roles' : 'Hide roles'}
+        </button>
+        {view.session.isRehearsal && (
+          <a className={s.btn} href={`/host/${encodeURIComponent(view.session.id)}/table`} target="_blank" rel="noopener">
+            Table view
+          </a>
+        )}
         <a className={s.btn} href={view.session.screenPath} target="_blank" rel="noopener">
           Big screen {view.session.screenConnected ? <span className={s.badgeOk}>connected</span> : <span className={s.badgeWarn}>not open</span>}
         </a>
         {!poll.online && <span className={s.badgeBad}>Reconnecting…</span>}
       </header>
+      <RolesHiddenContext.Provider value={rolesHidden}>
       <div className={s.container}>
         {current === 'setup' && <SetupTabs view={view} act={act} />}
         {current === 'run' && <RunConsole view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
         {current === 'results' && <ResultsView view={view} act={act} />}
       </div>
+      </RolesHiddenContext.Provider>
       {toast && (
         <div className={s.toast} role="alert">
           <span>{toast}</span>

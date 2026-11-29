@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { OkResponse, TallyEntry } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
-import { HoldToShow, nameLookup, RoleText, TabProps, TeamDot, teamLookup, useHold } from './ui';
+import { nameLookup, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import s from './host.module.css';
 
 function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
@@ -16,7 +16,7 @@ function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
 }
 
 export function ResultsView({ view }: TabProps) {
-  const [held, bind] = useHold();
+  const { shown: held, control } = useRoleShown();
   const [err, setErr] = useState<string | null>(null);
   const ended = view.session.status === 'ended';
   const showRoles = ended || held;
@@ -38,7 +38,7 @@ export function ResultsView({ view }: TabProps) {
           <h2 className={s.h2} style={{ margin: 0 }}>Results</h2>
           {!ended && <span className={s.badgeWarn}>The game is not over yet; these are the results so far.</span>}
           <div className={s.spacer} />
-          {!ended && <HoldToShow held={held} bind={bind} />}
+          {!ended && control}
           <a className={s.btnPrimary} href={csvHref} download>
             Download CSV
           </a>

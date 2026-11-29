@@ -5,6 +5,7 @@ import type { RulesSection, RulesTemplate, Settings, TimerSettingKey } from '@/l
 import { copyText, fmtDateTime } from './api';
 import { QuestionsTab } from './QuestionsTab';
 import { CoachPanel } from './CoachPanel';
+import { QuickTimingsButton } from './RunConsole';
 import { InlineEdit, NumberField, TabProps, TeamDot, teamLookup } from './ui';
 import { QrImage, useJoinUrl } from '../screen/QrImage';
 import s from './host.module.css';
@@ -370,6 +371,11 @@ function SettingsTab({ view, act }: TabProps) {
             </label>
           </div>
           {!setup && <p className={`${s.muted} ${s.small}`}>Traitor count and points are fixed once the briefings are published.</p>}
+          {view.session.isRehearsal && (
+            <div className={s.row}>
+              <QuickTimingsButton view={view} act={act} />
+            </div>
+          )}
           {toggle('autoRun', 'Automatic running', 'Phases move on by themselves. Off: every step waits for Next.')}
           {toggle('manualReveals', 'Manual reveals', 'Vote and finale reveals wait for you to tap Next.')}
           {toggle('answerAid', 'Answer aid', 'Traitor phones highlight the right answer while the question is held.')}

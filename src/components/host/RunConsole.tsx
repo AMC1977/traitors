@@ -6,7 +6,7 @@ import { OPTION_LETTERS } from '@/lib/types';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
 import { fmtDateTime } from './api';
-import { HoldToShow, InlineEdit, PHASE_LABEL, RoleText, TabProps, TeamDot, teamLookup, useHold } from './ui';
+import { InlineEdit, PHASE_LABEL, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import s from './host.module.css';
 
 export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: number }) {
@@ -28,7 +28,7 @@ export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOff
   );
 }
 
-function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: number }) {
+export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: number }) {
   const status = view.session.status;
   const timer = view.timer;
   const remaining = useCountdown(timer, serverOffsetMs);
@@ -92,10 +92,11 @@ function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: nu
               ))}
             </ul>
           )}
-          <div>
+          <div className={s.row}>
             <button className={s.btnHuge} disabled={busy || !view.startCheck.ok} onClick={() => run(() => act({ type: 'start' }))}>
               Start the game
             </button>
+            <QuickTimingsButton view={view} act={act} />
           </div>
         </div>
       )}
@@ -296,7 +297,7 @@ function Pots({ view }: { view: HostView }) {
 }
 
 function PlayersPanel({ view, act }: TabProps) {
-  const [held, bind] = useHold();
+  const { shown: held, control } = useRoleShown();
   const [newName, setNewName] = useState('');
   const team = teamLookup(view);
   const status = view.session.status;
@@ -315,7 +316,7 @@ function PlayersPanel({ view, act }: TabProps) {
       <div className={s.row}>
         <h2 className={s.h2} style={{ margin: 0 }}>Players</h2>
         <div className={s.spacer} />
-        <HoldToShow held={held} bind={bind} />
+        {control}
       </div>
       {pending.length > 0 && (
         <div className={s.stack} style={{ marginTop: 10 }}>
@@ -425,3 +426,14 @@ function PlayersPanel({ view, act }: TabProps) {
   );
 }
 
+
+/** Rehearsal only, before START: timers for a game of about 10 minutes. */
+export function QuickTimingsButton({ view, act }: TabProps) {
+  const st = view.session.status;
+  if (!view.session.isRehearsal || st === 'in_game' || st === 'ended') return null;
+  return (
+    <button className={s.btn} onClick={() => act({ type: 'apply_quick_timings' })} title="Shortens every timer for a quick rehearsal">
+      Quick timings (about 10 minutes)
+    </button>
+  );
+}

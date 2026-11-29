@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { HostAction, HostView, Phase } from '@/lib/types';
 import s from './host.module.css';
 
@@ -191,4 +191,40 @@ export function HoldToShow({ held, bind, label }: { held: boolean; bind: React.H
 export function RoleText({ role }: { role: 'traitor' | 'faithful' | null }) {
   if (!role) return <span className={s.muted}>not drawn</span>;
   return <span className={role === 'traitor' ? s.roleTraitor : s.roleFaithful}>{role === 'traitor' ? 'Traitor' : 'Faithful'}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// Role visibility: open by default; "Hide roles" switches to hold-to-show.
+
+const HIDE_KEY = 'traitors.console.hideRoles';
+
+export const RolesHiddenContext = createContext(false);
+
+/** The console-wide "Hide roles" preference, remembered in localStorage. */
+export function useHideRolesPref(): [boolean, (v: boolean) => void] {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    try {
+      setHidden(window.localStorage.getItem(HIDE_KEY) === '1');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const set = useCallback((v: boolean) => {
+    setHidden(v);
+    try {
+      window.localStorage.setItem(HIDE_KEY, v ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  return [hidden, set];
+}
+
+/** Whether roles are visible now, plus the hold control to render (null when roles are open). */
+export function useRoleShown(): { shown: boolean; control: React.ReactNode } {
+  const hidden = useContext(RolesHiddenContext);
+  const [held, bind] = useHold();
+  if (!hidden) return { shown: true, control: null };
+  return { shown: held, control: <HoldToShow held={held} bind={bind} /> };
 }
