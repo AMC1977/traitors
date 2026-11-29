@@ -118,6 +118,8 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
     if (cue?.sound && v.soundOn && audioReady()) play(cue.sound);
   }, [v]);
 
+  const rejoinUrl = useJoinUrl(v?.joinCode);
+
   const enableSound = async () => {
     if (await unlockAudio()) setUnlocked(true);
   };
@@ -159,7 +161,14 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
         <FitBox key={st.type}>
           <StageView v={v} remaining={remaining} />
         </FitBox>
-        <div className={s.footer}>{st.type !== 'lobby' && st.type !== 'notOpen' ? `Lost your link? Join code ${v.joinCode}` : ''}</div>
+        <div className={s.footerBar}>
+          {st.type !== 'lobby' && st.type !== 'notOpen' && (
+            <>
+              <div className={s.miniQr}>{rejoinUrl && <QrImage text={rejoinUrl} alt="Scan to rejoin" />}</div>
+              <div className={s.footer}>Lost your link? Scan to rejoin, or use code {v.joinCode}</div>
+            </>
+          )}
+        </div>
         {v.soundOn && !unlocked && (
           <button className={s.soundHint} onClick={enableSound}>
             Click to enable sound

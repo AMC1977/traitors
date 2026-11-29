@@ -295,10 +295,17 @@
 .nextUp { animation: rise 0.8s ease-out both; }
 .nextUpLabel { font-family: Georgia, serif; font-size: 8em; color: var(--gold); margin: 0; text-shadow: 0 0 0.5em rgba(227, 192, 111, 0.35); }
 
-.footer {
+.footerBar {
   flex: none;
-  height: 3.2em;
-  line-height: 3.2em;
+  height: 7.4em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4em;
+}
+.miniQr { background: #fff; padding: 0.35em; border-radius: 0.5em; width: 6.6em; height: 6.6em; flex: none; }
+.miniQr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.footer {
   text-align: center;
   font-size: 1.4em;
   color: rgba(255, 255, 255, 0.35);
