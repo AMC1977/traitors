@@ -1,6 +1,7 @@
 import type { EngineCtx, GameState, OptionIndex, PlayQuestion, Player, Rng } from '@/lib/types';
 import { SLOT_ROUNDS } from '@/lib/types';
 import { hash32, randInt, shuffle } from './rng';
+import { pickBankQuestion } from './tiebreak';
 import {
   capsHold,
   drawFeasible,
@@ -124,6 +125,7 @@ export function publish(s: GameState, ctx: EngineCtx): void {
       questionsChanged: revision > 1,
     };
   }
+  if (s.tiebreakQuestion == null) s.tiebreakQuestion = pickBankQuestion(ctx.rng);
   s.status = 'published';
   addLog(s, ctx.now, 'publish', ctx.actor, { revision: s.publish.revision, drew: !rolesExist });
 }

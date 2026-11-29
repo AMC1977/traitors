@@ -545,3 +545,65 @@
   text-align: center;
   text-transform: uppercase;
 }
+
+/* Anonymous answer spread: "B ×3 · D ×1" */
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.spreadItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--card2);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.spreadCorrect {
+  background: color-mix(in srgb, var(--good) 30%, var(--card2));
+  outline: 2px solid var(--good);
+}
+.spreadNone {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 17px;
+}
+.historyRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.historyHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 20px;
+}
+
+/* Tie-break */
+.guessInput {
+  width: 100%;
+  min-height: 72px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 36px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.guessInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}

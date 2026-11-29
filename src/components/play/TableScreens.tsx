@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { FinalChoice, PlayerScreen, PlayerView, TableNo, TableSkipReason, VoteTarget } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import { Centre } from './Simple';
+import { inferCorrect, SpreadLine } from './Spread';
 import styles from './play.module.css';
 
 type TableDiscussData = Extract<PlayerScreen, { type: 'tableDiscuss' }>;
@@ -47,11 +48,14 @@ export function TableDiscussScreen({ view, d }: { view: PlayerView; d: TableDisc
           </p>
           <ul className={styles.list}>
             {d.history.map((h) => (
-              <li key={h.number} className={styles.row}>
-                <span>Question {h.number}</span>
-                <span className={styles.rowValue}>
-                  {h.correct} of {h.living} right
-                </span>
+              <li key={h.number} className={styles.historyRow}>
+                <div className={styles.historyHead}>
+                  <strong>Q{h.number}</strong>
+                  <span className={styles.rowValue}>
+                    {h.correct} of {h.living} right
+                  </span>
+                </div>
+                {h.spread && <SpreadLine spread={h.spread} correctIndex={h.correctIndex ?? inferCorrect(h.spread, h.correct)} />}
               </li>
             ))}
           </ul>

@@ -5,7 +5,7 @@
  */
 import type { ScreenView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
-import { joinNames, secondsText } from './text';
+import { formatNumber, joinNames, secondsText } from './text';
 
 export function sayThis(screen: ScreenView): string[] {
   const teamName = (id: string | null) => screen.teams.find((t) => t.id === id)?.name ?? 'The team';
@@ -31,7 +31,12 @@ export function sayThis(screen: ScreenView): string[] {
       lines.push('Press "got it" when you have seen it.');
       break;
     case 'nextUp':
-      lines.push(`Next up: ${st.label}.`);
+      if (st.target.kind === 'tiebreak') {
+        lines.push('We have a tie for first place!');
+        lines.push('One tie-break question decides it. Closest guess wins.');
+      } else {
+        lines.push(`Next up: ${st.label}.`);
+      }
       break;
     case 'question':
       if (st.stage === 'discuss') {
@@ -160,6 +165,29 @@ export function sayThis(screen: ScreenView): string[] {
         case 'DETECTIVE':
           lines.push(...detectiveLines(st.detective));
           break;
+      }
+      break;
+    }
+    case 'tiebreakQuestion': {
+      lines.push(`Tie-break question: ${st.text}${st.unit ? ` Answer in ${st.unit}.` : ''}`);
+      const names = st.parties.map((p) => p.label);
+      lines.push(`${joinNames(names)}: enter a number on your phone. The closest guess wins.`);
+      if (st.parties.some((p) => p.kind === 'team')) lines.push("A team's guess is the middle of its members' numbers.");
+      break;
+    }
+    case 'tiebreakReveal': {
+      const unit = st.unit ? ` ${st.unit}` : '';
+      if (st.beat === 'ANSWER') {
+        lines.push(`The answer is ${formatNumber(st.answer)}${unit}.`);
+        if (st.funFact) lines.push(st.funFact);
+      } else if (st.beat === 'GUESS') {
+        const p = st.parties.find((x) => x.key === st.currentPartyKey);
+        if (p && p.guess != null) lines.push(`${p.label} guessed ${formatNumber(p.guess)}, ${formatNumber(p.distance)} away.`);
+        else if (p) lines.push(`${p.label} did not guess.`);
+      } else if (st.winnerLabels && st.winnerLabels.length === 1) {
+        lines.push(`${st.winnerLabels[0]} wins the tie-break!`);
+      } else if (st.winnerLabels) {
+        lines.push(`Still tied: ${joinNames(st.winnerLabels)} share the win.`);
       }
       break;
     }

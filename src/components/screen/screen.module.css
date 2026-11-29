@@ -338,3 +338,28 @@
   z-index: 5;
 }
 .jurors { margin-top: 1.4em; font-size: 1.8em; color: var(--muted); }
+
+/* answer spread */
+.spreadRow { display: flex; gap: 0.3em; justify-content: center; margin: 0.25em 0 0.15em; }
+.spreadCell {
+  font-size: 1.4em;
+  padding: 0.05em 0.45em;
+  border-radius: 0.3em;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.spreadCorrect { composes: spreadCell; background: rgba(79, 211, 154, 0.3); color: #fff; font-weight: 700; }
+
+/* tie-break */
+.tick { color: #4fd39a; }
+.tbAnswer {
+  font-family: Georgia, serif;
+  font-size: 7em;
+  color: var(--gold);
+  line-height: 1.1;
+  text-shadow: 0 0 0.4em rgba(227, 192, 111, 0.45);
+}
+.tbGuess { font-family: Georgia, serif; font-size: 4em; color: var(--ink); line-height: 1.2; }
+.tbWinner { animation: glow 2s infinite; }

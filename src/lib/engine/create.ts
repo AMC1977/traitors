@@ -55,6 +55,8 @@ export function createSession(input: { name: string; questions?: Question[] }, c
     log: [],
     logSeq: 0,
     botSeed: Math.floor(ctx.rng() * 2 ** 31),
+    tiebreakQuestion: null,
+    tiebreak: null,
   };
   ensureTeamCount(s, effectiveTeamCount(s), ctx);
   addLog(s, ctx.now, 'create', ctx.actor, { name });
@@ -92,6 +94,7 @@ export function duplicateSession(src: GameState, input: { name?: string }, ctx: 
   s.settings = clone(src.settings);
   s.rulesTemplate = src.rulesTemplate ? clone(src.rulesTemplate) : null;
   s.slots = src.slots.slice();
+  s.tiebreakQuestion = src.tiebreakQuestion ? clone(src.tiebreakQuestion) : null;
   const teamMap = new Map<string, string>();
   s.teams = src.teams.map((t) => {
     const id = ctx.newId('t');

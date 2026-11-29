@@ -4,7 +4,8 @@ import { useState } from 'react';
 import type { OkResponse, TallyEntry } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
-import { nameLookup, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { TiebreakPanel } from './Tiebreak';
+import { nameLookup, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import s from './host.module.css';
 
 function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
@@ -63,7 +64,9 @@ export function ResultsView({ view }: TabProps) {
       {fr && (
         <div className={s.grid2}>
           <div className={s.card}>
-            <h2 className={s.h2}>Leaderboard</h2>
+            <h2 className={s.h2}>
+              Leaderboard {fr.decidedByTiebreak && <span className={s.badgeGold}>decided by the tie-break</span>}
+            </h2>
             {fr.leaderboard.map((e, i) => (
               <div key={i} className={s.leaderRow}>
                 <span className={s.rank}>{e.rank}</span>
@@ -106,6 +109,61 @@ export function ResultsView({ view }: TabProps) {
                 </tbody>
               </table>
             )}
+          </div>
+        </div>
+      )}
+
+      <TiebreakPanel view={view} />
+
+      {view.questionResults.length > 0 && (
+        <div className={s.card}>
+          <h2 className={s.h2}>Team results per question</h2>
+          <div className={s.tableScroll}>
+            <table className={s.table}>
+              <thead>
+                <tr>
+                  <th>Question</th>
+                  {view.teams.map((t) => (
+                    <th key={t.id}>
+                      <span className={s.row}>
+                        <TeamDot colour={t.colour} />
+                        {t.name}
+                      </span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {view.questionResults.map((qr) => {
+                  const pq = qs[qr.questionIndex];
+                  return (
+                    <tr key={qr.questionIndex}>
+                      <td title={pq?.text}>
+                        Q{qr.questionIndex + 1}
+                        {pq && <span className={s.muted}> ({OPTION_LETTERS[pq.correctIndex]})</span>}
+                      </td>
+                      {view.teams.map((t) => {
+                        const r = qr.teams.find((x) => x.teamId === t.id);
+                        return (
+                          <td key={t.id}>
+                            {r ? (
+                              <span className={s.row} style={{ gap: 6 }}>
+                                <strong>
+                                  {r.correct}/{r.living}
+                                </strong>
+                                <SpreadRow spread={r.spread} correctIndex={pq?.correctIndex} />
+                              </span>
+                            ) : (
+                              ''
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

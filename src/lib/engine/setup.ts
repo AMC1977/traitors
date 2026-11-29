@@ -287,6 +287,7 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   finalDecisionSeconds: [5, 300],
   revealBeatSeconds: [1, 60],
   finaleBeatSeconds: [1, 60],
+  tiebreakSeconds: [5, 300],
   lobbyBudgetSeconds: [0, 3600],
   targetRunMinutes: [5, 240],
 };

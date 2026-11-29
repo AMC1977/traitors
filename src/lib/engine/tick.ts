@@ -2,6 +2,7 @@ import type { GameState, Ms, Rng } from '@/lib/types';
 import { botStep } from './bots';
 import { advance } from './phases';
 import { tableRecord } from './votes';
+import { eligibleGuessers } from './tiebreak';
 import { clone } from './util';
 
 function maxAt(times: (number | null | undefined)[]): number | null {
@@ -43,6 +44,12 @@ export function earlyExitAt(s: GameState): number | null {
       const teams = new Set(rec.teams.filter((tt) => tt.eligible).map((tt) => tt.teamId));
       const voters = active.filter((p) => teams.has(p.teamId));
       at = maxAt(voters.map((p) => s.finalDecisions.find((d) => d.playerId === p.id)?.at));
+      break;
+    }
+    case 'TIEBREAK_QUESTION': {
+      const tb = s.tiebreak;
+      if (!tb) return null;
+      at = maxAt(eligibleGuessers(s).map((id) => tb.guesses.find((g) => g.playerId === id)?.at));
       break;
     }
     default:

@@ -10,7 +10,8 @@ import type {
 import { STARTER_SET } from '@/lib/questions/starter';
 import { computeFix, nominalRunSeconds } from './coach/projection';
 import { advance, undoCutoffs } from './phases';
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordVote } from './playerActions';
+import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordTiebreakGuess, recordVote } from './playerActions';
+import { bankQuestion, pickBankQuestion } from './tiebreak';
 import { appointReplacement, openLobby, publish, redrawRoles, unpublish } from './publish';
 import {
   addPlayer,
@@ -78,7 +79,11 @@ export function canUndo(s: GameState): boolean {
       p.roleConfirmedAt >= since &&
       snap.players.find((q) => q.id === p.id)?.roleConfirmedAt !== p.roleConfirmedAt,
   );
-  return !(newAnswer || newVote || newDecision || newPick || newConfirm);
+  const snapGuesses = snap.tiebreak?.guesses ?? [];
+  const newGuess = (s.tiebreak?.guesses ?? []).some(
+    (g) => g.at >= since && !snapGuesses.some((h) => h.playerId === g.playerId && h.at === g.at && h.value === g.value),
+  );
+  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess);
 }
 
 function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
@@ -344,6 +349,36 @@ function hostDispatch(
       addLog(s, now, 'set_auto_play', ctx.actor, { playerId: action.playerId ?? null, on: action.on, count: targets.length });
       return s;
     }
+    case 'set_tiebreak_question': {
+      if (s.status !== 'setup') bail('wrong_status', 'The tie-break question is locked once the briefings are published');
+      const q = action.question;
+      if (q === null) {
+        s.tiebreakQuestion = null;
+      } else {
+        if (q == null || typeof q !== 'object') bail('bad_request', 'question missing');
+        if (typeof q.text !== 'string' || q.text.trim() === '' || q.text.trim().length > 200) bail('validation', 'The question needs 1 to 200 characters');
+        if (typeof q.answer !== 'number' || !Number.isFinite(q.answer) || Math.abs(q.answer) > 1e12) bail('validation', 'The answer must be a number');
+        if (q.unit != null && (typeof q.unit !== 'string' || q.unit.length > 20)) bail('validation', 'The unit must be 20 characters at most');
+        if (q.funFact != null && (typeof q.funFact !== 'string' || q.funFact.length > 200)) bail('validation', 'The fun fact must be 200 characters at most');
+        s.tiebreakQuestion = {
+          id: s.tiebreakQuestion?.id.startsWith('tbc_') ? s.tiebreakQuestion.id : ctx.newId('tbc'),
+          text: q.text.trim(),
+          answer: q.answer,
+          ...(q.unit && q.unit.trim() ? { unit: q.unit.trim() } : {}),
+          ...(q.funFact && q.funFact.trim() ? { funFact: q.funFact.trim() } : {}),
+        };
+      }
+      addLog(s, now, 'set_tiebreak_question', ctx.actor, { cleared: q === null });
+      return s;
+    }
+    case 'pick_tiebreak_question': {
+      if (s.status !== 'setup') bail('wrong_status', 'The tie-break question is locked once the briefings are published');
+      const q = action.questionId != null ? bankQuestion(action.questionId) : pickBankQuestion(ctx.rng);
+      if (!q) bail('not_found', 'No such tie-break question');
+      s.tiebreakQuestion = q;
+      addLog(s, now, 'pick_tiebreak_question', ctx.actor, { questionId: q.id });
+      return s;
+    }
     case 'apply_quick_timings': {
       if (!s.isRehearsal) bail('not_allowed', 'Quick timings are for rehearsals');
       if (s.status === 'in_game' || s.status === 'ended') bail('wrong_status', 'Quick timings must be set before the start');
@@ -414,6 +449,9 @@ export function applyPlayerAction(
         break;
       case 'jury_picks':
         recordJuryPicks(s, p, action.suspectIds, ctx.now, actor);
+        break;
+      case 'tiebreak_guess':
+        recordTiebreakGuess(s, p, action.value, ctx.now, actor);
         break;
       default:
         bail('bad_request', 'Unknown action');

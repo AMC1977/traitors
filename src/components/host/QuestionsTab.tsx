@@ -13,6 +13,7 @@ import type {
 import { OPTION_LETTERS, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { api, errorText } from './api';
 import type { TabProps } from './ui';
+import { TiebreakSetup } from './Tiebreak';
 import s from './host.module.css';
 
 const BLANK: QuestionInput = {
@@ -225,6 +226,8 @@ export function QuestionsTab({ view, act }: TabProps) {
           <p className={`${s.muted} ${s.small}`}>Options are shown to players in the shuffled order drawn at publish.</p>
         )}
       </div>
+
+      <TiebreakSetup view={view} act={act} />
 
       <div className={s.card}>
         <div className={s.row}>

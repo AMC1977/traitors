@@ -7,6 +7,7 @@ import { RoleScreen } from './RoleScreen';
 import { QuestionResultScreen, QuestionScreen } from './QuestionScreens';
 import { FinalDecisionRevealScreen, FinalDecisionScreen, TableDiscussScreen, VerdictScreen, VoteScreen } from './TableScreens';
 import { EndedScreen, FinaleScreen } from './EndScreens';
+import { TiebreakQuestionScreen, TiebreakRevealScreen } from './TiebreakScreens';
 import { ListenScreen, LobbyScreen, NextUpScreen, RemovedScreen, WithdrawnScreen } from './Simple';
 
 /** Remount a screen (dropping local selections) when its step changes. */
@@ -60,6 +61,10 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
       return <FinaleScreen myResult={s.myResult} />;
     case 'ended':
       return <EndedScreen view={view} e={s} />;
+    case 'tiebreakQuestion':
+      return <TiebreakQuestionScreen t={s} act={act} />;
+    case 'tiebreakReveal':
+      return <TiebreakRevealScreen t={s} />;
     case 'removed':
       return <RemovedScreen />;
     default: {

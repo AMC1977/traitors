@@ -59,6 +59,10 @@ export type Phase =
   | 'FINAL_DECISION'
   | 'FINAL_DECISION_REVEAL'
   | 'FINALE'
+  /** Tie for first place only: tied parties enter a number (after the LEADERBOARD beat). */
+  | 'TIEBREAK_QUESTION'
+  /** Beats: ANSWER, one GUESS per tied party, WINNER. Then FINALE resumes at its WINNER beat. */
+  | 'TIEBREAK_REVEAL'
   | 'ENDED';
 
 export type RoundNo = 1 | 2 | 3;
@@ -109,6 +113,8 @@ export interface Settings {
   revealBeatSeconds: number; // 6
   /** One FINALE beat unit (INTRO = 2 units, LEADERBOARD = 3 units, others 1). */
   finaleBeatSeconds: number; // 10
+  /** Tie-break question window (only when first place is tied). */
+  tiebreakSeconds: number; // 30
 
   /** Points for a round 1/2 question. Setup only. */
   baseQuestionValue: number; // 100
@@ -304,6 +310,15 @@ export interface JuryPick {
 // Results
 // ---------------------------------------------------------------------------
 
+/** How many living members chose each option (display letters), and how many did not answer. Never who. */
+export interface AnswerSpread {
+  A: number;
+  B: number;
+  C: number;
+  D: number;
+  none: number;
+}
+
 export interface TeamQuestionResult {
   teamId: string;
   /** Correct answers from living members at window close. */
@@ -315,6 +330,8 @@ export interface TeamQuestionResult {
   gained: Fraction;
   potBefore: Fraction;
   potAfter: Fraction;
+  /** Living members' choices at window close (absent in sessions saved before this field existed). */
+  spread?: AnswerSpread;
 }
 
 export interface QuestionResult {
@@ -425,6 +442,69 @@ export interface FinalResults {
   leaderboard: LeaderboardEntry[];
   detective: DetectiveResult;
   players: PlayerFinalResult[];
+  /** True once a tie for first place was settled by the tie-break question. */
+  decidedByTiebreak?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Tie-break (first place tied at the finale)
+// ---------------------------------------------------------------------------
+
+/** A numeric question kept apart from the 11. SERVER/HOST ONLY until TIEBREAK_QUESTION (text) / TIEBREAK_REVEAL (answer). */
+export interface TiebreakQuestion {
+  id: string;
+  text: string;
+  answer: number;
+  unit?: string;
+  funFact?: string;
+}
+
+/** One tied party: a clean team (every living member may guess; the team guess is the median) or a surviving traitor. */
+export interface TiebreakParty {
+  /** 'team:<teamId>' or 'traitor:<playerId>'. */
+  key: string;
+  kind: 'team' | 'traitor';
+  teamId: string;
+  playerId: string | null;
+  /** Team name or traitor name. */
+  label: string;
+  colour: string;
+  /** Players allowed to guess (living members, or the traitor). */
+  memberIds: string[];
+}
+
+/** SERVER/HOST ONLY. One per player; may change until the window closes. */
+export interface TiebreakGuess {
+  playerId: string;
+  value: number;
+  at: Ms;
+}
+
+export interface TiebreakPartyResult {
+  key: string;
+  /** Median of the members' guesses (traitor: own guess); null = no submission (loses). */
+  guess: number | null;
+  distance: number | null;
+  /** Latest submission time among the guesses used (earlier wins an exact tie). */
+  decidedAt: Ms | null;
+  submissions: number;
+}
+
+export interface TiebreakState {
+  question: TiebreakQuestion;
+  parties: TiebreakParty[];
+  guesses: TiebreakGuess[];
+  /** Set when TIEBREAK_QUESTION closes. */
+  results: TiebreakPartyResult[] | null;
+  /** Winning party keys (normally one; several only if still exactly tied). null until resolved. */
+  winnerKeys: string[] | null;
+}
+
+export type TiebreakBeatKind = 'ANSWER' | 'GUESS' | 'WINNER';
+export interface TiebreakBeat {
+  kind: TiebreakBeatKind;
+  /** Set for GUESS. */
+  partyKey: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -434,7 +514,9 @@ export interface FinalResults {
 export type NextUpTarget =
   | { kind: 'round'; round: RoundNo }
   | { kind: 'table'; table: TableNo }
-  | { kind: 'finale' };
+  | { kind: 'finale' }
+  /** "We have a tie!" card before TIEBREAK_QUESTION. */
+  | { kind: 'tiebreak' };
 
 export type TableBeatKind = 'INTRO' | 'VOTES' | 'NAME' | 'PAUSE' | 'ROLE';
 export interface TableBeat {
@@ -478,8 +560,10 @@ export interface PhaseState {
   tableBeats: TableBeat[] | null;
   /** For FINALE. */
   finaleBeats: FinaleBeat[] | null;
-  /** Index into tableBeats/finaleBeats. */
+  /** Index into tableBeats/finaleBeats/tiebreakBeats. */
   beatIndex: number | null;
+  /** For TIEBREAK_REVEAL. */
+  tiebreakBeats?: TiebreakBeat[] | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +714,10 @@ export interface GameState {
   logSeq: number;
   /** Seed for deterministic bot timing (hash input). */
   botSeed: number;
+  /** The tie-break question (host-set, or drawn from the bank at publish). Absent in older sessions. */
+  tiebreakQuestion?: TiebreakQuestion | null;
+  /** Present from FINALE entry when first place is tied. */
+  tiebreak?: TiebreakState | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +846,10 @@ export interface HistoryItem {
   number: number;
   correct: number;
   living: number;
+  /** Choices per option for this team (always set by the engine; null for sessions saved before spreads existed). */
+  spread?: AnswerSpread | null;
+  /** The correct option, present only once that question has been revealed. */
+  correctIndex?: OptionIndex | null;
 }
 
 export interface NamedPlayer {
@@ -846,6 +938,8 @@ export type PlayerScreen =
       teamLiving: number;
       gainedDisplay: number;
       potDisplay: number;
+      /** Own team's anonymous answer spread (always set by the engine). */
+      teamSpread?: AnswerSpread | null;
     }
   /** TABLE_DISCUSS (any table). Counts only. */
   | {
@@ -892,6 +986,31 @@ export type PlayerScreen =
   | { type: 'finale'; myResult: PlayerResultPublic | null }
   /** ENDED. */
   | { type: 'ended'; myResult: PlayerResultPublic; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective }
+  /**
+   * TIEBREAK_QUESTION. Everyone sees the question (never the answer). Members of a tied party
+   * (inParty) enter a number; others "watch the big screen". myGuess is own only.
+   */
+  | {
+      type: 'tiebreakQuestion';
+      text: string;
+      unit: string | null;
+      inParty: boolean;
+      /** The viewer's party label (team name, or "you" for a traitor's own guess), or null. */
+      partyLabel: string | null;
+      canGuess: boolean;
+      myGuess: number | null;
+    }
+  /** TIEBREAK_REVEAL. Fields appear beat by beat: answer from ANSWER, each party's guess from its GUESS beat, winners from WINNER. */
+  | {
+      type: 'tiebreakReveal';
+      text: string;
+      unit: string | null;
+      answer: number | null;
+      parties: { key: string; label: string; colour: string; guess: number | null; distance: number | null; shown: boolean }[];
+      winnerLabels: string[] | null;
+      /** True when the viewer is in a winning party (null until WINNER). */
+      youWon: boolean | null;
+    }
   /** The host removed this player. */
   | { type: 'removed' };
 
@@ -992,7 +1111,16 @@ export type ScreenStage =
       options: [string, string, string, string];
       correctIndex: OptionIndex;
       funFact: string | null;
-      teams: { teamId: string; correct: number; living: number; gainedDisplay: number; potBeforeDisplay: number; potAfterDisplay: number }[];
+      teams: {
+        teamId: string;
+        correct: number;
+        living: number;
+        gainedDisplay: number;
+        potBeforeDisplay: number;
+        potAfterDisplay: number;
+        /** Anonymous choices per option (null for sessions saved before spreads existed). */
+        spread: AnswerSpread | null;
+      }[];
     }
   | {
       type: 'tableDiscuss';
@@ -1040,7 +1168,26 @@ export type ScreenStage =
       showWinner: boolean;
       detective: PublicDetective | null;
     }
-  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective };
+  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective }
+  /** TIEBREAK_QUESTION: the question (no answer) and how many in each tied party have submitted. */
+  | {
+      type: 'tiebreakQuestion';
+      text: string;
+      unit: string | null;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; submitted: number; eligible: number }[];
+    }
+  /** TIEBREAK_REVEAL: answer from ANSWER, each party's guess from its GUESS beat, winners from WINNER. */
+  | {
+      type: 'tiebreakReveal';
+      beat: TiebreakBeatKind;
+      currentPartyKey: string | null;
+      text: string;
+      unit: string | null;
+      answer: number | null;
+      funFact: string | null;
+      parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; shown: boolean; guess: number | null; distance: number | null }[];
+      winnerLabels: string[] | null;
+    };
 
 export interface ScreenView {
   kind: 'screen';
@@ -1165,6 +1312,8 @@ export interface LivePanel {
   waiting: { playerId: string; name: string; teamId: string }[];
   /** QUESTION_ANSWER: live correct counts per team (console only). */
   liveCorrect: { teamId: string; correct: number; living: number }[] | null;
+  /** QUESTION_ANSWER: live anonymous spread per team (console only). */
+  liveSpread: { teamId: string; spread: AnswerSpread }[] | null;
 }
 
 export interface CheckResult {
@@ -1232,6 +1381,12 @@ export interface HostView {
   publishCheck: CheckResult;
   startCheck: CheckResult;
   coach: CoachOutput;
+  /** The session's tie-break question (always visible to the host). */
+  tiebreakQuestion: TiebreakQuestion | null;
+  /** Tie-break progress and results, when first place was tied. */
+  tiebreak: TiebreakState | null;
+  /** The built-in tie-break bank, for the picker. */
+  tiebreakBank: TiebreakQuestion[];
   /** Last 200 log entries, newest last. */
   log: LogEntry[];
 }
@@ -1295,7 +1450,11 @@ export type HostAction =
   /** playerId null/absent = every simulated player. Any status. */
   | { type: 'set_auto_play'; playerId?: string | null; on: boolean }
   /** Apply QUICK_REHEARSAL_SETTINGS (and a matching target) before START. */
-  | { type: 'apply_quick_timings' };
+  | { type: 'apply_quick_timings' }
+  // --- tie-break question (setup only). null = clear (a bank question is drawn at publish).
+  | { type: 'set_tiebreak_question'; question: { text: string; answer: number; unit?: string; funFact?: string } | null }
+  /** Copy a bank question (by id), or a random one when questionId is absent/null. */
+  | { type: 'pick_tiebreak_question'; questionId?: string | null };
 
 export interface HostActionRequest {
   action: HostAction;
@@ -1316,7 +1475,9 @@ export type PlayerAction =
   | { type: 'answer'; questionIndex: number; option: OptionIndex }
   | { type: 'vote'; table: TableNo; stage: VoteStage; target: VoteTarget }
   | { type: 'final_decision'; choice: FinalChoice }
-  | { type: 'jury_picks'; suspectIds: string[] };
+  | { type: 'jury_picks'; suspectIds: string[] }
+  /** TIEBREAK_QUESTION, tied parties only. Finite, |value| <= 1e12. Changeable until the window closes. */
+  | { type: 'tiebreak_guess'; value: number };
 
 export interface PlayerActionRequest {
   action: PlayerAction;

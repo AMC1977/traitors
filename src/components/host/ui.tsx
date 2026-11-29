@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { HostAction, HostView, Phase } from '@/lib/types';
+import type { AnswerSpread, HostAction, HostView, Phase } from '@/lib/types';
 import s from './host.module.css';
 
 /** Dispatch a host action. Resolves true on success (the new view is installed). */
@@ -145,6 +145,8 @@ export const PHASE_LABEL: Record<Phase, string> = {
   FINAL_DECISION: 'Final decision',
   FINAL_DECISION_REVEAL: 'Final decision: reveal',
   FINALE: 'Finale',
+  TIEBREAK_QUESTION: 'Tie-break: guesses',
+  TIEBREAK_REVEAL: 'Tie-break: reveal',
   ENDED: 'Game over',
 };
 
@@ -227,4 +229,29 @@ export function useRoleShown(): { shown: boolean; control: React.ReactNode } {
   const [held, bind] = useHold();
   if (!hidden) return { shown: true, control: null };
   return { shown: held, control: <HoldToShow held={held} bind={bind} /> };
+}
+
+/** Anonymous A/B/C/D counts, correct option highlighted. */
+export function SpreadRow({ spread, correctIndex }: { spread: AnswerSpread | null | undefined; correctIndex?: number | null }) {
+  if (!spread) return null;
+  const keys = ['A', 'B', 'C', 'D'] as const;
+  return (
+    <span className={s.spread}>
+      {keys.map((k, i) => (
+        <span key={k} className={i === correctIndex ? s.spreadCorrect : s.spreadCell} title={`${spread[k]} chose ${k}`}>
+          {k} {spread[k]}
+        </span>
+      ))}
+      {spread.none > 0 && (
+        <span className={s.spreadCell} title={`${spread.none} did not answer`}>
+          – {spread.none}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function fmtNum(n: number | null | undefined): string {
+  if (n == null) return '';
+  return n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
 }

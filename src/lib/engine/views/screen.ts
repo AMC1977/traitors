@@ -11,6 +11,9 @@ import {
   beatIndexOf,
   publicDetective,
   publicLeaderboard,
+  publicSpread,
+  tiebreakRevealParties,
+  tiebreakWinnerLabels,
   publicRole,
   publicTeams,
   reached,
@@ -98,6 +101,7 @@ function stageOf(state: GameState): ScreenStage {
             gainedDisplay: r ? display(r.gained) : 0,
             potBeforeDisplay: r ? display(r.potBefore) : display(t.pot),
             potAfterDisplay: r ? display(r.potAfter) : display(t.pot),
+            spread: r?.spread ? publicSpread(r.spread) : null,
           };
         }),
       };
@@ -222,6 +226,41 @@ function stageOf(state: GameState): ScreenStage {
         leaderboard: reached(bi, beatIndexOf(beats, 'LEADERBOARD', null)) ? publicLeaderboard(state) : null,
         showWinner: reached(bi, beatIndexOf(beats, 'WINNER', null)),
         detective: reached(bi, beatIndexOf(beats, 'DETECTIVE', null)) ? publicDetective(state) : null,
+      };
+    }
+    case 'TIEBREAK_QUESTION': {
+      const tb = state.tiebreak;
+      const active = new Set(state.players.filter((p) => p.status === 'active').map((p) => p.id));
+      return {
+        type: 'tiebreakQuestion',
+        text: tb?.question.text ?? '',
+        unit: tb?.question.unit ?? null,
+        parties: (tb?.parties ?? []).map((p) => {
+          const eligible = p.memberIds.filter((id) => active.has(id));
+          return {
+            key: p.key,
+            kind: p.kind,
+            label: p.label,
+            colour: p.colour,
+            submitted: eligible.filter((id) => tb!.guesses.some((g) => g.playerId === id)).length,
+            eligible: eligible.length,
+          };
+        }),
+      };
+    }
+    case 'TIEBREAK_REVEAL': {
+      const tb = state.tiebreak;
+      const beat = ph.tiebreakBeats?.[ph.beatIndex ?? 0];
+      return {
+        type: 'tiebreakReveal',
+        beat: beat?.kind ?? 'ANSWER',
+        currentPartyKey: beat?.partyKey ?? null,
+        text: tb?.question.text ?? '',
+        unit: tb?.question.unit ?? null,
+        answer: tb ? tb.question.answer : null,
+        funFact: tb?.question.funFact ?? null,
+        parties: tiebreakRevealParties(state),
+        winnerLabels: tiebreakWinnerLabels(state),
       };
     }
     case 'ENDED':

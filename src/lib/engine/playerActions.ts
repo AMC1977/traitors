@@ -1,6 +1,7 @@
 import type { Actor, FinalChoice, GameState, Ms, OptionIndex, PhaseState, Player, TableNo, VoteStage, VoteTarget } from '@/lib/types';
 import { isRevoting, offeredOptions, tableRecord, teamTable } from './votes';
 import { addLog, bail, maxPicks } from './util';
+import { partyOf, recordGuessValue } from './tiebreak';
 
 /** The input window is open: not waiting, and paused or before endsAt. */
 export function windowOpen(ph: PhaseState | null, now: Ms): boolean {
@@ -92,7 +93,7 @@ export function recordDecision(s: GameState, p: Player, choice: FinalChoice, at:
 
 export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], at: Ms, actor: Actor): void {
   if (p.status !== 'banished') bail('not_allowed', 'Only the jury can pick suspects');
-  if (s.status !== 'in_game' || !s.phase || s.phase.phase === 'FINALE' || s.phase.phase === 'ENDED') {
+  if (s.status !== 'in_game' || !s.phase || s.phase.phase === 'FINALE' || s.phase.phase === 'ENDED' || s.finalResults != null) {
     bail('too_late', 'Jury picks are locked');
   }
   if (!Array.isArray(suspectIds) || suspectIds.some((x) => typeof x !== 'string')) bail('validation', 'Pick a list of players');
@@ -111,4 +112,25 @@ export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], a
     s.juryPicks.push({ juryPlayerId: p.id, suspectIds: suspectIds.slice(), updatedAt: at });
   }
   addLog(s, at, 'jury_picks', actor, { playerId: p.id, count: suspectIds.length });
+}
+
+export function recordTiebreakGuess(s: GameState, p: Player, value: number, at: Ms, actor: Actor): void {
+  const v = recordGuessValue(value);
+  if (v == null) bail('validation', 'Enter a number');
+  const ph = s.phase;
+  const tb = s.tiebreak;
+  if (s.status !== 'in_game' || ph?.phase !== 'TIEBREAK_QUESTION' || !tb) {
+    if (tb?.results != null || s.status === 'ended') bail('too_late', 'The tie-break has closed');
+    bail('wrong_phase', 'There is no tie-break question now');
+  }
+  if (p.status !== 'active' || !partyOf(tb, p.id)) bail('not_allowed', 'Only the tied players answer the tie-break');
+  if (!windowOpen(ph, at)) bail('too_late', 'The tie-break has closed');
+  const existing = tb.guesses.find((g) => g.playerId === p.id);
+  if (existing) {
+    existing.value = v;
+    existing.at = at;
+  } else {
+    tb.guesses.push({ playerId: p.id, value: v, at });
+  }
+  addLog(s, at, 'tiebreak_guess', actor, { playerId: p.id, value: v });
 }

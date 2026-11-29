@@ -21,3 +21,10 @@ export function clock(ms: number | null): string {
   const s = total % 60;
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
+
+/** "1,843" style, U.K. grouping; up to two decimals. */
+export function formatNumber(n: number | null): string {
+  if (n == null) return '';
+  if (Number.isInteger(n) && Math.abs(n) < 10000) return String(n);
+  return n.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+}

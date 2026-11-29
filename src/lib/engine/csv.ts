@@ -17,13 +17,24 @@ export function resultsCsv(state: GameState): string {
     ...qCols, ...okCols, 'correct_total',
     't1_vote', 't1_revote', 't2_vote', 't2_revote', 't3_decision', 't3_vote', 't3_revote',
     'jury_picks', 'jury_correct', 'holds', 'rank', 'winner', 'best_detective',
+    'tiebreak_question', 'tiebreak_answer', 'tiebreak_guess', 'tiebreak_party_guess', 'won_by_tiebreak',
   ];
+  const tb = state.tiebreak ?? null;
+  const tbResolved = tb != null && tb.results != null;
   const nameOf = (id: string) => (id === NOBODY ? 'nobody' : state.players.find((p) => p.id === id)?.name ?? id);
   const teamIndex = (id: string) => state.teams.findIndex((t) => t.id === id);
   const players = state.players
     .slice()
     .sort((a, b) => teamIndex(a.teamId) - teamIndex(b.teamId) || a.name.localeCompare(b.name));
   const fr = state.finalResults;
+  const tiebreakCols = (playerId: string): (string | number)[] => {
+    if (!tb) return ['', '', '', '', ''];
+    const party = tb.parties.find((x) => x.memberIds.includes(playerId));
+    const own = tb.guesses.find((g) => g.playerId === playerId);
+    const partyGuess = party && tbResolved ? tb.results!.find((r) => r.key === party.key)?.guess ?? '' : '';
+    const won = tbResolved && fr?.players.find((x) => x.playerId === playerId)?.won === true;
+    return [tb.question.text, tb.question.answer, own ? own.value : '', partyGuess, yesNo(won)];
+  };
   const rows = players.map((p) => {
     const answers = qCols.map((_, i) => state.answers.find((a) => a.playerId === p.id && a.questionIndex === i));
     const pq = state.playQuestions;
@@ -60,6 +71,7 @@ export function resultsCsv(state: GameState): string {
       res?.rank ?? '',
       yesNo(res?.won ?? false),
       yesNo(fr?.detective.awarded === true && fr.detective.winnerId === p.id),
+      ...tiebreakCols(p.id),
     ];
   });
   return '﻿' + [header, ...rows].map((r) => r.map(field).join(',')).join('\r\n') + '\r\n';

@@ -5,8 +5,9 @@ import type { HostView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
+import { TiebreakPanel } from './Tiebreak';
 import { fmtDateTime } from './api';
-import { InlineEdit, PHASE_LABEL, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { InlineEdit, PHASE_LABEL, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import { goClass } from './YourMove';
 import s from './host.module.css';
 
@@ -17,6 +18,7 @@ export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOff
       <div className={s.runGrid}>
         <div>
           <Controls view={view} act={act} serverOffsetMs={serverOffsetMs} />
+          <TiebreakPanel view={view} />
           <CurrentQuestion view={view} />
           <LivePanel view={view} />
           <Pots view={view} />
@@ -219,7 +221,11 @@ function LivePanel({ view }: { view: HostView }) {
   const live = view.live;
   const team = teamLookup(view);
   if (!live.kind) return null;
-  const title = { roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' }[live.kind];
+  const title =
+    view.phase?.phase === 'TIEBREAK_QUESTION'
+      ? 'Tie-break guesses'
+      : ({ roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' } as Record<string, string>)[live.kind] ?? 'Live';
+  const spreadOf = new Map((live.liveSpread ?? []).map((x) => [x.teamId, x.spread]));
   return (
     <div className={s.card}>
       <div className={s.row}>
@@ -235,6 +241,7 @@ function LivePanel({ view }: { view: HostView }) {
               <span key={x.teamId} className={s.chip}>
                 {t && <TeamDot colour={t.colour} />}
                 {t?.name}: {x.correct} of {x.living} right so far
+                <SpreadRow spread={spreadOf.get(x.teamId)} correctIndex={view.currentQuestion?.correctIndex} />
               </span>
             );
           })}

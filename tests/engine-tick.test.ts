@@ -105,9 +105,9 @@ describe('tick', () => {
     const g = Game.start(8);
     g.toPhase('QUESTION_DISCUSS', 0);
     const entered = g.s.phase!.enteredAt;
-    g.s = tick(g.s, entered + 40_000 + 15_000 + 15_000 + 1000);
+    g.s = tick(g.s, entered + 30_000 + 15_000 + 15_000 + 1000);
     expect(g.phase).toBe('QUESTION_DISCUSS');
     expect(g.s.phase!.questionIndex).toBe(1);
-    expect(g.s.phase!.enteredAt).toBe(entered + 70_000);
+    expect(g.s.phase!.enteredAt).toBe(entered + 60_000);
   });
 });

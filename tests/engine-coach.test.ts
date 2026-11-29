@@ -6,10 +6,10 @@ import { mulberry32 } from '@/lib/engine/rng';
 import { Game, host, makeCtx, publishedSession, rehearsal, T0 } from './engine-helpers';
 
 describe('coach projection and timing fix', () => {
-  it('the default schedule projects 30:15 for 8 players from the lobby', () => {
+  it('the default schedule projects 31:25 for 8 players from the lobby', () => {
     const { state } = rehearsal(1);
     const p = projectRun(state, T0)!;
-    expect(p.projectedRunSeconds).toBe(1815);
+    expect(p.projectedRunSeconds).toBe(1885);
     expect(p.status).toBe('on_time');
   });
 
@@ -24,13 +24,14 @@ describe('coach projection and timing fix', () => {
     now += 240_000;
     const c = coach(s, now);
     expect(c.projection!.status).toBe('late');
-    // 34:15 nominal, minus whatever the bots saved in ROLES.
-    expect(c.projection!.projectedRunSeconds).toBeGreaterThan(2030);
-    expect(c.projection!.projectedRunSeconds).toBeLessThanOrEqual(2056);
+    // 35:25 nominal, minus whatever the bots saved in ROLES.
+    expect(c.projection!.projectedRunSeconds).toBeGreaterThan(2100);
+    expect(c.projection!.projectedRunSeconds).toBeLessThanOrEqual(2126);
     expect(c.fix).not.toBeNull();
-    expect(c.fix!.changes).toEqual({ tableDiscussSeconds: 60, discussSeconds: 25 });
-    expect(c.fix!.id).toBe('fix:discussSeconds=25,tableDiscussSeconds=60');
-    expect(c.fix!.label).toBe('Shorten round-table discussion to 60 s and question discussion to 25 s');
+    // Target 31 min (+30 s goal): round-table discussion 180 -> 60 s is enough.
+    expect(c.fix!.changes).toEqual({ tableDiscussSeconds: 60 });
+    expect(c.fix!.id).toBe('fix:tableDiscussSeconds=60');
+    expect(c.fix!.label).toBe('Shorten round-table discussion to 60 s');
     expect(c.fix!.label).not.toMatch(/—/);
     const late = c.messages.find((m) => m.id === 'late')!;
     expect(late.severity).toBe('problem');
@@ -39,7 +40,6 @@ describe('coach projection and timing fix', () => {
     expect(stale.ok ? null : stale.error).toBe('validation');
     s = host(s, { type: 'apply_coach_fix', fixId: c.fix!.id }, makeCtx(1, now));
     expect(s.settings.tableDiscussSeconds).toBe(60);
-    expect(s.settings.discussSeconds).toBe(25);
     const after = projectRun(s, now)!;
     expect(after.projectedRunSeconds).toBeLessThanOrEqual(33 * 60);
     expect(after.projectedRunSeconds).toBeGreaterThan(29 * 60);

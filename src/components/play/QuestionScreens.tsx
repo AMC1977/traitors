@@ -5,6 +5,7 @@ import type { OptionIndex, PlayerScreen } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import { useHold } from './useHold';
+import { SpreadLine } from './Spread';
 import styles from './play.module.css';
 
 type QuestionData = Extract<PlayerScreen, { type: 'question' }>;
@@ -103,6 +104,11 @@ export function QuestionResultScreen({ r }: { r: ResultData }) {
         <p className={styles.text}>
           Your team: <strong>{r.teamCorrect} of {r.teamLiving}</strong> right
         </p>
+        {r.teamSpread && (
+          <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0' }}>
+            <SpreadLine spread={r.teamSpread} correctIndex={r.correctIndex} />
+          </div>
+        )}
         <p className={styles.text}>
           +{plural(r.gainedDisplay, 'point', 'points')} · pot <strong>{r.potDisplay}</strong>
         </p>

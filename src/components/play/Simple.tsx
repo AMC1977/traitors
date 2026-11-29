@@ -112,7 +112,9 @@ export function NextUpScreen({ target, label }: { target: NextUpTarget; label: s
         ? target.table === 3
           ? 'Your team decides: end the game, or banish once more.'
           : 'Your team decides who, if anyone, to banish.'
-        : 'Look at the big screen.';
+        : target.kind === 'tiebreak'
+          ? 'First place is tied. One number question settles it.'
+          : 'Look at the big screen.';
   return (
     <Centre kicker="Next up" title={label}>
       <p className={styles.muted}>{hint}</p>

@@ -6,6 +6,8 @@ import type { PlayerScreen, PlayerView, Role } from '@/lib/types';
 import { ScreenSwitch } from '@/components/play/ScreenSwitch';
 import { Header } from '@/components/play/Chrome';
 import { JuryPanel } from '@/components/play/JuryPanel';
+import { inferCorrect } from '@/components/play/Spread';
+import { parseGuess, formatNumber } from '@/components/play/guess';
 
 // vitest compiles TSX with the classic runtime (tsconfig jsx: preserve), which needs a global React.
 (globalThis as unknown as { React: typeof React }).React = React;
@@ -89,6 +91,21 @@ const screens: PlayerScreen[] = [
     leaderboard: [{ kind: 'traitor', label: 'Ann', teamId: 't_1', colour: '#e5484d', display: 900, rank: 1, winner: true, memberNames: [] }],
     detective: { awarded: true, winnerName: 'Sam', correct: 2 },
   },
+  { type: 'nextUp', target: { kind: 'tiebreak' }, label: 'Tie-break' },
+  { type: 'tiebreakQuestion', text: 'How many?', unit: 'metres', inParty: true, partyLabel: 'Red', canGuess: true, myGuess: 1200 },
+  { type: 'tiebreakQuestion', text: 'How many?', unit: null, inParty: false, partyLabel: null, canGuess: false, myGuess: null },
+  {
+    type: 'tiebreakReveal',
+    text: 'How many?',
+    unit: 'metres',
+    answer: 1234,
+    parties: [
+      { key: 't_1', label: 'Red', colour: '#e5484d', guess: 1200, distance: 34, shown: true },
+      { key: 'p_9', label: 'Bo', colour: '#3e63dd', guess: null, distance: null, shown: false },
+    ],
+    winnerLabels: ['Red'],
+    youWon: true,
+  },
   { type: 'removed' },
 ];
 
@@ -144,5 +161,49 @@ describe('phone screens', () => {
     );
     expect(html).toMatch(/1 of 2 picked/);
     expect(html).toMatch(/still share your team/);
+  });
+
+  it('result and history show the anonymous team spread', () => {
+    const r = screens.find((x) => x.type === 'questionResult')!;
+    const html = render(view({ ...r, teamSpread: { A: 0, B: 1, C: 2, D: 0, none: 1 } } as PlayerScreen));
+    expect(html).toMatch(/C ×2 ✓/);
+    expect(html).toMatch(/B ×1</);
+    expect(html).toMatch(/no answer ×1/);
+    const h = render(
+      view({ type: 'tableDiscuss', table: 1, eligible: true, skipReason: null, history: [{ number: 2, correct: 3, living: 4, spread: { A: 0, B: 3, C: 0, D: 1, none: 0 } }] }),
+    );
+    expect(h).toMatch(/B ×3 ✓/);
+    expect(h).toMatch(/D ×1</);
+  });
+
+  it('tie-break screens are identical for traitor and faithful viewers', () => {
+    const tq: PlayerScreen = { type: 'tiebreakQuestion', text: 'How many?', unit: null, inParty: false, partyLabel: null, canGuess: false, myGuess: null };
+    const tr = screens.find((x) => x.type === 'tiebreakReveal')!;
+    for (const s of [tq, tr, { ...tq, inParty: true, canGuess: true, partyLabel: 'Red' } as PlayerScreen]) {
+      // The view carries no role during play, so both viewers get the same view and markup.
+      const a = render(view(s, { me: { id: 'p_1', name: 'Sam', teamId: 't_1', status: 'active' } }));
+      const b = render(view(s, { me: { id: 'p_1', name: 'Sam', teamId: 't_1', status: 'active' } }));
+      expect(a).toBe(b);
+      expect(a).not.toMatch(/traitor|faithful/i);
+    }
+    const shownOnly = render(view(tr));
+    expect(shownOnly).toMatch(/Red/);
+    expect(shownOnly).not.toMatch(/Bo</);
+    expect(shownOnly).toMatch(/You win the tie-break/);
+    expect(render(view(tq))).toMatch(/Tie-break! Watch the big screen/);
+  });
+
+  it('parses guesses and infers the correct letter only when unambiguous', () => {
+    expect(parseGuess('1,200')).toBe(1200);
+    expect(parseGuess(' 1 200 ')).toBe(1200);
+    expect(parseGuess('3.5')).toBe(3.5);
+    expect(parseGuess('-4')).toBe(-4);
+    expect(parseGuess('abc')).toBeNull();
+    expect(parseGuess('')).toBeNull();
+    expect(parseGuess('1e20')).toBeNull();
+    expect(formatNumber(1200)).toBe('1,200');
+    expect(inferCorrect({ A: 0, B: 3, C: 0, D: 1, none: 0 }, 3)).toBe(1);
+    expect(inferCorrect({ A: 2, B: 2, C: 0, D: 0, none: 0 }, 2)).toBeNull();
+    expect(inferCorrect({ A: 2, B: 0, C: 0, D: 0, none: 2 }, 0)).toBeNull();
   });
 });

@@ -4,6 +4,7 @@
  * ownRole, briefingQuestions or aidIndex.
  */
 import type {
+  AnswerSpread,
   BriefingQuestion,
   GameState,
   HistoryItem,
@@ -128,7 +129,13 @@ export function teamHistory(state: GameState, teamId: string): HistoryItem[] {
     .sort((a, b) => a.questionIndex - b.questionIndex)
     .map((r) => {
       const t = r.teams.find((x) => x.teamId === teamId);
-      return { number: r.questionIndex + 1, correct: t?.correct ?? 0, living: t?.living ?? 0 };
+      return {
+        number: r.questionIndex + 1,
+        correct: t?.correct ?? 0,
+        living: t?.living ?? 0,
+        spread: t?.spread ? publicSpread(t.spread) : null,
+        correctIndex: revealedCorrectIndex(state, r.questionIndex),
+      };
     });
 }
 
@@ -181,4 +188,41 @@ export function nowRemaining(timer: PhaseTimer | null, now: Ms): number | null {
   if (timer.paused) return timer.remainingMsAtPause;
   if (timer.waitingForHost) return 0;
   return Math.max(0, timer.endsAt - now);
+}
+
+/** Copy of an answer spread (counts only). */
+export function publicSpread(sp: AnswerSpread): AnswerSpread {
+  return { A: sp.A, B: sp.B, C: sp.C, D: sp.D, none: sp.none };
+}
+
+/** Public tie-break party rows for the reveal: guesses only from each party's GUESS beat. */
+export function tiebreakRevealParties(state: GameState) {
+  const tb = state.tiebreak;
+  const ph = state.phase;
+  if (!tb || !ph) return [];
+  const beats = ph.tiebreakBeats ?? [];
+  const bi = ph.beatIndex ?? 0;
+  return tb.parties.map((p) => {
+    const shown = reached(bi, beats.findIndex((b) => b.kind === 'GUESS' && b.partyKey === p.key));
+    const r = tb.results?.find((x) => x.key === p.key);
+    return {
+      key: p.key,
+      kind: p.kind,
+      label: p.label,
+      colour: p.colour,
+      shown,
+      guess: shown && r ? r.guess : null,
+      distance: shown && r ? r.distance : null,
+    };
+  });
+}
+
+/** Winning party labels from the tie-break WINNER beat, else null. */
+export function tiebreakWinnerLabels(state: GameState): string[] | null {
+  const tb = state.tiebreak;
+  const ph = state.phase;
+  if (!tb || !ph || !tb.winnerKeys) return null;
+  const beats = ph.tiebreakBeats ?? [];
+  if (!reached(ph.beatIndex, beats.findIndex((b) => b.kind === 'WINNER'))) return null;
+  return tb.parties.filter((p) => tb.winnerKeys!.includes(p.key)).map((p) => p.label);
 }

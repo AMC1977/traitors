@@ -83,6 +83,11 @@ function checkStep(s0: GameState, now: number, failures: string[]): void {
   const all: Twin = { rotate: true, swap: true, permute: true };
   const tw = twin(s, null, all);
   const sv = screenView(s, now);
+  // Answer spreads never appear while the current question is still open.
+  if (s.phase?.phase === 'QUESTION_DISCUSS' || s.phase?.phase === 'QUESTION_ANSWER') {
+    if (json(sv).includes('spread')) failures.push(`spread on screen before reveal`);
+    for (const p of s.players) if (/spread|Spread/.test(json(playerView(s, p.id, now)))) failures.push(`spread on phone before reveal`);
+  }
   if (json(sv) !== json(screenView(tw, now))) failures.push(`screen @${s.phase?.phase ?? s.status}`);
   if (json(sayThis(sv)) !== json(sayThis(screenView(tw, now)))) failures.push(`sayThis @${s.phase?.phase}`);
   for (const p of s.players) {

@@ -1,0 +1,151 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { HostView } from '@/lib/types';
+import { fmtNum, nameLookup, TabProps, TeamDot } from './ui';
+import s from './host.module.css';
+
+/** Tie-break progress and results (console run and results pages). */
+export function TiebreakPanel({ view }: { view: HostView }) {
+  const tb = view.tiebreak;
+  if (!tb) return null;
+  const name = nameLookup(view);
+  const resultOf = new Map((tb.results ?? []).map((r) => [r.key, r]));
+  const unit = tb.question.unit ? ` ${tb.question.unit}` : '';
+  return (
+    <div className={s.card}>
+      <div className={s.row}>
+        <h2 className={s.h2} style={{ margin: 0 }}>Tie-break</h2>
+        {view.finalResults?.decidedByTiebreak && <span className={s.badgeGold}>The win was decided by the tie-break</span>}
+      </div>
+      <p style={{ fontSize: 17, margin: '8px 0 4px' }}>{tb.question.text}</p>
+      <p style={{ margin: 0 }}>
+        Answer: <strong className={s.correctCell}>{fmtNum(tb.question.answer)}{unit}</strong>
+      </p>
+      {tb.question.funFact && <p className={`${s.muted} ${s.small}`}>{tb.question.funFact}</p>}
+      <table className={s.table} style={{ marginTop: 8 }}>
+        <thead>
+          <tr>
+            <th>Party</th>
+            <th>Guesses</th>
+            <th>Used guess</th>
+            <th>Off by</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {tb.parties.map((p) => {
+            const r = resultOf.get(p.key);
+            const guesses = tb.guesses.filter((g) => p.memberIds.includes(g.playerId));
+            const won = tb.winnerKeys?.includes(p.key);
+            return (
+              <tr key={p.key}>
+                <td>
+                  <span className={s.row}>
+                    <TeamDot colour={p.colour} />
+                    {p.label}
+                    {p.kind === 'traitor' && <span className={s.badge}>traitor</span>}
+                  </span>
+                </td>
+                <td className={s.small}>
+                  {guesses.length === 0
+                    ? <span className={s.muted}>none yet ({p.memberIds.length} can guess)</span>
+                    : guesses.map((g) => `${name(g.playerId)} ${fmtNum(g.value)}`).join(' · ')}
+                </td>
+                <td>{r ? (r.guess == null ? 'no guess' : `${fmtNum(r.guess)}${unit}`) : ''}</td>
+                <td>{r?.distance != null ? fmtNum(r.distance) : ''}</td>
+                <td>{won && <span className={s.badgeGold}>Winner</span>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className={`${s.muted} ${s.small}`}>A team&apos;s guess is the median of its members&apos; guesses. Closest wins.</p>
+    </div>
+  );
+}
+
+/** Setup: the session's tie-break question, editable or picked from the bank. */
+export function TiebreakSetup({ view, act }: TabProps) {
+  const q = view.tiebreakQuestion;
+  const locked = view.questionsLocked;
+  const [text, setText] = useState(q?.text ?? '');
+  const [answer, setAnswer] = useState(q ? String(q.answer) : '');
+  const [unit, setUnit] = useState(q?.unit ?? '');
+  const [fact, setFact] = useState(q?.funFact ?? '');
+  const key = q ? `${q.id}|${q.text}|${q.answer}|${q.unit ?? ''}|${q.funFact ?? ''}` : '';
+  useEffect(() => {
+    setText(q?.text ?? '');
+    setAnswer(q ? String(q.answer) : '');
+    setUnit(q?.unit ?? '');
+    setFact(q?.funFact ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const num = Number(answer);
+  const valid = text.trim().length > 0 && answer.trim() !== '' && Number.isFinite(num);
+  const dirty = !q || text !== q.text || answer !== String(q.answer) || unit !== (q.unit ?? '') || fact !== (q.funFact ?? '');
+
+  return (
+    <div className={s.card}>
+      <div className={s.row}>
+        <h2 className={s.h2} style={{ margin: 0 }}>Tie-break question</h2>
+        <span className={`${s.muted} ${s.small}`}>Used only if first place is tied at the end. Closest number wins.</span>
+      </div>
+      <div className={s.stack} style={{ marginTop: 10 }}>
+        <label className={s.label}>
+          Question
+          <input className={s.inputWide} disabled={locked} value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <div className={s.row}>
+          <label className={s.label}>
+            Answer (a number)
+            <input className={s.input} disabled={locked} inputMode="decimal" value={answer} onChange={(e) => setAnswer(e.target.value)} />
+          </label>
+          <label className={s.label}>
+            Unit (optional)
+            <input className={s.input} disabled={locked} value={unit} placeholder="e.g. metres" onChange={(e) => setUnit(e.target.value)} />
+          </label>
+        </div>
+        <label className={s.label}>
+          Fun fact (optional)
+          <input className={s.inputWide} disabled={locked} value={fact} onChange={(e) => setFact(e.target.value)} />
+        </label>
+        <div className={s.row}>
+          <button
+            className={s.btnPrimary}
+            disabled={locked || !valid || !dirty}
+            onClick={() =>
+              act({
+                type: 'set_tiebreak_question',
+                question: { text: text.trim(), answer: num, unit: unit.trim() || undefined, funFact: fact.trim() || undefined },
+              })
+            }
+          >
+            Save tie-break question
+          </button>
+          <button className={s.btn} disabled={locked} onClick={() => act({ type: 'pick_tiebreak_question' })}>
+            Pick another from the bank
+          </button>
+          {view.tiebreakBank.length > 0 && (
+            <select
+              className={s.select}
+              disabled={locked}
+              value=""
+              onChange={(e) => e.target.value && act({ type: 'pick_tiebreak_question', questionId: e.target.value })}
+              aria-label="Choose from the bank"
+            >
+              <option value="">Choose from the bank…</option>
+              {view.tiebreakBank.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.text.slice(0, 80)} ({fmtNum(b.answer)}
+                  {b.unit ? ` ${b.unit}` : ''})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {locked && <p className={`${s.muted} ${s.small}`}>Locked while the briefings are published.</p>}
+      </div>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { PublicLeaderboardEntry, PublicTeam, ScreenStage, ScreenView } from '@/lib/types';
+import type { AnswerSpread, PublicLeaderboardEntry, PublicTeam, ScreenStage, ScreenView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
@@ -89,6 +89,12 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
       if (st.beat === 'DETECTIVE') sound = 'reveal';
       if (st.beat === 'LEADERBOARD') sound = 'card';
       return { key: `fi:${st.beat}:${st.currentTeamId ?? ''}`, sound };
+    }
+    case 'tiebreakQuestion':
+      return { key: 'tbq', sound: 'open' };
+    case 'tiebreakReveal': {
+      const sound: SoundName = st.beat === 'WINNER' ? 'fanfare' : st.beat === 'ANSWER' ? 'reveal' : 'tick';
+      return { key: `tbr:${st.beat}:${st.currentPartyKey ?? ''}`, sound };
     }
     default:
       return null;
@@ -298,6 +304,10 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
       return <FinalDecisionReveal v={v} st={st} />;
     case 'finale':
       return <Finale v={v} st={st} />;
+    case 'tiebreakQuestion':
+      return <TiebreakQuestionStage st={st} />;
+    case 'tiebreakReveal':
+      return <TiebreakRevealStage st={st} />;
     case 'ended':
       return (
         <div className={s.enter} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -446,6 +456,7 @@ function RevealStage({ v, st }: { v: ScreenView; st: Stage<'questionReveal'> }) 
               <strong>
                 {t.correct} of {t.living}
               </strong>
+              <ScreenSpread spread={t.spread} correctIndex={st.correctIndex} />
               <div className={s.resultLine}>
                 {t.gainedDisplay > 0 && <span className={s.gain}>+{t.gainedDisplay}</span>}
                 <span>
@@ -787,6 +798,108 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
                 {t.traitorNames === undefined ? 'Pot ' : t.traitorNames.length ? `Traitor: ${t.traitorNames.join(', ')} · ` : 'Clean · '}
                 {t.potDisplay}
               </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Answer spread and tie-break
+
+function ScreenSpread({ spread, correctIndex }: { spread: AnswerSpread | null | undefined; correctIndex: number }) {
+  if (!spread) return null;
+  const keys = ['A', 'B', 'C', 'D'] as const;
+  return (
+    <div className={s.spreadRow} aria-label="How the team answered">
+      {keys.map((k, i) => (
+        <span key={k} className={i === correctIndex ? s.spreadCorrect : s.spreadCell}>
+          {k} {spread[k]}
+        </span>
+      ))}
+      {spread.none > 0 && <span className={s.spreadCell}>– {spread.none}</span>}
+    </div>
+  );
+}
+
+function num(n: number | null | undefined): string {
+  return n == null ? '' : n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
+}
+
+function TiebreakQuestionStage({ st }: { st: Stage<'tiebreakQuestion'> }) {
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>Tie-break: closest guess wins</div>
+      <h1 className={s.qText}>{st.text}</h1>
+      <div className={s.answerNow}>Guess on your phone{st.unit ? ` (in ${st.unit})` : ''}</div>
+      <div className={s.tableGrid}>
+        {st.parties.map((p) => {
+          const done = p.eligible > 0 && p.submitted >= p.eligible;
+          return (
+            <div key={p.key} className={s.tableTeam} style={{ borderColor: p.colour, maxWidth: '36em' }}>
+              <h3 style={{ color: p.colour }}>
+                {p.label} {done && <span className={s.tick}>✓</span>}
+              </h3>
+              {p.kind === 'traitor' && <div className={s.sitsOut}>Traitor</div>}
+              <div className={s.big}>
+                {p.kind === 'traitor' ? (p.submitted > 0 ? 'Guess in' : 'Thinking…') : `${p.submitted} of ${p.eligible} guessed`}
+              </div>
+              {p.kind === 'team' && (
+                <div className={s.meter}>
+                  <div className={s.meterFill} style={{ width: `${p.eligible ? (100 * p.submitted) / p.eligible : 0}%` }} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function TiebreakRevealStage({ st }: { st: Stage<'tiebreakReveal'> }) {
+  const unit = st.unit ? ` ${st.unit}` : '';
+  const winners = st.winnerLabels ?? [];
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>Tie-break</div>
+      <h1 className={s.qTextSmall}>{st.text}</h1>
+      {st.answer != null && (
+        <div className={`${s.tbAnswer} ${s.enter}`}>
+          {num(st.answer)}
+          {unit}
+        </div>
+      )}
+      {st.answer != null && st.funFact && <div className={s.funFact}>{st.funFact}</div>}
+      {winners.length > 0 && (
+        <h2 className={`${s.titleGold} ${s.enter}`} style={{ fontSize: '4.4em', margin: '0.3em 0 0' }}>
+          {andList(winners)} {winners.length > 1 ? 'win' : 'wins'}!
+        </h2>
+      )}
+      <div className={s.tableGrid}>
+        {st.parties.map((p) => {
+          const won = winners.includes(p.label);
+          const current = p.key === st.currentPartyKey;
+          return (
+            <div
+              key={p.key}
+              className={`${current || won ? s.tableTeamCurrent : s.tableTeam} ${won ? s.tbWinner : ''}`}
+              style={{ borderColor: p.colour, maxWidth: '36em', textAlign: 'center' }}
+            >
+              <h3 style={{ color: p.colour }}>
+                {won && <span className={s.crown}>♛</span>}
+                {p.label}
+              </h3>
+              {p.shown ? (
+                <div className={s.enter}>
+                  <div className={s.tbGuess}>{p.guess == null ? 'No guess' : `${num(p.guess)}${unit}`}</div>
+                  {p.distance != null && <div className={s.sub} style={{ fontSize: '2em', marginTop: '0.2em' }}>off by {num(p.distance)}</div>}
+                </div>
+              ) : (
+                <div className={current ? s.suspense : s.sitsOut}>{current ? 'Their guess…' : 'Waiting'}</div>
+              )}
             </div>
           );
         })}

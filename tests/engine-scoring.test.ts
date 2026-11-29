@@ -1,6 +1,39 @@
 import { describe, expect, it } from 'vitest';
+import { OPTION_LETTERS } from '@/lib/types';
+import { hostView, playerView, screenView } from '@/lib/engine';
 import { display } from '@/lib/engine/fraction';
 import { Game } from './engine-helpers';
+
+describe('answer spread', () => {
+  it('after the reveal every viewer sees per-team counts per option and no-answers, never who', () => {
+    const g = Game.start(8);
+    const [a1, a2, a3, a4] = g.team(0);
+    g.toPhase('QUESTION_ANSWER', 0);
+    const c = g.correct(0);
+    const w = g.wrong(0);
+    g.act(a1, { type: 'answer', questionIndex: 0, option: c });
+    g.act(a2, { type: 'answer', questionIndex: 0, option: c });
+    g.act(a3, { type: 'answer', questionIndex: 0, option: w });
+    // Host sees it live.
+    const live = hostView(g.s, g.ctx.now).live.liveSpread!.find((x) => x.teamId === g.s.teams[0].id)!.spread;
+    expect(live).toMatchObject({ [OPTION_LETTERS[c]]: 2, [OPTION_LETTERS[w]]: 1, none: 1 });
+    // Nobody else does before the reveal.
+    expect(JSON.stringify(screenView(g.s, g.ctx.now))).not.toContain('spread');
+    expect(JSON.stringify(playerView(g.s, g.pid(a4), g.ctx.now))).not.toMatch(/spread|Spread/);
+    g.next();
+    const expected = { A: 0, B: 0, C: 0, D: 0, none: 1, [OPTION_LETTERS[c]]: 2, [OPTION_LETTERS[w]]: 1 };
+    const st = screenView(g.s, g.ctx.now).stage;
+    expect(st.type === 'questionReveal' && st.teams[0].spread).toEqual(expected);
+    expect(st.type === 'questionReveal' && st.teams[1].spread).toEqual({ A: 0, B: 0, C: 0, D: 0, none: 4 });
+    const pv = playerView(g.s, g.pid(a4), g.ctx.now).screen;
+    expect(pv.type === 'questionResult' && pv.teamSpread).toEqual(expected);
+    g.toPhase('TABLE_DISCUSS');
+    const td = playerView(g.s, g.pid(a1), g.ctx.now).screen;
+    expect(td.type === 'tableDiscuss' && td.history[0].spread).toEqual(expected);
+    const sd = screenView(g.s, g.ctx.now).stage;
+    expect(sd.type === 'tableDiscuss' && sd.teams[0].history[0].spread).toEqual(expected);
+  });
+});
 
 describe('scoring (75-point cases)', () => {
   it('team of four, three correct on a 100-point question gains 75; after one banishment, 3 of 3 correct also gains 75', () => {

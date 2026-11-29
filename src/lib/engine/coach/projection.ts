@@ -2,12 +2,15 @@ import type { GameState, Ms, NextUpTarget, Phase, Projection, RoundNo, Settings,
 import { ROUND_END, ROUND_FIRST_Q } from '../defaults';
 import { listText } from '../util';
 import { tableRecord } from '../votes';
+import { tiebreakBeatSeconds, tiebreakSeconds } from '../tiebreak';
 
 interface Cursor {
   phase: Phase;
   q: number | null;
   table: TableNo | null;
   nextUp: NextUpTarget | null;
+  /** FINALE resumed after a tie-break: only WINNER and DETECTIVE remain. */
+  resume?: boolean;
 }
 
 function teamsWithThree(s: GameState): number {
@@ -56,7 +59,11 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'TABLE_REVEAL':
         return (1 + 4 * votingCount(s, c.table!)) * set.revealBeatSeconds;
       case 'FINALE':
-        return (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
+        return c.resume ? 2 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
+      case 'TIEBREAK_QUESTION':
+        return tiebreakSeconds(set);
+      case 'TIEBREAK_REVEAL':
+        return (2 + (s.tiebreak?.parties.length ?? 2)) * tiebreakBeatSeconds(set);
     }
   })();
   return sec * 1000;
@@ -75,6 +82,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       const nu = c.nextUp!;
       if (nu.kind === 'round') return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
       if (nu.kind === 'table') return mk('TABLE_DISCUSS', { table: nu.table });
+      if (nu.kind === 'tiebreak') return mk('TIEBREAK_QUESTION');
       return mk('FINALE');
     }
     case 'QUESTION_DISCUSS':
@@ -99,6 +107,10 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       return mk('TABLE_REVEAL', { table: c.table });
     case 'TABLE_REVEAL':
       return c.table! < 3 ? mk('NEXT_UP', { nextUp: { kind: 'round', round: (c.table! + 1) as RoundNo } }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+    case 'TIEBREAK_QUESTION':
+      return mk('TIEBREAK_REVEAL');
+    case 'TIEBREAK_REVEAL':
+      return mk('FINALE', { resume: true });
     case 'FINALE':
     case 'ENDED':
       return null;
@@ -117,6 +129,7 @@ function remainingMs(s: GameState, now: Ms, set: Settings): number {
     else if (ph.phase === 'TABLE_REVEAL') total += set.revealBeatSeconds * 1000;
     else if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) total += ph.finaleBeats[ph.beatIndex].units * set.finaleBeatSeconds * 1000;
     else if (ph.phase === 'FINAL_DECISION_REVEAL') total += 2 * set.revealBeatSeconds * 1000;
+    else if (ph.phase === 'TIEBREAK_REVEAL') total += tiebreakBeatSeconds(set) * 1000;
     // Remaining beats of the current beat phase.
     if (ph.phase === 'TABLE_REVEAL' && ph.tableBeats && ph.beatIndex != null) {
       total += (ph.tableBeats.length - 1 - ph.beatIndex) * set.revealBeatSeconds * 1000;
@@ -125,6 +138,14 @@ function remainingMs(s: GameState, now: Ms, set: Settings): number {
       const units = ph.finaleBeats.slice(ph.beatIndex + 1).reduce((a, b) => a + b.units, 0);
       total += units * set.finaleBeatSeconds * 1000;
     }
+  }
+  // A pending tie-break interrupts the finale before its WINNER beat.
+  if (ph.phase === 'FINALE' && s.tiebreak && s.tiebreak.winnerKeys == null) {
+    total += set.nextUpSeconds * 1000 + stepMs(s, set, { phase: 'TIEBREAK_QUESTION', q: null, table: null, nextUp: null });
+    total += stepMs(s, set, { phase: 'TIEBREAK_REVEAL', q: null, table: null, nextUp: null });
+  }
+  if (ph.phase === 'TIEBREAK_REVEAL' && ph.tiebreakBeats && ph.beatIndex != null) {
+    total += (ph.tiebreakBeats.length - 1 - ph.beatIndex) * tiebreakBeatSeconds(set) * 1000;
   }
   let c: Cursor | null = nextCursor(s, { phase: ph.phase, q: ph.questionIndex, table: ph.table, nextUp: ph.nextUp });
   let guard = 0;

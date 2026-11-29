@@ -1,6 +1,7 @@
 import type { GameState, Ms, OptionIndex, Player, Rng } from '@/lib/types';
 
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordVote } from './playerActions';
+import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordTiebreakGuess, recordVote } from './playerActions';
+import { eligibleGuessers } from './tiebreak';
 import { hash01, hash32, mulberry32, randInt, shuffle } from './rng';
 import { isRevoting, offeredOptions, teamTable } from './votes';
 import { EngineError, maxPicks } from './util';
@@ -64,6 +65,19 @@ function taskFor(s: GameState): { candidates: Player[]; act: BotTask } | null {
         ),
         act: (p, at, rng) => recordDecision(s, p, rng() < 0.3 ? 'banish' : 'end', at, 'bot'),
       };
+    case 'TIEBREAK_QUESTION': {
+      const tb = s.tiebreak;
+      if (!tb) return null;
+      const eligible = new Set(eligibleGuessers(s));
+      return {
+        candidates: bots.filter((p) => eligible.has(p.id) && !tb.guesses.some((g) => g.playerId === p.id)),
+        act: (p, at, rng) => {
+          const a = tb.question.answer;
+          const raw = a * (0.5 + rng());
+          recordTiebreakGuess(s, p, Number.isInteger(a) ? Math.round(raw) : Math.round(raw * 100) / 100, at, 'bot');
+        },
+      };
+    }
     case 'TABLE_DISCUSS': {
       const limit = maxPicks(s);
       if (limit <= 0) return null;

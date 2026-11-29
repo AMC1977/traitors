@@ -1,6 +1,8 @@
 import type { GameState, HostPlayer, HostView, LivePanel, Ms } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { DEFAULT_RULES_TEMPLATE } from '@/lib/rules';
+import { TIEBREAK_QUESTIONS } from '@/lib/questions/tiebreak';
+import { eligibleGuessers } from '../tiebreak';
 import { canUndo } from '../actions';
 import { coach } from '../coach';
 import { display } from '../fraction';
@@ -20,7 +22,7 @@ import { timerOf } from './common';
 import { voteLabel } from './screen';
 
 function livePanel(state: GameState): LivePanel {
-  const empty: LivePanel = { kind: null, done: [], waiting: [], liveCorrect: null };
+  const empty: LivePanel = { kind: null, done: [], waiting: [], liveCorrect: null, liveSpread: null };
   const ph = state.phase;
   if (!ph || state.status !== 'in_game') return empty;
   const active = state.players.filter((p) => p.status === 'active');
@@ -39,7 +41,23 @@ function livePanel(state: GameState): LivePanel {
   };
   switch (ph.phase) {
     case 'ROLES':
-      return { kind: 'roles', ...split(active, (id) => (active.find((p) => p.id === id)!.roleConfirmedAt != null ? null : undefined)), liveCorrect: null };
+      return { kind: 'roles', ...split(active, (id) => (active.find((p) => p.id === id)!.roleConfirmedAt != null ? null : undefined)), liveCorrect: null, liveSpread: null };
+    case 'TIEBREAK_QUESTION': {
+      const tb = state.tiebreak;
+      const ids = new Set(eligibleGuessers(state));
+      return {
+        kind: 'answers',
+        ...split(
+          active.filter((p) => ids.has(p.id)),
+          (id) => {
+            const g = tb?.guesses.find((x) => x.playerId === id);
+            return g ? String(g.value) : undefined;
+          },
+        ),
+        liveCorrect: null,
+        liveSpread: null,
+      };
+    }
     case 'QUESTION_ANSWER': {
       const i = ph.questionIndex!;
       const ans = (id: string) => state.answers.find((a) => a.playerId === id && a.questionIndex === i);
@@ -52,6 +70,15 @@ function livePanel(state: GameState): LivePanel {
         liveCorrect: state.teams.map((t) => {
           const living = active.filter((p) => p.teamId === t.id);
           return { teamId: t.id, correct: living.filter((p) => ans(p.id)?.correct).length, living: living.length };
+        }),
+        liveSpread: state.teams.map((t) => {
+          const spread = { A: 0, B: 0, C: 0, D: 0, none: 0 };
+          for (const p of active.filter((x) => x.teamId === t.id)) {
+            const a = ans(p.id);
+            if (a) spread[OPTION_LETTERS[a.option]] += 1;
+            else spread.none += 1;
+          }
+          return { teamId: t.id, spread };
         }),
       };
     }
@@ -72,6 +99,7 @@ function livePanel(state: GameState): LivePanel {
           },
         ),
         liveCorrect: null,
+        liveSpread: null,
       };
     }
     case 'FINAL_DECISION': {
@@ -84,6 +112,7 @@ function livePanel(state: GameState): LivePanel {
           (id) => state.finalDecisions.find((d) => d.playerId === id)?.choice,
         ),
         liveCorrect: null,
+        liveSpread: null,
       };
     }
     default:
@@ -192,6 +221,9 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
     publishCheck: publishCheck(state),
     startCheck: startCheck(state),
     coach: coach(state, now, opts),
+    tiebreakQuestion: state.tiebreakQuestion ? clone(state.tiebreakQuestion) : null,
+    tiebreak: state.tiebreak ? clone(state.tiebreak) : null,
+    tiebreakBank: clone(TIEBREAK_QUESTIONS),
     log: clone(state.log.slice(-200)),
   };
 }

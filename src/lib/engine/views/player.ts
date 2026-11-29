@@ -10,7 +10,7 @@ import type {
   Role,
 } from '@/lib/types';
 import { display } from '../fraction';
-import { nextUpLabel } from '../phases';
+import { nextUpLabel, tiebreakPending } from '../phases';
 import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
 import { windowOpen } from '../playerActions';
@@ -23,8 +23,11 @@ import {
   publicLeaderboard,
   publicMaxPicks,
   publicRole,
+  publicSpread,
   publicTeams,
   reached,
+  tiebreakRevealParties,
+  tiebreakWinnerLabels,
   revealedCorrectIndex,
   teamHistory,
   timerOf,
@@ -53,8 +56,11 @@ function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic 
   } else {
     line = `Your team finished clean. You share ${holds}.`;
   }
-  if (r?.won) line += ' You won!';
-  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won: r?.won ?? false, line, bestDetective: detectiveWinner };
+  const tiePending = tiebreakPending(state) && r?.rank === 1;
+  if (tiePending) line += ' You are tied for first: a tie-break question decides it.';
+  else if (r?.won) line += ' You won!';
+  const won = tiePending ? false : r?.won ?? false;
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
 }
 
 function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
@@ -139,6 +145,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         teamLiving: res?.living ?? 0,
         gainedDisplay: res ? display(res.gained) : 0,
         potDisplay: res ? display(res.potAfter) : team ? display(team.pot) : 0,
+        teamSpread: res?.spread ? publicSpread(res.spread) : null,
       };
     }
     case 'TABLE_DISCUSS': {
@@ -211,6 +218,40 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       const shown = reached(ph.beatIndex, beatIndexOf(beats, 'LEADERBOARD', null));
       return { type: 'finale', myResult: shown ? myResult(state, me, role) : null };
     }
+    case 'TIEBREAK_QUESTION': {
+      const tb = state.tiebreak;
+      const party = tb && me.status === 'active' ? tb.parties.find((p) => p.memberIds.includes(me.id)) ?? null : null;
+      const mine = party ? tb!.guesses.find((g) => g.playerId === me.id) : undefined;
+      return {
+        type: 'tiebreakQuestion',
+        text: tb?.question.text ?? '',
+        unit: tb?.question.unit ?? null,
+        inParty: party != null,
+        partyLabel: party ? party.label : null,
+        canGuess: party != null && windowOpen(ph, now),
+        myGuess: mine ? mine.value : null,
+      };
+    }
+    case 'TIEBREAK_REVEAL': {
+      const tb = state.tiebreak;
+      const winners = tiebreakWinnerLabels(state);
+      return {
+        type: 'tiebreakReveal',
+        text: tb?.question.text ?? '',
+        unit: tb?.question.unit ?? null,
+        answer: tb ? tb.question.answer : null,
+        parties: tiebreakRevealParties(state).map((p) => ({
+          key: p.key,
+          label: p.label,
+          colour: p.colour,
+          guess: p.guess,
+          distance: p.distance,
+          shown: p.shown,
+        })),
+        winnerLabels: winners,
+        youWon: winners == null ? null : state.finalResults?.players.find((x) => x.playerId === me.id)?.won ?? false,
+      };
+    }
     case 'ENDED':
       return {
         type: 'ended',
@@ -226,7 +267,11 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
   const role: Role = ownRole(state, me.id) ?? 'faithful';
   const pick = state.juryPicks.find((j) => j.juryPlayerId === me.id);
   const canPick =
-    state.status === 'in_game' && state.phase != null && state.phase.phase !== 'FINALE' && state.phase.phase !== 'ENDED';
+    state.status === 'in_game' &&
+    state.phase != null &&
+    state.phase.phase !== 'FINALE' &&
+    state.phase.phase !== 'ENDED' &&
+    state.finalResults == null;
   return {
     myRole: role,
     banishedAtTable: me.banishedAtTable ?? 1,
