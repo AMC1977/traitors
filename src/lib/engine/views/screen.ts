@@ -1,0 +1,257 @@
+/**
+ * Big-screen projection. Must never import ownRole, briefingQuestions or aidIndex.
+ */
+import type { GameState, Ms, RoundNo, ScreenStage, ScreenView } from '@/lib/types';
+import { NOBODY, SLOT_ROUNDS } from '@/lib/types';
+import { DEFAULT_RULES_TEMPLATE, renderRules, rulesNumbers } from '@/lib/rules';
+import { display } from '../fraction';
+import { nextUpLabel } from '../phases';
+import { isRevoting, shownTally, tableRecord } from '../votes';
+import {
+  beatIndexOf,
+  publicDetective,
+  publicLeaderboard,
+  publicRole,
+  publicTeams,
+  reached,
+  revealedCorrectIndex,
+  revealedRoles,
+  teamHistory,
+  timerOf,
+} from './common';
+
+export function voteLabel(state: GameState, target: string): string {
+  if (target === NOBODY) return 'Nobody';
+  return state.players.find((p) => p.id === target)?.name ?? 'Unknown';
+}
+
+function stageOf(state: GameState): ScreenStage {
+  const ph = state.phase;
+  if (state.status === 'setup' || state.status === 'published' || !ph) return { type: 'notOpen' };
+  const living = (teamId: string) => state.players.filter((p) => p.teamId === teamId && p.status === 'active');
+  switch (ph.phase) {
+    case 'LOBBY':
+      return {
+        type: 'lobby',
+        teams: state.teams.map((t) => ({
+          teamId: t.id,
+          players: state.players
+            .filter((p) => p.teamId === t.id && p.status !== 'removed')
+            .map((p) => ({ name: p.name, joined: p.joinedAt != null })),
+        })),
+      };
+    case 'BRIEFING':
+      return { type: 'briefing', rules: renderRules(state.rulesTemplate ?? DEFAULT_RULES_TEMPLATE, rulesNumbers(state)) };
+    case 'ROLES': {
+      const active = state.players.filter((p) => p.status === 'active');
+      return {
+        type: 'roles',
+        traitorCount: state.publicTraitorCount ?? 0,
+        confirmed: active.filter((p) => p.roleConfirmedAt != null).length,
+        total: active.length,
+      };
+    }
+    case 'NEXT_UP':
+      return { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+    case 'QUESTION_DISCUSS':
+    case 'QUESTION_ANSWER': {
+      const i = ph.questionIndex!;
+      const q = state.playQuestions![i];
+      const stage = ph.phase === 'QUESTION_DISCUSS' ? 'discuss' : 'answer';
+      return {
+        type: 'question',
+        number: i + 1,
+        round: q.round,
+        value: q.value,
+        text: q.text,
+        options: [q.options[0], q.options[1], q.options[2], q.options[3]],
+        stage,
+        teams: state.teams.map((t) => {
+          const l = living(t.id);
+          return {
+            teamId: t.id,
+            answered: stage === 'answer' ? l.filter((p) => state.answers.some((a) => a.playerId === p.id && a.questionIndex === i)).length : 0,
+            living: l.length,
+          };
+        }),
+      };
+    }
+    case 'QUESTION_REVEAL': {
+      const i = ph.questionIndex!;
+      const q = state.playQuestions![i];
+      const res = state.questionResults.find((r) => r.questionIndex === i);
+      return {
+        type: 'questionReveal',
+        number: i + 1,
+        round: q.round,
+        value: q.value,
+        text: q.text,
+        options: [q.options[0], q.options[1], q.options[2], q.options[3]],
+        correctIndex: revealedCorrectIndex(state, i)!,
+        funFact: q.funFact,
+        teams: state.teams.map((t) => {
+          const r = res?.teams.find((x) => x.teamId === t.id);
+          return {
+            teamId: t.id,
+            correct: r?.correct ?? 0,
+            living: r?.living ?? 0,
+            gainedDisplay: r ? display(r.gained) : 0,
+            potBeforeDisplay: r ? display(r.potBefore) : display(t.pot),
+            potAfterDisplay: r ? display(r.potAfter) : display(t.pot),
+          };
+        }),
+      };
+    }
+    case 'TABLE_DISCUSS': {
+      const rec = tableRecord(state, ph.table!);
+      return {
+        type: 'tableDiscuss',
+        table: ph.table!,
+        teams: state.teams.map((t) => {
+          const tt = rec?.teams.find((x) => x.teamId === t.id);
+          return {
+            teamId: t.id,
+            eligible: tt?.eligible ?? false,
+            skipReason: tt?.skipReason ?? null,
+            history: teamHistory(state, t.id),
+          };
+        }),
+      };
+    }
+    case 'TABLE_VOTE':
+    case 'TABLE_REVOTE': {
+      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
+      const rec = tableRecord(state, ph.table!);
+      return {
+        type: 'tableVote',
+        table: ph.table!,
+        stage,
+        teams: state.teams.map((t) => {
+          const tt = rec?.teams.find((x) => x.teamId === t.id);
+          const l = living(t.id);
+          return {
+            teamId: t.id,
+            voting: tt?.voting ?? false,
+            revoting: stage === 'revote' && tt != null && isRevoting(tt),
+            skipReason: tt?.skipReason ?? null,
+            voted: l.filter((p) => state.votes.some((v) => v.playerId === p.id && v.table === ph.table && v.stage === stage)).length,
+            living: l.length,
+          };
+        }),
+      };
+    }
+    case 'TABLE_REVEAL': {
+      const beats = ph.tableBeats ?? [];
+      const bi = ph.beatIndex ?? 0;
+      const beat = beats[bi];
+      const rec = tableRecord(state, ph.table!);
+      const teams: Extract<ScreenStage, { type: 'tableReveal' }>['teams'] = [];
+      for (const t of state.teams) {
+        const votesIdx = beatIndexOf(beats, 'VOTES', t.id);
+        if (!reached(bi, votesIdx)) continue;
+        const tt = rec?.teams.find((x) => x.teamId === t.id);
+        const entry: (typeof teams)[number] = {
+          teamId: t.id,
+          tally: tt ? shownTally(tt).map((e) => ({ label: voteLabel(state, e.target), votes: e.votes })) : [],
+          nameShown: reached(bi, beatIndexOf(beats, 'NAME', t.id)),
+        };
+        if (entry.nameShown) {
+          entry.banishedName = tt?.outcome?.kind === 'banish' ? voteLabel(state, tt.outcome.playerId) : null;
+        }
+        if (reached(bi, beatIndexOf(beats, 'ROLE', t.id)) && tt?.outcome?.kind === 'banish') {
+          const p = state.players.find((x) => x.id === (tt.outcome as { playerId: string }).playerId);
+          const role = p ? publicRole(p) : null;
+          if (role) entry.role = role;
+        }
+        teams.push(entry);
+      }
+      return { type: 'tableReveal', table: ph.table!, beat: beat?.kind ?? 'INTRO', currentTeamId: beat?.teamId ?? null, teams };
+    }
+    case 'FINAL_DECISION': {
+      const rec = tableRecord(state, 3);
+      return {
+        type: 'finalDecision',
+        teams: state.teams.map((t) => {
+          const tt = rec?.teams.find((x) => x.teamId === t.id);
+          const l = living(t.id);
+          return {
+            teamId: t.id,
+            eligible: tt?.eligible ?? false,
+            chosen: l.filter((p) => state.finalDecisions.some((d) => d.playerId === p.id)).length,
+            living: l.length,
+          };
+        }),
+      };
+    }
+    case 'FINAL_DECISION_REVEAL': {
+      const rec = tableRecord(state, 3);
+      return {
+        type: 'finalDecisionReveal',
+        teams: state.teams.map((t) => {
+          const tt = rec?.teams.find((x) => x.teamId === t.id);
+          const outcome: 'end' | 'banish' | 'sits_out' = !tt || !tt.eligible ? 'sits_out' : tt.finalChoice === 'banish' ? 'banish' : 'end';
+          return { teamId: t.id, outcome };
+        }),
+      };
+    }
+    case 'FINALE': {
+      const beats = ph.finaleBeats ?? [];
+      const bi = ph.beatIndex ?? 0;
+      const beat = beats[bi];
+      const fr = state.finalResults;
+      return {
+        type: 'finale',
+        beat: beat?.kind ?? 'INTRO',
+        currentTeamId: beat?.teamId ?? null,
+        teams: state.teams.map((t) => {
+          const tf = fr?.teams.find((x) => x.teamId === t.id);
+          const entry: Extract<ScreenStage, { type: 'finale' }>['teams'][number] = {
+            teamId: t.id,
+            asked: reached(bi, beatIndexOf(beats, 'ASK', t.id)),
+            potDisplay: display(t.pot),
+          };
+          if (reached(bi, beatIndexOf(beats, 'VERDICT', t.id))) {
+            entry.traitorNames = (tf?.livingTraitorIds ?? []).map((id) => state.players.find((p) => p.id === id)?.name ?? '');
+          }
+          if (reached(bi, beatIndexOf(beats, 'POT', t.id))) {
+            const n = tf?.livingTraitorIds.length ?? 0;
+            entry.heldBy = n === 0 ? 'team' : n === 1 ? 'traitor' : 'traitors';
+          }
+          return entry;
+        }),
+        leaderboard: reached(bi, beatIndexOf(beats, 'LEADERBOARD', null)) ? publicLeaderboard(state) : null,
+        showWinner: reached(bi, beatIndexOf(beats, 'WINNER', null)),
+        detective: reached(bi, beatIndexOf(beats, 'DETECTIVE', null)) ? publicDetective(state) : null,
+      };
+    }
+    case 'ENDED':
+      return { type: 'ended', leaderboard: publicLeaderboard(state), detective: publicDetective(state) };
+  }
+}
+
+function roundOf(state: GameState): RoundNo | null {
+  const ph = state.phase;
+  if (!ph) return null;
+  if (ph.questionIndex != null) return SLOT_ROUNDS[ph.questionIndex];
+  if (ph.phase === 'NEXT_UP' && ph.nextUp?.kind === 'round') return ph.nextUp.round;
+  return null;
+}
+
+export function screenView(state: GameState, now: Ms): ScreenView {
+  return {
+    kind: 'screen',
+    rev: state.rev,
+    serverNow: now,
+    sessionName: state.name,
+    joinCode: state.joinCode,
+    status: state.status,
+    phase: state.phase ? state.phase.phase : null,
+    timer: timerOf(state),
+    teams: publicTeams(state),
+    publicTraitorCount: state.publicTraitorCount,
+    revealedRoles: revealedRoles(state),
+    soundOn: state.settings.soundOn,
+    round: roundOf(state),
+    stage: stageOf(state),
+  };
+}

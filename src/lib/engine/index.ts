@@ -1,0 +1,40 @@
+/** Public engine API (TECH_SPEC section 6). Pure: no I/O, no clock, no Math.random. */
+import type { GameState, SessionSummary } from '@/lib/types';
+
+export { createSession, createRehearsal, duplicateSession } from './create';
+export {
+  applyHostAction,
+  applyPlayerAction,
+  claimDevice,
+  createJoinRequest,
+  touchPlayer,
+  touchScreen,
+  canUndo,
+} from './actions';
+export { tick } from './tick';
+export { playerView } from './views/player';
+export { screenView } from './views/screen';
+export { hostView } from './views/host';
+export { coach } from './coach';
+export { sayThis } from './coach/sayThis';
+export { projectRun } from './coach/projection';
+export { resultsCsv } from './csv';
+export { describeNext } from './phases';
+export { parseQuestionRows } from './questionsParse';
+export { publishCheck, startCheck, effectiveTraitorCount, effectiveTeamCount } from './setup';
+export { DEFAULT_SETTINGS } from './defaults';
+export { mulberry32, hash01 } from './rng';
+
+export function summarize(state: GameState): SessionSummary {
+  return {
+    id: state.id,
+    name: state.name,
+    status: state.status,
+    phase: state.phase ? state.phase.phase : null,
+    playerCount: state.players.filter((p) => p.status !== 'removed').length,
+    isRehearsal: state.isRehearsal,
+    joinCode: state.joinCode,
+    createdAt: state.createdAt,
+    updatedAt: state.updatedAt,
+  };
+}

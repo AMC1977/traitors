@@ -1,0 +1,391 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { HostAction, HostView, PlayerView, ScreenView } from '@/lib/types';
+
+import * as login from '@/app/api/host/login/route';
+import * as me from '@/app/api/host/me/route';
+import * as sessions from '@/app/api/host/sessions/route';
+import * as sessionById from '@/app/api/host/sessions/[id]/route';
+import * as hostActionRoute from '@/app/api/host/sessions/[id]/action/route';
+import * as csvRoute from '@/app/api/host/sessions/[id]/results.csv/route';
+import * as qsets from '@/app/api/host/question-sets/route';
+import * as qsetById from '@/app/api/host/question-sets/[id]/route';
+import * as playView from '@/app/api/play/view/route';
+import * as playClaim from '@/app/api/play/claim/route';
+import * as playAction from '@/app/api/play/action/route';
+import * as join from '@/app/api/join/[code]/route';
+import * as joinStatus from '@/app/api/join/[code]/request/[requestId]/route';
+import * as screenRoute from '@/app/api/screen/[screenToken]/route';
+import * as rules from '@/app/api/rules/route';
+import * as rulesByCode from '@/app/api/rules/[code]/route';
+
+const BASE = 'http://localhost';
+const PASS = 'correct-horse';
+let dataDir = '';
+const saved = { dir: process.env.TRAITORS_DATA_DIR, pass: process.env.HOST_PASSCODE };
+
+beforeAll(() => {
+  dataDir = mkdtempSync(path.join(tmpdir(), 'traitors-api-'));
+  process.env.TRAITORS_DATA_DIR = dataDir;
+  process.env.HOST_PASSCODE = PASS;
+});
+afterAll(() => {
+  process.env.TRAITORS_DATA_DIR = saved.dir;
+  process.env.HOST_PASSCODE = saved.pass;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function params<T>(p: T): { params: Promise<T> } {
+  return { params: Promise.resolve(p) };
+}
+
+function req(url: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }): Request {
+  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
+  if (init?.body !== undefined) headers['content-type'] = 'application/json';
+  return new Request(BASE + url, {
+    method: init?.method ?? (init?.body !== undefined ? 'POST' : 'GET'),
+    headers,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+}
+
+async function body<T = unknown>(res: Response): Promise<{ status: number; text: string; json: T }> {
+  const text = await res.text();
+  return { status: res.status, text, json: JSON.parse(text) as T };
+}
+
+async function loginCookie(): Promise<string> {
+  const res = await login.POST(req('/api/host/login', { body: { passcode: PASS } }));
+  expect(res.status).toBe(200);
+  const sc = res.headers.get('set-cookie')!;
+  expect(sc).toMatch(/HttpOnly/i);
+  return sc.split(';')[0];
+}
+
+async function hostAct(cookie: string, id: string, action: HostAction): Promise<HostView> {
+  const res = await hostActionRoute.POST(
+    req(`/api/host/sessions/${id}/action`, { body: { action }, headers: { cookie } }),
+    params({ id }),
+  );
+  const b = await body<{ ok: true; view: HostView } | { error: string; message: string }>(res);
+  if (res.status !== 200) throw new Error(`${action.type} failed: ${b.text}`);
+  return (b.json as { view: HostView }).view;
+}
+
+async function hostGet(cookie: string, id: string): Promise<HostView> {
+  const res = await sessionById.GET(req(`/api/host/sessions/${id}`, { headers: { cookie } }), params({ id }));
+  expect(res.status).toBe(200);
+  return (await body<HostView>(res)).json;
+}
+
+function tokenOf(view: HostView, playerId: string): string {
+  const p = view.players.find((x) => x.id === playerId)!;
+  return p.personalPath!.replace('/play/', '');
+}
+
+async function playerGet(token: string, opts?: { since?: number; device?: string }) {
+  const q = opts?.since !== undefined ? `?since=${opts.since}` : '';
+  const headers: Record<string, string> = { 'x-player-token': token };
+  if (opts?.device) headers['x-device-id'] = opts.device;
+  return body<PlayerView & { unchanged?: true; movedToAnotherDevice?: true }>(await playView.GET(req(`/api/play/view${q}`, { headers })));
+}
+
+const NAMES = ['Alice', 'Bob', 'Cara', 'Dev', 'Ema', 'Finn', 'Gus', 'Hana'];
+
+/** A published 8-player session built from the starter bank. */
+async function publishedSession(cookie: string) {
+  const res = await sessions.POST(req('/api/host/sessions', { body: { name: 'Office party', questionSetId: 'starter' }, headers: { cookie } }));
+  const created = await body<{ sessionId: string }>(res);
+  expect(created.status, created.text).toBe(200);
+  const id = created.json.sessionId;
+  await hostAct(cookie, id, { type: 'set_roster', names: NAMES });
+  await hostAct(cookie, id, { type: 'auto_fill_slots' });
+  const view = await hostAct(cookie, id, { type: 'publish' });
+  expect(view.session.status).toBe('published');
+  const traitors = view.players.filter((p) => p.role === 'traitor');
+  const faithful = view.players.filter((p) => p.role === 'faithful');
+  expect(traitors.length).toBeGreaterThanOrEqual(2);
+  return { id, view, traitors, faithful };
+}
+
+describe('host auth', () => {
+  it('requires the host cookie on host routes', async () => {
+    const res = await sessions.GET(req('/api/host/sessions'));
+    expect(res.status).toBe(401);
+    expect((await body<{ error: string }>(res)).json.error).toBe('unauthorized');
+    expect(res.headers.get('cache-control')).toMatch(/no-store/);
+
+    const forged = await sessions.GET(req('/api/host/sessions', { headers: { cookie: `traitors_host=${Date.now() + 1e9}.AAAA` } }));
+    expect(forged.status).toBe(401);
+    const act = await hostActionRoute.POST(req('/api/host/sessions/s_x/action', { body: { action: { type: 'next' } } }), params({ id: 's_x' }));
+    expect(act.status).toBe(401);
+    const csv = await csvRoute.GET(req('/api/host/sessions/s_x/results.csv'), params({ id: 's_x' }));
+    expect(csv.status).toBe(401);
+    const qs = await qsets.GET(req('/api/host/question-sets'));
+    expect(qs.status).toBe(401);
+  });
+
+  it('rejects a wrong passcode and accepts the right one', async () => {
+    const bad = await login.POST(req('/api/host/login', { body: { passcode: 'nope' } }));
+    expect(bad.status).toBe(401);
+    expect(bad.headers.get('set-cookie')).toBeNull();
+    const empty = await login.POST(req('/api/host/login', { body: {} }));
+    expect(empty.status).toBe(401);
+
+    const cookie = await loginCookie();
+    expect((await body<{ authed: boolean }>(await me.GET(req('/api/host/me', { headers: { cookie } })))).json.authed).toBe(true);
+    expect((await body<{ authed: boolean }>(await me.GET(req('/api/host/me')))).json.authed).toBe(false);
+    const list = await sessions.GET(req('/api/host/sessions', { headers: { cookie } }));
+    expect(list.status).toBe(200);
+  });
+
+  it('a cookie signed under another passcode is rejected', async () => {
+    const cookie = await loginCookie();
+    process.env.HOST_PASSCODE = 'changed';
+    try {
+      expect((await sessions.GET(req('/api/host/sessions', { headers: { cookie } }))).status).toBe(401);
+    } finally {
+      process.env.HOST_PASSCODE = PASS;
+    }
+  });
+});
+
+describe('player visibility through the API', () => {
+  it('faithful never get answers or roles; traitor briefing has 11 answers only before the lobby', async () => {
+    const cookie = await loginCookie();
+    const { id, traitors, faithful, view } = await publishedSession(cookie);
+    const traitorTokens = traitors.map((t) => tokenOf(view, t.id));
+    const faithfulTokens = faithful.map((f) => tokenOf(view, f.id));
+
+    // Published: faithful briefing.
+    for (const tok of faithfulTokens) {
+      const r = await playerGet(tok);
+      expect(r.status).toBe(200);
+      expect(r.json.screen.type).toBe('briefing');
+      expect(r.text).not.toMatch(/correctIndex/);
+      expect(r.text).not.toMatch(/"role":"traitor"/);
+      expect(r.text.match(/"role":/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      for (const t of traitors) expect(r.text).not.toContain(t.id + '","role"');
+    }
+
+    // Published: traitor briefing carries the 11 answers.
+    const tb = await playerGet(traitorTokens[0]);
+    expect(tb.json.screen.type).toBe('briefing');
+    if (tb.json.screen.type !== 'briefing') throw new Error('unreachable');
+    expect(tb.json.screen.role).toBe('traitor');
+    expect(tb.json.screen.traitorBriefing?.questions).toHaveLength(11);
+    expect(tb.text.match(/"correctIndex"/g)).toHaveLength(11);
+
+    // Open the lobby: briefing answers gone for everyone.
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    for (const tok of [...traitorTokens, ...faithfulTokens]) {
+      const r = await playerGet(tok);
+      expect(r.json.screen.type).toBe('lobby');
+      expect(r.text).not.toMatch(/correctIndex/);
+      expect(r.text).not.toMatch(/traitorBriefing/);
+    }
+
+    // Run into question 1 with a controlled clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let now = Date.now();
+    vi.setSystemTime(now);
+    await hostAct(cookie, id, { type: 'start', force: true });
+
+    const seen = new Set<string>();
+    const screenToken = (await hostGet(cookie, id)).session.screenPath.replace('/screen/', '');
+    for (let s = 0; s < 400; s++) {
+      now += 1000;
+      vi.setSystemTime(now);
+      const host = await hostGet(cookie, id);
+      const phase = host.phase?.phase ?? null;
+      if (!phase) break;
+      const scr = await body<ScreenView>(await screenRoute.GET(req(`/api/screen/${screenToken}`), params({ screenToken })));
+      for (const tok of faithfulTokens) {
+        const r = await playerGet(tok);
+        expect(r.status).toBe(200);
+        expect(r.text).not.toMatch(/"role":"traitor"/);
+        expect(r.text).not.toMatch(/aidCorrectIndex/);
+        if (phase === 'QUESTION_DISCUSS' || phase === 'QUESTION_ANSWER') {
+          expect(r.text, phase).not.toMatch(/correctIndex/);
+        }
+      }
+      if (phase === 'QUESTION_DISCUSS' || phase === 'QUESTION_ANSWER') {
+        expect(scr.text).not.toMatch(/correctIndex/);
+      }
+      if (phase === 'QUESTION_REVEAL') {
+        const r = await playerGet(faithfulTokens[0]);
+        expect(r.text).toMatch(/correctIndex/);
+        expect(scr.text).toMatch(/correctIndex/);
+      }
+      seen.add(phase);
+      if (phase === 'QUESTION_REVEAL') break;
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['BRIEFING', 'ROLES', 'NEXT_UP', 'QUESTION_DISCUSS', 'QUESTION_ANSWER', 'QUESTION_REVEAL']));
+  }, 60_000);
+});
+
+describe('polling protocol and devices', () => {
+  it('answers unchanged for ?since=rev and a full view after a change', async () => {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    const tok = tokenOf(view, faithful[0].id);
+
+    const full = await playerGet(tok);
+    expect(full.json.kind).toBe('player');
+    const rev = full.json.rev;
+    expect(typeof rev).toBe('number');
+    expect(typeof full.json.serverNow).toBe('number');
+
+    const same = await playerGet(tok, { since: rev });
+    expect(same.json).toEqual({ unchanged: true, rev, serverNow: expect.any(Number) });
+
+    const stale = await playerGet(tok, { since: rev - 1 });
+    expect(stale.json.kind).toBe('player');
+
+    await hostAct(cookie, id, { type: 'rename_session', name: 'Renamed party' });
+    const after = await playerGet(tok, { since: rev });
+    expect(after.json.kind).toBe('player');
+    expect(after.json.rev).toBeGreaterThan(rev);
+    expect(after.json.sessionName).toBe('Renamed party');
+
+    // Screen route follows the same protocol.
+    const screenToken = (await hostGet(cookie, id)).session.screenPath.replace('/screen/', '');
+    const s1 = await body<ScreenView>(await screenRoute.GET(req(`/api/screen/${screenToken}`), params({ screenToken })));
+    expect(s1.json.kind).toBe('screen');
+    const s2 = await body<{ unchanged?: boolean }>(
+      await screenRoute.GET(req(`/api/screen/${screenToken}?since=${s1.json.rev}`), params({ screenToken })),
+    );
+    expect(s2.json.unchanged).toBe(true);
+    const missing = await screenRoute.GET(req('/api/screen/nope'), params({ screenToken: 'nope' }));
+    expect(missing.status).toBe(404);
+  });
+
+  it('rejects unknown tokens and reports a moved device', async () => {
+    const cookie = await loginCookie();
+    const { faithful, view } = await publishedSession(cookie);
+    const tok = tokenOf(view, faithful[0].id);
+
+    expect((await playerGet('not-a-token')).status).toBe(401);
+    expect((await playView.GET(req('/api/play/view'))).status).toBe(401);
+
+    const claim = await playClaim.POST(req('/api/play/claim', { body: { deviceId: 'dev-A' }, headers: { 'x-player-token': tok } }));
+    expect(claim.status).toBe(200);
+    expect((await body<{ ok: boolean; view: PlayerView }>(claim)).json.view.kind).toBe('player');
+
+    expect((await playerGet(tok, { device: 'dev-A' })).json.kind).toBe('player');
+    const moved = await playerGet(tok, { device: 'dev-B' });
+    expect(moved.json).toEqual({ movedToAnotherDevice: true, serverNow: expect.any(Number) });
+    // Moved check comes before the since check.
+    const movedSince = await playerGet(tok, { device: 'dev-B', since: 0 });
+    expect(movedSince.json.movedToAnotherDevice).toBe(true);
+
+    const act = await playAction.POST(
+      req('/api/play/action', { body: { action: { type: 'confirm_role' } }, headers: { 'x-player-token': tok, 'x-device-id': 'dev-B' } }),
+    );
+    expect(act.status).toBe(409);
+    expect((await body<{ error: string }>(act)).json.error).toBe('moved');
+  });
+});
+
+describe('join flow, rules and question sets', () => {
+  it('join info, request, wrong secret, approval', async () => {
+    const cookie = await loginCookie();
+    const { id, view, faithful } = await publishedSession(cookie);
+    const code = view.session.joinCode;
+
+    const info = await body<{ sessionName: string; open: boolean; players: { id: string }[] }>(
+      await join.GET(req(`/api/join/${code.toLowerCase()}`), params({ code: code.toLowerCase() })),
+    );
+    expect(info.status).toBe(200);
+    expect(info.json.open).toBe(true);
+    expect(info.json.players).toHaveLength(8);
+    expect(info.text).not.toMatch(/role|token/i);
+
+    expect((await join.GET(req('/api/join/ZZZZZ'), params({ code: 'ZZZZZ' }))).status).toBe(404);
+
+    const created = await body<{ requestId: string; requestSecret: string }>(
+      await join.POST(req(`/api/join/${code}`, { body: { playerId: faithful[0].id, deviceId: 'dev-J' } }), params({ code })),
+    );
+    expect(created.status, created.text).toBe(200);
+    const { requestId, requestSecret } = created.json;
+
+    const wrong = await joinStatus.GET(req(`/api/join/${code}/request/${requestId}?secret=nope`), params({ code, requestId }));
+    expect(wrong.status).toBe(404);
+    const pending = await body<{ status: string; playerToken?: string }>(
+      await joinStatus.GET(req(`/api/join/${code}/request/${requestId}?secret=${requestSecret}`), params({ code, requestId })),
+    );
+    expect(pending.json).toEqual({ status: 'pending' });
+
+    await hostAct(cookie, id, { type: 'approve_rejoin', requestId });
+    const approved = await body<{ status: string; playerToken?: string }>(
+      await joinStatus.GET(req(`/api/join/${code}/request/${requestId}?secret=${requestSecret}`), params({ code, requestId })),
+    );
+    expect(approved.json.status).toBe('approved');
+    expect(approved.json.playerToken).toBe(tokenOf(view, faithful[0].id));
+  });
+
+  it('serves rules, CSV and question sets', async () => {
+    const cookie = await loginCookie();
+    const { id, view } = await publishedSession(cookie);
+
+    const generic = await body<{ sessionName: null; numbers: { traitors: number } }>(await rules.GET());
+    expect(generic.json.sessionName).toBeNull();
+    expect(generic.json.numbers.traitors).toBe(0);
+    const code = view.session.joinCode;
+    const byCode = await body<{ sessionName: string }>(await rulesByCode.GET(req(`/api/rules/${code}`), params({ code })));
+    expect(byCode.json.sessionName).toBe('Office party');
+
+    const csv = await csvRoute.GET(req(`/api/host/sessions/${id}/results.csv`, { headers: { cookie } }), params({ id }));
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get('content-type')).toMatch(/text\/csv/);
+    expect(csv.headers.get('content-disposition')).toContain(`traitors-${code}-results.csv`);
+
+    const list = await body<{ sets: { id: string; count: number }[] }>(await qsets.GET(req('/api/host/question-sets', { headers: { cookie } })));
+    expect(list.json.sets[0].id).toBe('starter');
+    const putStarter = await qsetById.PUT(
+      req('/api/host/question-sets/starter', { method: 'PUT', body: { name: 'x' }, headers: { cookie } }),
+      params({ id: 'starter' }),
+    );
+    expect(putStarter.status).toBe(403);
+
+    const made = await body<{ id: string; errors: unknown[] }>(
+      await qsets.POST(req('/api/host/question-sets', { body: { name: 'Mine', fromSetId: 'starter' }, headers: { cookie } })),
+    );
+    expect(made.status, made.text).toBe(200);
+    const got = await body<{ set: { questions: unknown[]; readOnly: boolean } }>(
+      await qsetById.GET(req(`/api/host/question-sets/${made.json.id}`, { headers: { cookie } }), params({ id: made.json.id })),
+    );
+    expect(got.json.set.readOnly).toBe(false);
+    expect(got.json.set.questions.length).toBeGreaterThanOrEqual(48);
+    const del = await qsetById.DELETE(
+      req(`/api/host/question-sets/${made.json.id}`, { method: 'DELETE', headers: { cookie } }),
+      params({ id: made.json.id }),
+    );
+    expect(del.status).toBe(200);
+  });
+
+  it('creates a rehearsal and deletes a session with its tokens', async () => {
+    const cookie = await loginCookie();
+    const res = await body<{ sessionId: string }>(
+      await sessions.POST(req('/api/host/sessions', { body: { name: 'x', rehearsal: { players: 8 } }, headers: { cookie } })),
+    );
+    expect(res.status, res.text).toBe(200);
+    const view = await hostGet(cookie, res.json.sessionId);
+    expect(view.session.isRehearsal).toBe(true);
+    expect(view.session.status).toBe('lobby');
+    const tok = tokenOf(view, view.players[0].id);
+    expect((await playerGet(tok)).status).toBe(200);
+
+    const del = await sessionById.DELETE(
+      req(`/api/host/sessions/${res.json.sessionId}`, { method: 'DELETE', headers: { cookie } }),
+      params({ id: res.json.sessionId }),
+    );
+    expect(del.status).toBe(200);
+    expect((await playerGet(tok)).status).toBe(401);
+  });
+});

@@ -1,0 +1,305 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { GameState, QuestionSet, Store, StoredSession } from '@/lib/types';
+import { FileStore } from '@/lib/store/file';
+import { ConfigError, getStore, isDuplicateKeyError, resolveStoreConfig } from '@/lib/store';
+import { ApiFailure } from '@/lib/server/http';
+import { runSession } from '@/lib/server/session';
+
+const roots: string[] = [];
+function tempDir(): string {
+  const d = mkdtempSync(path.join(tmpdir(), 'traitors-store-'));
+  roots.push(d);
+  return d;
+}
+afterAll(() => {
+  for (const r of roots) rmSync(r, { recursive: true, force: true });
+});
+
+/** Minimal session document (status setup, so tick leaves it alone). */
+function fakeState(id: string, joinCode: string, screenToken: string, tokens: [string, string][] = []): GameState {
+  return {
+    schemaVersion: 1,
+    id,
+    name: `Session ${id}`,
+    version: 0,
+    rev: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    joinCode,
+    screenToken,
+    isRehearsal: false,
+    status: 'setup',
+    settings: {} as GameState['settings'],
+    rulesTemplate: null,
+    players: tokens.map(([playerId, token]) => ({
+      id: playerId,
+      name: playerId,
+      teamId: 't_1',
+      role: null,
+      status: 'active',
+      token,
+      briefingOpenedAt: null,
+      joinedAt: null,
+      lastSeenAt: null,
+      activeDeviceId: null,
+      roleConfirmedAt: null,
+      roleRevealedAt: null,
+      banishedAtTable: null,
+      banishedAt: null,
+      removedAt: null,
+      addedLate: false,
+      replacementTraitor: false,
+      isBot: false,
+    })),
+    teams: [],
+    questionPool: [],
+    slots: Array(11).fill(null),
+    playQuestions: null,
+    publish: null,
+    publicTraitorCount: null,
+    phase: null,
+    lobbyOpenedAt: null,
+    startedAt: null,
+    q1OpenedAt: null,
+    endedAt: null,
+    answers: [],
+    votes: [],
+    finalDecisions: [],
+    juryPicks: [],
+    questionResults: [],
+    tables: [],
+    finalResults: null,
+    joinRequests: [],
+    screenLastSeenAt: null,
+    undo: null,
+    coachDismissed: [],
+    log: [],
+    logSeq: 0,
+    botSeed: 1,
+  };
+}
+
+describe('FileStore sessions and CAS', () => {
+  let store: FileStore;
+  beforeEach(() => {
+    store = new FileStore(tempDir());
+  });
+
+  it('creates with version 1 and reports it on read', async () => {
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const got = await store.getSession('s_a');
+    expect(got?.version).toBe(1);
+    expect(got?.state.version).toBe(1);
+    expect(await store.getSession('s_missing')).toBeNull();
+  });
+
+  it('cas succeeds on the expected version and rejects a stale one', async () => {
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const s1 = (await store.getSession('s_a'))!;
+    const v2 = await store.casSession('s_a', s1.version, { ...s1.state, name: 'first' });
+    expect(v2).toBe(2);
+    // A writer still holding version 1 loses.
+    expect(await store.casSession('s_a', 1, { ...s1.state, name: 'stale' })).toBeNull();
+    const s2 = (await store.getSession('s_a'))!;
+    expect(s2.state.name).toBe('first');
+    expect(s2.version).toBe(2);
+    expect(s2.state.version).toBe(2);
+    // Unknown session: conflict (null), not a throw.
+    expect(await store.casSession('s_nope', 1, s1.state)).toBeNull();
+  });
+
+  it('exactly one of many concurrent writers with the same expected version wins', async () => {
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const base = (await store.getSession('s_a'))!;
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => store.casSession('s_a', base.version, { ...base.state, name: `w${i}` })),
+    );
+    expect(results.filter((r) => r === 2)).toHaveLength(1);
+    expect(results.filter((r) => r === null)).toHaveLength(9);
+    const winner = results.findIndex((r) => r === 2);
+    expect((await store.getSession('s_a'))!.state.name).toBe(`w${winner}`);
+  });
+
+  it('leaves no temp files behind', async () => {
+    const dir = tempDir();
+    const s = new FileStore(dir);
+    await s.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await s.casSession('s_a', 1, fakeState('s_a', 'ABCDE', 'scr_a'));
+    expect(readdirSync(path.join(dir, 'sessions')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('rejects duplicate id, join code or screen token with DuplicateKeyError', async () => {
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    for (const dup of [fakeState('s_a', 'ZZZZZ', 'scr_z'), fakeState('s_b', 'ABCDE', 'scr_b'), fakeState('s_c', 'QQQQQ', 'scr_a')]) {
+      const err = await store.createSession(dup).catch((e: unknown) => e);
+      expect(isDuplicateKeyError(err)).toBe(true);
+      expect((err as Error).name).toBe('DuplicateKeyError');
+    }
+  });
+
+  it('finds sessions by join code and screen token', async () => {
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await store.createSession(fakeState('s_b', 'FGHJK', 'scr_b'));
+    expect(await store.findSessionIdByJoinCode('FGHJK')).toBe('s_b');
+    expect(await store.findSessionIdByScreenToken('scr_a')).toBe('s_a');
+    expect(await store.findSessionIdByJoinCode('NOPE1')).toBeNull();
+    expect(await store.findSessionIdByScreenToken('nope')).toBeNull();
+  });
+
+  it('rejects path-like ids', async () => {
+    expect(await store.getSession('../etc/passwd')).toBeNull();
+    expect(await store.casSession('../x', 1, fakeState('x', 'A', 'B'))).toBeNull();
+  });
+});
+
+describe('FileStore player tokens', () => {
+  it('syncs, looks up, replaces per session and deletes with the session', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await store.createSession(fakeState('s_b', 'FGHJK', 'scr_b'));
+    await store.syncPlayerTokens('s_a', [
+      { token: 'tokA1', playerId: 'p_1' },
+      { token: 'tokA2', playerId: 'p_2' },
+    ]);
+    await store.syncPlayerTokens('s_b', [{ token: 'tokB1', playerId: 'p_9' }]);
+
+    expect(await store.findPlayerByToken('tokA2')).toEqual({ sessionId: 's_a', playerId: 'p_2' });
+    expect(await store.findPlayerByToken('tokB1')).toEqual({ sessionId: 's_b', playerId: 'p_9' });
+    expect(await store.findPlayerByToken('unknown')).toBeNull();
+    expect(await store.findPlayerByToken('constructor')).toBeNull();
+
+    // Replace s_a's rows with exactly one; s_b untouched.
+    await store.syncPlayerTokens('s_a', [{ token: 'tokA2', playerId: 'p_2' }]);
+    expect(await store.findPlayerByToken('tokA1')).toBeNull();
+    expect(await store.findPlayerByToken('tokA2')).toEqual({ sessionId: 's_a', playerId: 'p_2' });
+    expect(await store.findPlayerByToken('tokB1')).not.toBeNull();
+
+    await store.deleteSession('s_a');
+    expect(await store.getSession('s_a')).toBeNull();
+    expect(await store.findPlayerByToken('tokA2')).toBeNull();
+    expect(await store.findPlayerByToken('tokB1')).not.toBeNull();
+  });
+
+  it('concurrent syncs for different sessions do not lose each other', async () => {
+    const store = new FileStore(tempDir());
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) => store.syncPlayerTokens(`s_${i}`, [{ token: `t${i}`, playerId: `p_${i}` }])),
+    );
+    for (let i = 0; i < 8; i++) expect(await store.findPlayerByToken(`t${i}`)).toEqual({ sessionId: `s_${i}`, playerId: `p_${i}` });
+  });
+});
+
+describe('FileStore question sets', () => {
+  it('saves, lists, gets and deletes', async () => {
+    const store = new FileStore(tempDir());
+    const set: QuestionSet = { id: 'qs_one', name: 'One', questions: [], updatedAt: 5, readOnly: false };
+    await store.saveQuestionSet(set);
+    expect(await store.getQuestionSet('qs_one')).toEqual(set);
+    expect((await store.listQuestionSets()).map((s) => s.id)).toEqual(['qs_one']);
+    await store.saveQuestionSet({ ...set, name: 'Renamed' });
+    expect((await store.getQuestionSet('qs_one'))?.name).toBe('Renamed');
+    await store.deleteQuestionSet('qs_one');
+    expect(await store.getQuestionSet('qs_one')).toBeNull();
+    expect(await store.listQuestionSets()).toEqual([]);
+  });
+});
+
+describe('store selection', () => {
+  it('uses Supabase only with a URL and a server key', () => {
+    expect(resolveStoreConfig({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' } as unknown as NodeJS.ProcessEnv).kind).toBe('supabase');
+    expect(resolveStoreConfig({ NEXT_PUBLIC_SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: 'k' } as unknown as NodeJS.ProcessEnv)).toMatchObject({ kind: 'supabase', key: 'k' });
+    expect(
+      resolveStoreConfig({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'role', SUPABASE_SECRET_KEY: 'secret' } as unknown as NodeJS.ProcessEnv).key,
+    ).toBe('role');
+    expect(resolveStoreConfig({ SUPABASE_URL: 'u', NODE_ENV: 'test' } as unknown as NodeJS.ProcessEnv)).toEqual({ kind: 'file', dir: '.data' });
+    expect(resolveStoreConfig({ TRAITORS_DATA_DIR: '/tmp/x', NODE_ENV: 'test' } as unknown as NodeJS.ProcessEnv)).toEqual({ kind: 'file', dir: '/tmp/x' });
+  });
+
+  it('fails with a clear ConfigError in production without Supabase', () => {
+    expect(() => resolveStoreConfig({ NODE_ENV: 'production' } as unknown as NodeJS.ProcessEnv)).toThrow(ConfigError);
+    expect(() => resolveStoreConfig({ NODE_ENV: 'production', VERCEL: '1', TRAITORS_DATA_DIR: '/tmp' } as unknown as NodeJS.ProcessEnv)).toThrow(
+      /SUPABASE_URL/,
+    );
+  });
+
+  it('memoises per configuration', () => {
+    const prev = process.env.TRAITORS_DATA_DIR;
+    process.env.TRAITORS_DATA_DIR = tempDir();
+    const a = getStore();
+    expect(getStore()).toBe(a);
+    process.env.TRAITORS_DATA_DIR = tempDir();
+    expect(getStore()).not.toBe(a);
+    process.env.TRAITORS_DATA_DIR = prev;
+  });
+});
+
+describe('runSession CAS retry loop', () => {
+  /** Wraps a store so the first `failures` CAS calls report a conflict. */
+  function flaky(inner: Store, failures: number): Store & { casCalls: number } {
+    let left = failures;
+    const wrapped = Object.create(inner) as Store & { casCalls: number };
+    wrapped.casCalls = 0;
+    wrapped.casSession = async (id, v, s) => {
+      wrapped.casCalls++;
+      if (left > 0) {
+        left--;
+        return null;
+      }
+      return inner.casSession(id, v, s);
+    };
+    wrapped.getSession = (id: string): Promise<StoredSession | null> => inner.getSession(id);
+    return wrapped;
+  }
+
+  it('retries a conflicting write and then succeeds', async () => {
+    const inner = new FileStore(tempDir());
+    await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const store = flaky(inner, 2);
+    let steps = 0;
+    const r = await runSession(
+      's_a',
+      (s) => {
+        steps++;
+        return { ok: true, state: { ...s, name: 'renamed', rev: s.rev + 1 }, extra: steps };
+      },
+      store,
+    );
+    expect(steps).toBe(3); // whole step redone after each conflict
+    expect(store.casCalls).toBe(3);
+    expect(r.state.version).toBe(2);
+    expect((await inner.getSession('s_a'))!.state.name).toBe('renamed');
+  });
+
+  it('gives up with conflict after 5 attempts', async () => {
+    const inner = new FileStore(tempDir());
+    await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const store = flaky(inner, 99);
+    const err = await runSession('s_a', (s) => ({ ok: true, state: { ...s, name: 'x' }, extra: null }), store).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiFailure);
+    expect((err as ApiFailure).code).toBe('conflict');
+    expect(store.casCalls).toBe(5);
+  });
+
+  it('does not write when the step returns the same state, and syncs tokens when they change', async () => {
+    const inner = new FileStore(tempDir());
+    await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const store = flaky(inner, 0);
+    await runSession('s_a', (s) => ({ ok: true, state: s, extra: null }), store);
+    expect(store.casCalls).toBe(0);
+    const withTokens = fakeState('s_a', 'ABCDE', 'scr_a', [['p_1', 'tok_1']]);
+    await runSession('s_a', () => ({ ok: true, state: withTokens, extra: null }), store);
+    expect(await inner.findPlayerByToken('tok_1')).toEqual({ sessionId: 's_a', playerId: 'p_1' });
+  });
+
+  it('maps a missing session to not_found and an engine error to its code', async () => {
+    const inner = new FileStore(tempDir());
+    await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const nf = await runSession('s_zz', (s) => ({ ok: true, state: s, extra: null }), inner).catch((e: unknown) => e);
+    expect((nf as ApiFailure).code).toBe('not_found');
+    const ws = await runSession('s_a', () => ({ ok: false, error: 'wrong_status', message: 'no' }), inner).catch((e: unknown) => e);
+    expect((ws as ApiFailure).code).toBe('wrong_status');
+  });
+});

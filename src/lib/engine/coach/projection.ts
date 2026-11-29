@@ -1,0 +1,186 @@
+import type { GameState, Ms, NextUpTarget, Phase, Projection, RoundNo, Settings, TableNo, TimerSettingKey, TimingFix } from '@/lib/types';
+import { ROUND_END, ROUND_FIRST_Q } from '../defaults';
+import { listText } from '../util';
+import { tableRecord } from '../votes';
+
+interface Cursor {
+  phase: Phase;
+  q: number | null;
+  table: TableNo | null;
+  nextUp: NextUpTarget | null;
+}
+
+function teamsWithThree(s: GameState): number {
+  return s.teams.filter((t) => s.players.filter((p) => p.teamId === t.id && p.status === 'active').length >= 3).length;
+}
+
+/** Voting teams for a table: the record when it is decided, else the projection assumptions. */
+function votingCount(s: GameState, t: TableNo): number {
+  const rec = tableRecord(s, t);
+  if (rec) {
+    if (t < 3) return rec.teams.filter((x) => x.voting).length;
+    if (rec.teams.some((x) => x.finalChoice != null)) return rec.teams.filter((x) => x.voting).length;
+    return 0;
+  }
+  return t < 3 ? teamsWithThree(s) : 0;
+}
+
+function stepMs(s: GameState, set: Settings, c: Cursor): number {
+  const sec = (() => {
+    switch (c.phase) {
+      case 'LOBBY':
+      case 'ENDED':
+        return 0;
+      case 'BRIEFING':
+        return set.briefingSeconds;
+      case 'ROLES':
+        return set.rolesSeconds;
+      case 'NEXT_UP':
+        return set.nextUpSeconds;
+      case 'QUESTION_DISCUSS':
+        return set.discussSeconds;
+      case 'QUESTION_ANSWER':
+        return set.answerSeconds;
+      case 'QUESTION_REVEAL':
+        return set.revealSeconds;
+      case 'TABLE_DISCUSS':
+        return c.table === 3 ? set.finalDiscussSeconds : set.tableDiscussSeconds;
+      case 'TABLE_VOTE':
+        return set.voteSeconds;
+      case 'TABLE_REVOTE':
+        return set.revoteSeconds;
+      case 'FINAL_DECISION':
+        return set.finalDecisionSeconds;
+      case 'FINAL_DECISION_REVEAL':
+        return 2 * set.revealBeatSeconds;
+      case 'TABLE_REVEAL':
+        return (1 + 4 * votingCount(s, c.table!)) * set.revealBeatSeconds;
+      case 'FINALE':
+        return (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
+    }
+  })();
+  return sec * 1000;
+}
+
+function nextCursor(s: GameState, c: Cursor): Cursor | null {
+  const mk = (phase: Phase, extra: Partial<Cursor> = {}): Cursor => ({ phase, q: null, table: null, nextUp: null, ...extra });
+  switch (c.phase) {
+    case 'LOBBY':
+      return mk('BRIEFING');
+    case 'BRIEFING':
+      return mk('ROLES');
+    case 'ROLES':
+      return mk('NEXT_UP', { nextUp: { kind: 'round', round: 1 } });
+    case 'NEXT_UP': {
+      const nu = c.nextUp!;
+      if (nu.kind === 'round') return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
+      if (nu.kind === 'table') return mk('TABLE_DISCUSS', { table: nu.table });
+      return mk('FINALE');
+    }
+    case 'QUESTION_DISCUSS':
+      return mk('QUESTION_ANSWER', { q: c.q });
+    case 'QUESTION_ANSWER':
+      return mk('QUESTION_REVEAL', { q: c.q });
+    case 'QUESTION_REVEAL': {
+      const t = ROUND_END[c.q!];
+      if (t === undefined) return mk('QUESTION_DISCUSS', { q: c.q! + 1 });
+      if (teamsWithThree(s) > 0) return mk('NEXT_UP', { table: t, nextUp: { kind: 'table', table: t } });
+      if (t < 3) return mk('NEXT_UP', { nextUp: { kind: 'round', round: (t + 1) as RoundNo } });
+      return mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+    }
+    case 'TABLE_DISCUSS':
+      return c.table === 3 ? mk('FINAL_DECISION', { table: 3 }) : mk('TABLE_VOTE', { table: c.table });
+    case 'FINAL_DECISION':
+      return mk('FINAL_DECISION_REVEAL', { table: 3 });
+    case 'FINAL_DECISION_REVEAL':
+      return votingCount(s, 3) > 0 ? mk('TABLE_VOTE', { table: 3 }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+    case 'TABLE_VOTE':
+    case 'TABLE_REVOTE':
+      return mk('TABLE_REVEAL', { table: c.table });
+    case 'TABLE_REVEAL':
+      return c.table! < 3 ? mk('NEXT_UP', { nextUp: { kind: 'round', round: (c.table! + 1) as RoundNo } }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+    case 'FINALE':
+    case 'ENDED':
+      return null;
+  }
+}
+
+/** Remaining ms from now to the end of FINALE under the projection assumptions. */
+function remainingMs(s: GameState, now: Ms, set: Settings): number {
+  const ph = s.phase!;
+  let total = 0;
+  if (ph.phase !== 'LOBBY') {
+    // Current step.
+    if (ph.pausedAt != null && ph.endsAt != null) total += Math.max(0, ph.endsAt - ph.pausedAt);
+    else if (ph.waitingForHost) total += 0;
+    else if (ph.endsAt != null) total += Math.max(0, ph.endsAt - now);
+    else if (ph.phase === 'TABLE_REVEAL') total += set.revealBeatSeconds * 1000;
+    else if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) total += ph.finaleBeats[ph.beatIndex].units * set.finaleBeatSeconds * 1000;
+    else if (ph.phase === 'FINAL_DECISION_REVEAL') total += 2 * set.revealBeatSeconds * 1000;
+    // Remaining beats of the current beat phase.
+    if (ph.phase === 'TABLE_REVEAL' && ph.tableBeats && ph.beatIndex != null) {
+      total += (ph.tableBeats.length - 1 - ph.beatIndex) * set.revealBeatSeconds * 1000;
+    }
+    if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) {
+      const units = ph.finaleBeats.slice(ph.beatIndex + 1).reduce((a, b) => a + b.units, 0);
+      total += units * set.finaleBeatSeconds * 1000;
+    }
+  }
+  let c: Cursor | null = nextCursor(s, { phase: ph.phase, q: ph.questionIndex, table: ph.table, nextUp: ph.nextUp });
+  let guard = 0;
+  while (c && guard++ < 200) {
+    total += stepMs(s, set, c);
+    c = nextCursor(s, c);
+  }
+  return total;
+}
+
+export function projectRun(state: GameState, now: Ms, settings?: Settings): Projection | null {
+  const ph = state.phase;
+  if (!ph || (state.status !== 'lobby' && state.status !== 'in_game') || ph.phase === 'ENDED') return null;
+  const set = settings ?? state.settings;
+  const projectedEndAt = now + remainingMs(state, now, set);
+  const startedAt = state.startedAt ?? now;
+  const projectedRunSeconds = set.lobbyBudgetSeconds + (projectedEndAt - startedAt) / 1000;
+  const targetRunSeconds = set.targetRunMinutes * 60;
+  const deltaSeconds = projectedRunSeconds - targetRunSeconds;
+  const status = deltaSeconds > 60 ? 'late' : deltaSeconds < -120 ? 'early' : 'on_time';
+  return { projectedRunSeconds, targetRunSeconds, deltaSeconds, projectedEndAt, status };
+}
+
+const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
+  { key: 'tableDiscussSeconds', floor: 60, label: 'round-table discussion' },
+  { key: 'discussSeconds', floor: 25, label: 'question discussion' },
+  { key: 'finalDiscussSeconds', floor: 30, label: 'final-vote discussion' },
+  { key: 'revealSeconds', floor: 10, label: 'question reveals' },
+  { key: 'finaleBeatSeconds', floor: 6, label: 'finale beats' },
+  { key: 'briefingSeconds', floor: 60, label: 'the briefing' },
+  { key: 'revealBeatSeconds', floor: 4, label: 'vote-reveal beats' },
+  { key: 'voteSeconds', floor: 20, label: 'voting' },
+];
+
+/** The coach's timing fix when the run is projected late, else null. */
+export function computeFix(state: GameState, now: Ms): TimingFix | null {
+  const base = projectRun(state, now);
+  if (!base || base.status !== 'late') return null;
+  const goal = base.targetRunSeconds + 30;
+  const patched: Settings = { ...state.settings };
+  const changes: Partial<Record<TimerSettingKey, number>> = {};
+  const briefingAhead = state.phase?.phase === 'LOBBY';
+  let projected = base.projectedRunSeconds;
+  for (const lever of LEVERS) {
+    if (projected <= goal) break;
+    if (lever.key === 'briefingSeconds' && !briefingAhead) continue;
+    while (projected > goal && patched[lever.key] > lever.floor) {
+      patched[lever.key] = Math.max(lever.floor, patched[lever.key] - 5);
+      changes[lever.key] = patched[lever.key];
+      projected = projectRun(state, now, patched)!.projectedRunSeconds;
+    }
+  }
+  const keys = Object.keys(changes).sort() as TimerSettingKey[];
+  if (keys.length === 0) return null;
+  const id = 'fix:' + keys.map((k) => `${k}=${changes[k]}`).join(',');
+  const parts = LEVERS.filter((l) => changes[l.key] !== undefined).map((l) => `${l.label} to ${changes[l.key]} s`);
+  const label = 'Shorten ' + listText(parts);
+  return { id, label, changes: changes as TimingFix['changes'], projectedRunSecondsAfter: projected };
+}
