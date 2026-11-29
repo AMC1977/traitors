@@ -42,6 +42,9 @@ export function isBeatStep(phase: Phase): boolean {
 }
 
 /** Nominal duration in ms of a phase step (first beat for beat phases), from the given settings. */
+/** Gap between showing a team's vote totals and showing who is banished. */
+export const VOTES_TO_VERDICT_MS = 2000;
+
 export function phaseDurationMs(
   settings: Settings,
   phase: Phase,
@@ -232,7 +235,10 @@ export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): vo
   ph.beatIndex = index;
   let units = 1;
   if (ph.phase === 'FINALE' && ph.finaleBeats) units = ph.finaleBeats[index].units;
-  setStepTimer(s, phaseDurationMs(s.settings, ph.phase, ph.table, units), at);
+  // The verdict always follows the vote totals after a short fixed beat, even
+  // with manual reveals, so the host never has to press for it.
+  const votesBeat = ph.phase === 'TABLE_REVEAL' && ph.tableBeats?.[index]?.kind === 'VOTES';
+  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : phaseDurationMs(s.settings, ph.phase, ph.table, units), at);
   s.rev += 1;
   applyBeatEffects(s, at, actor);
   addLog(s, at, 'beat', actor, {
