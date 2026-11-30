@@ -217,10 +217,10 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
       out.push({
         id: 'missing-players',
         severity: 'action',
-        text: `${names} ${one ? 'has' : 'have'} not joined. Wait, remove ${one ? 'them' : 'some of them'}, or start without them. Without ${one ? 'them' : 'all of them'}: ${sizes.join(', ')}; ${tCount} traitor${tCount === 1 ? '' : 's'}.`,
+        text: `${names} ${one ? 'has' : 'have'} not joined. Wait for them, remove ${one ? 'them' : 'any who are not coming'}, or start anyway: anyone not removed stays in their team, can still join from their link, and scores nothing until they do. If you remove ${one ? 'them' : 'all of them'}: ${sizes.join(', ')}; ${tCount} traitor${tCount === 1 ? '' : 's'}.`,
         dismissable: true,
         actions: [
-          { kind: 'host_action', label: 'Start without them', action: { type: 'start', force: true } },
+          { kind: 'host_action', label: 'Start anyway', action: { type: 'start', force: true } },
           ...missing.map((p) => ({
             kind: 'host_action' as const,
             label: `Remove ${p.name}`,

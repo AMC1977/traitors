@@ -189,7 +189,7 @@ function start(s: GameState, force: boolean, ctx: EngineCtx): void {
   if (!check.ok) bail('validation', check.problems.join(' '));
   const missing = s.players.filter((p) => p.status === 'active' && p.joinedAt == null);
   if (missing.length > 0 && !force) {
-    bail('confirm_required', `Not joined yet: ${listText(missing.map((p) => p.name))}. Start without them?`);
+    bail('confirm_required', `Not joined yet: ${listText(missing.map((p) => p.name))}. Start anyway? They stay in the game and can still join from their link.`);
   }
   addLog(s, ctx.now, 'start', ctx.actor, { force, missing: missing.length });
   advance(s, ctx.now, ctx.actor);

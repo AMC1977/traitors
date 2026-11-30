@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { HostView } from '@/lib/types';
-import { fmtNum, nameLookup, TabProps, TeamDot } from './ui';
+import { fmtAnswer, fmtNum, nameLookup, TabProps, TeamDot } from './ui';
 import s from './host.module.css';
 
 /** Tie-break progress and results (console run and results pages). */
@@ -20,7 +20,7 @@ export function TiebreakPanel({ view }: { view: HostView }) {
       </div>
       <p style={{ fontSize: 17, margin: '8px 0 4px' }}>{tb.question.text}</p>
       <p style={{ margin: 0 }}>
-        Answer: <strong className={s.correctCell}>{fmtNum(tb.question.answer)}{unit}</strong>
+        Answer: <strong className={s.correctCell}>{fmtAnswer(tb.question.answer, tb.question.unit)}{unit}</strong>
       </p>
       {tb.question.funFact && <p className={`${s.muted} ${s.small}`}>{tb.question.funFact}</p>}
       <table className={s.table} style={{ marginTop: 8 }}>
@@ -50,9 +50,9 @@ export function TiebreakPanel({ view }: { view: HostView }) {
                 <td className={s.small}>
                   {guesses.length === 0
                     ? <span className={s.muted}>none yet ({p.memberIds.length} can guess)</span>
-                    : guesses.map((g) => `${name(g.playerId)} ${fmtNum(g.value)}`).join(' · ')}
+                    : guesses.map((g) => `${name(g.playerId)} ${fmtAnswer(g.value, tb.question.unit)}`).join(' · ')}
                 </td>
-                <td>{r ? (r.guess == null ? 'no guess' : `${fmtNum(r.guess)}${unit}`) : ''}</td>
+                <td>{r ? (r.guess == null ? 'no guess' : `${fmtAnswer(r.guess, tb.question.unit)}${unit}`) : ''}</td>
                 <td>{r?.distance != null ? fmtNum(r.distance) : ''}</td>
                 <td>{won && <span className={s.badgeGold}>Winner</span>}</td>
               </tr>
@@ -137,7 +137,7 @@ export function TiebreakSetup({ view, act }: TabProps) {
               <option value="">Choose from the bank…</option>
               {view.tiebreakBank.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.text.slice(0, 80)} ({fmtNum(b.answer)}
+                  {b.text.slice(0, 80)} ({fmtAnswer(b.answer, b.unit)}
                   {b.unit ? ` ${b.unit}` : ''})
                 </option>
               ))}

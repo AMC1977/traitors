@@ -258,3 +258,10 @@ export function fmtNum(n: number | null | undefined): string {
   if (n == null) return '';
   return n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
 }
+
+/** Tie-break answers and guesses: year-like integers (1000 to 2999, no unit) print without a separator. */
+export function fmtAnswer(n: number | null | undefined, unit?: string | null): string {
+  if (n == null) return '';
+  if (!unit?.trim() && Number.isInteger(n) && n >= 1000 && n <= 2999) return String(n);
+  return fmtNum(n);
+}

@@ -55,7 +55,7 @@ Press **Start** once. After that every phase advances on its own timer.
 | Problem | What to do |
 |---|---|
 | Someone's phone dies or they lose the link | They scan the QR code at the bottom of the big screen and pick their name. Approve them from the Your move box. It shows their phone type and whether that phone has played before. |
-| Someone hasn't arrived at start time | The Your move box lists everyone missing. Wait, remove them, or start without them. |
+| Someone hasn't arrived at start time | The Your move box lists everyone missing. Wait, remove anyone who isn't coming, or press **Start anyway**: anyone you don't remove stays in their team and can join late from their link, scoring nothing until they do. |
 | Someone arrives late | Add them as a late arrival. Before question 1 they play as a faithful; after that they can only watch. |
 | Someone leaves | Remove them. They stop playing and their role is never revealed. |
 | Running late | The coach shows the projected finish and offers a one-tap timing fix. |

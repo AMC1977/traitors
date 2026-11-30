@@ -55,7 +55,7 @@ export function useHostSession(sessionId: string) {
         return true;
       } catch (e) {
         if (e instanceof HostApiError && e.code === 'confirm_required' && (action.type === 'start' || action.type === 'next')) {
-          if (window.confirm(`${e.message}\n\nStart without them?`)) {
+          if (window.confirm(`${e.message}`)) {
             try {
               const { view: v } = await postHostAction(sessionId, { type: 'start', force: true }, guard);
               replace(v);

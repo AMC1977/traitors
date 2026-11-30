@@ -97,7 +97,7 @@ describe('coach lines and messages', () => {
     const missing = c.messages.filter((m) => m.id.startsWith('missing'));
     expect(missing).toHaveLength(1);
     expect(missing[0].id).toBe('missing-players');
-    expect(missing[0].text).toMatch(/have not joined\..*Without all of them: .* 0, .* 0; 0 traitors\./);
+    expect(missing[0].text).toMatch(/have not joined\..*start anyway.*If you remove all of them: .* 0, .* 0; 0 traitors\./);
     expect(missing[0].actions.map((a) => a.kind === 'host_action' && a.action.type)).toEqual(['start', ...Array(7).fill('remove_player')]);
     expect(c.messages.find((m) => m.id === 'traitor-short')!.actions[0]).toMatchObject({ action: { type: 'appoint_replacement_traitor' } });
     expect(c.forYourEyes[0]).toBe('Only 1 traitor is here. Consider appointing a replacement.');
