@@ -12,7 +12,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
     requireHost(req);
     const { id } = await ctx.params;
-    const { state } = await loadTicked(id);
+    const { live: state } = await loadTicked(id);
     const filename = `traitors-${state.joinCode}-results.csv`;
     return text(resultsCsv(state), 'text/csv; charset=utf-8', {
       'Content-Disposition': `attachment; filename="${filename}"`,

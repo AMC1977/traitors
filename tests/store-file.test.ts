@@ -311,7 +311,7 @@ describe('FileStore cheap columns and presence', () => {
     const store = new FileStore(tempDir());
     const st = fakeState('s_a', 'ABCDE', 'scr_a');
     await store.createSession(st);
-    expect(await store.getSessionMeta('s_a')).toEqual({ version: 1, rev: 1, wakeAt: null, screenSeenAt: null });
+    expect(await store.getSessionMeta('s_a')).toEqual({ version: 1, rev: 1, inputsRev: 0, wakeAt: null, screenSeenAt: null });
     const timed: GameState = {
       ...st,
       rev: 7,
@@ -322,7 +322,7 @@ describe('FileStore cheap columns and presence', () => {
       },
     };
     await store.casSession('s_a', 1, timed);
-    expect(await store.getSessionMeta('s_a')).toEqual({ version: 2, rev: 7, wakeAt: 40_100, screenSeenAt: null });
+    expect(await store.getSessionMeta('s_a')).toEqual({ version: 2, rev: 7, inputsRev: 0, wakeAt: 40_100, screenSeenAt: null });
     expect((await store.listSessions())[0]).toMatchObject({ id: 's_a', status: 'in_game', phase: 'QUESTION_DISCUSS' });
     // Paused or waiting: nothing changes until an action.
     expect(computeWakeAt({ ...timed, phase: { ...timed.phase!, pausedAt: 200 } })).toBeNull();
@@ -402,5 +402,58 @@ describe('Supabase read retry helpers', () => {
     let k = 0;
     const throws = () => (k++ === 0 ? Promise.reject(new Error('socket hang up')) : Promise.resolve({ error: null, data: 'ok' }));
     expect((await readOnce(throws)).data).toBe('ok');
+  });
+});
+
+describe('FileStore player inputs', () => {
+  const inp = (seq: number, at: number, option: 0 | 1 | 2 | 3, playerId = 'p_1') => ({
+    playerId,
+    kind: 'answer' as const,
+    key: 'q0',
+    value: { type: 'answer' as const, questionIndex: 0, option, seq },
+    at,
+    seq,
+  });
+
+  it('upserts by slot: higher seq, or equal seq and later at, wins; always bumps inputsRev', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    expect(await store.submitInput('s_a', inp(2, 100, 1))).toBe(1);
+    expect(await store.submitInput('s_a', inp(1, 200, 2))).toBe(2); // lower seq, later: ignored
+    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 1 });
+    await store.submitInput('s_a', inp(2, 90, 3)); // equal seq, earlier at: ignored
+    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 1 });
+    await store.submitInput('s_a', inp(2, 150, 3)); // equal seq, later at: wins
+    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 3 });
+    await store.submitInput('s_a', inp(3, 10, 0)); // higher seq wins regardless of at
+    await store.submitInput('s_a', inp(1, 5, 0, 'p_2'));
+    const all = await store.listInputs('s_a');
+    expect(all).toHaveLength(2);
+    expect(all.find((i) => i.playerId === 'p_1')).toMatchObject({ seq: 3, at: 10 });
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(6);
+    // A CAS keeps inputsRev.
+    await store.casSession('s_a', 1, fakeState('s_a', 'ABCDE', 'scr_a'));
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(6);
+  });
+
+  it('concurrent submits to one slot converge on the highest seq', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const order = [5, 2, 9, 1, 7, 3, 8, 4, 6];
+    await Promise.all(order.map((seq) => store.submitInput('s_a', inp(seq, 1000 - seq, (seq % 4) as 0 | 1 | 2 | 3))));
+    expect((await store.listInputs('s_a'))[0].seq).toBe(9);
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(order.length);
+  });
+
+  it('deletes only exact (slot, seq, at) matches, so a newer tap survives', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    const old = inp(1, 100, 1);
+    await store.submitInput('s_a', old);
+    await store.submitInput('s_a', inp(2, 120, 2)); // newer tap lands after the fold read `old`
+    await store.deleteInputs('s_a', [old]);
+    expect((await store.listInputs('s_a'))[0]).toMatchObject({ seq: 2 });
+    await store.deleteInputs('s_a', [inp(2, 120, 2)]);
+    expect(await store.listInputs('s_a')).toEqual([]);
   });
 });

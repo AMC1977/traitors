@@ -1,9 +1,9 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import type { Actor, EngineCtx, EngineResult, ErrorCode, GameState, Ms } from '@/lib/types';
-import { tick } from '@/lib/engine';
+import type { Actor, EngineCtx, EngineResult, ErrorCode, GameState, Ms, PendingInput, Rng } from '@/lib/types';
+import { applyInputs, mulberry32, tick } from '@/lib/engine';
 import { getStore, isDuplicateKeyError, type PlayerTokenInfo, type ServerStore, type TokenRow } from '@/lib/store';
 import { ApiFailure } from './http';
-import { loadStored, rememberState } from './stateCache';
+import { loadInputs, loadStored, rememberState } from './stateCache';
 
 const BASE62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const JOIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -80,64 +80,151 @@ export type StepOutcome<T> =
   | { ok: false; error: ErrorCode; message: string };
 
 export interface SessionResult<T> {
-  /** The state after the step (as stored). */
+  /** The state as stored after this request (or as it would be stored, if a read lost a write race). */
   state: GameState;
+  /**
+   * The live state for views: `state` with every pending input folded and ticked to
+   * `now`. Never stored directly.
+   */
+  live: GameState;
+  /** inputs_rev at load time; views expose `rev = live.rev + inputsRev`. */
+  inputsRev: number;
+  /** Pending inputs as loaded (for folding a just-submitted input in memory). */
+  inputs: PendingInput[];
   now: Ms;
   extra: T;
 }
 
 /**
- * The request pipeline (TECH_SPEC 7.1): load, tick, apply `step`, tick again (so
- * early exits an action triggers happen at once, which the cheap poll relies on),
- * then CAS if anything changed. On conflict, reload and redo the whole step (up to
- * MAX_ATTEMPTS, jittered backoff), then `conflict`. `step` may return the same state
- * object to mean "no change". An error outcome still persists the tick (if any) and
- * then throws ApiFailure.
- *
- * `opts.forceSync`: re-sync token rows even if they look unchanged (heals a sync
- * that failed after an earlier successful CAS; rows are a cache of the state).
- *
- * `opts.now`: a fixed request-arrival time used on every attempt (mutations), so
- * a retry after a conflict never turns an on-time answer into `too_late`. Reads
- * omit it and take a fresh time per attempt.
+ * How far behind `now` a READ may tick the stored state. An input validated at
+ * time t is committed by t + (submit latency); a read that cuts at now - GRACE and
+ * reads the inputs after `now` therefore sees every input with at <= cut, so no
+ * persisted state ever closes a window over an input still in flight. The player
+ * action route refuses to acknowledge an input whose submit took longer than
+ * INPUT_ACK_LIMIT_MS (< GRACE). Views are always live (folded and ticked to now).
+ */
+export const INPUT_GRACE_MS = 2000;
+export const INPUT_ACK_LIMIT_MS = 1500;
+
+/** Deterministic bot randomness per state, so every instance computes the same live state. */
+export function rngFor(state: GameState): Rng {
+  return mulberry32(((state.botSeed >>> 0) ^ Math.imul(state.rev + 1, 2654435761)) >>> 0);
+}
+
+/** Fold pending inputs up to `at` (in `at` order), then tick to `at`. Same object if nothing changed. */
+export function settle(state: GameState, inputs: PendingInput[], at: Ms): GameState {
+  const folded = inputs.length ? applyInputs(state, inputs, at) : state;
+  return tick(folded, at, rngFor(folded));
+}
+
+export interface RunOpts {
+  /** Fixed request-arrival time used on every attempt (mutations). Default: fresh per attempt. */
+  now?: Ms;
+  /** Re-sync token rows even if they look unchanged. */
+  forceSync?: boolean;
+  /**
+   * 'now': fold and tick the stored state to `now` before the step (host actions, which
+   * act on the current step). 'grace' (default): only to now - INPUT_GRACE_MS.
+   */
+  persistTo?: 'now' | 'grace';
+  /** Reads: on a CAS conflict, do not retry; serve the computed state unsaved. */
+  readOnly?: boolean;
+  /**
+   * Reads only. 'always' (default): persist the fold/tick whenever it changes the
+   * stored state (the console's poll, one writer per second). 'lagging': persist only
+   * when the stored state is more than PERSIST_LAG_MS behind the cut (phones and
+   * screens: a fallback for when no console is polling), so dozens of pollers do not
+   * all race to write the same ~100 KB state.
+   */
+  persist?: 'always' | 'lagging';
+  /** CAS attempts before `conflict` (default MAX_ATTEMPTS). */
+  maxAttempts?: number;
+}
+
+export const PERSIST_LAG_MS = 5000;
+
+/** Whether the stored state is behind `cut2` (an input or a deadline older than it is not yet folded). */
+function lagsBehind(state: GameState, inputs: PendingInput[], cut2: Ms): boolean {
+  if (inputs.some((i) => i.at <= cut2)) return true;
+  const ph = state.phase;
+  if ((state.status === 'lobby' || state.status === 'in_game') && ph && ph.pausedAt == null && !ph.waitingForHost) {
+    if (ph.endsAt != null && ph.endsAt <= cut2) return true;
+  }
+  return false;
+}
+
+/**
+ * The request pipeline: load (cached by version) with pending inputs, fold inputs and
+ * tick (to the persist cut), apply `step`, CAS if anything changed, then delete the
+ * inputs that the written state now holds. On conflict, reload and redo (up to
+ * MAX_ATTEMPTS, jittered backoff), then `conflict`; reads (`readOnly`) instead serve
+ * what they computed. A committed write is never reported as a failure.
  */
 export async function runSession<T>(
   sessionId: string,
-  step: (ticked: GameState, now: Ms) => StepOutcome<T>,
+  step: (settled: GameState, now: Ms) => StepOutcome<T>,
   store: ServerStore = getStore(),
-  opts?: { now?: Ms; forceSync?: boolean },
+  opts?: RunOpts,
 ): Promise<SessionResult<T>> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  const attempts = opts?.maxAttempts ?? MAX_ATTEMPTS;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await backoff(attempt);
-    const stored = await loadStored(store, sessionId);
-    if (!stored) throw new ApiFailure('not_found', 'Session not found.');
+    // `now` is fixed before reading inputs (see INPUT_GRACE_MS).
     const now = opts?.now ?? Date.now();
+    const cut = opts?.persistTo === 'now' ? now : now - INPUT_GRACE_MS;
+    const loadedAll = await loadStored(store, sessionId);
+    if (!loadedAll) throw new ApiFailure('not_found', 'Session not found.');
+    const { stored, meta } = loadedAll;
+    const inputs = await loadInputs(store, sessionId, meta.inputsRev);
     const loaded = stored.state;
-    const ticked = tick(loaded, now, Math.random);
-    const outcome = step(ticked, now);
-    const target = outcome.ok ? (outcome.state === ticked ? ticked : tick(outcome.state, now, Math.random)) : ticked;
-    if (target !== loaded) {
+    const settled = settle(loaded, inputs, cut);
+    const outcome = step(settled, now);
+    const target = outcome.ok ? (outcome.state === settled ? settled : tick(outcome.state, cut, rngFor(outcome.state))) : settled;
+    // A lagging-only read writes when its step changed something, or the store is well behind.
+    const skipWrite =
+      opts?.readOnly && opts.persist === 'lagging' && (!outcome.ok || outcome.state === settled) && !lagsBehind(loaded, inputs, cut - PERSIST_LAG_MS);
+    if (target !== loaded && !skipWrite) {
       const v = await store.casSession(sessionId, stored.version, target);
-      if (v === null) continue;
-      target.version = v;
-      rememberState(store, sessionId, v, target);
-      // Committed: from here on nothing may turn this into a failure response.
-      if (opts?.forceSync || tokenKey(target) !== tokenKey(loaded)) await syncTokensBestEffort(store, target);
+      if (v === null) {
+        if (!opts?.readOnly || !outcome.ok) continue;
+      } else {
+        target.version = v;
+        rememberState(store, sessionId, v, target);
+        // Committed: from here on nothing may turn this into a failure response.
+        if (opts?.forceSync || tokenKey(target) !== tokenKey(loaded)) await syncTokensBestEffort(store, target);
+        await deleteFoldedBestEffort(store, sessionId, inputs, cut);
+      }
     } else if (opts?.forceSync && outcome.ok) {
       await syncTokensBestEffort(store, target);
     }
     if (!outcome.ok) throw new ApiFailure(outcome.error, outcome.message);
-    return { state: target, now, extra: outcome.extra };
+    const live = settle(target, inputs, now);
+    return { state: target, live, inputsRev: meta.inputsRev, inputs, now, extra: outcome.extra };
   }
   throw new ApiFailure('conflict', 'The game is busy. Try again.');
 }
 
-/** Load and tick (persisting the tick if it changed anything). */
-export function loadTicked(sessionId: string, store?: ServerStore): Promise<SessionResult<undefined>> {
-  return runSession(sessionId, (s) => ({ ok: true, state: s, extra: undefined }), store);
+/**
+ * After a committed write that folded every input with at <= cut, those inputs are
+ * in the stored state (or were refused at their own time, which folding again would
+ * repeat), so they can go. Exact (slot, seq, at) matches only: a newer tap survives.
+ */
+async function deleteFoldedBestEffort(store: ServerStore, sessionId: string, inputs: PendingInput[], cut: Ms): Promise<void> {
+  const done = inputs.filter((i) => i.at <= cut);
+  if (!done.length) return;
+  try {
+    await store.deleteInputs(sessionId, done);
+  } catch (e) {
+    console.error('[api] deleting folded inputs failed (harmless, folding is idempotent):', e instanceof Error ? e.message : e);
+  }
 }
 
-/** Load, tick, then apply an engine mutation built with a fresh ctx for this attempt. */
+/** Load, fold and tick (persisting if that changed anything; never retried). */
+export function loadTicked(sessionId: string, store?: ServerStore): Promise<SessionResult<undefined>> {
+  return runSession(sessionId, (s) => ({ ok: true, state: s, extra: undefined }), store, { readOnly: true });
+}
+
+/** Load, fold, tick to now, then apply an engine mutation built with a fresh ctx for this attempt (host actions). */
 export function mutateSession(
   sessionId: string,
   actor: Actor,
@@ -152,8 +239,18 @@ export function mutateSession(
       return r.ok ? { ok: true, state: r.state, extra: undefined } : r;
     },
     store,
-    { now: requestNow, forceSync: true },
+    { now: requestNow, forceSync: true, persistTo: 'now' },
   );
+}
+
+/** A view's poll cursor: state rev plus inputs rev (both monotonic, so the sum is too). */
+export function viewRev(state: GameState, inputsRev: number): number {
+  return state.rev + inputsRev;
+}
+
+/** Returns a copy of a view with the combined poll cursor. */
+export function withViewRev<V extends { rev: number }>(view: V, state: GameState, inputsRev: number): V {
+  return { ...view, rev: viewRev(state, inputsRev) };
 }
 
 /**

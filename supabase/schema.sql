@@ -71,3 +71,71 @@ $$;
 
 revoke all on function public.sync_player_tokens(text, integer, jsonb) from public, anon, authenticated;
 grant execute on function public.sync_player_tokens(text, integer, jsonb) to service_role;
+
+-- Player inputs without whole-state compare-and-swap (additive; safe to re-run).
+-- Answers, votes and picks go to one row per slot (player, kind, key); the server
+-- folds them into the state later. inputs_rev tells pollers something arrived.
+alter table public.sessions add column if not exists inputs_rev integer not null default 0;
+
+create table if not exists public.player_inputs (
+  session_id text    not null references public.sessions(id) on delete cascade,
+  player_id  text    not null,
+  kind       text    not null,
+  key        text    not null,
+  value      jsonb   not null,
+  at         bigint  not null,
+  seq        integer not null default 0,
+  primary key (session_id, player_id, kind, key)
+);
+create index if not exists player_inputs_session_id_idx on public.player_inputs (session_id);
+alter table public.player_inputs enable row level security;
+
+-- Upsert rule: replace only with a higher seq, or an equal seq and a later at.
+-- Always bumps inputs_rev; returns the new value (null if the session is gone).
+create or replace function public.submit_player_input(
+  p_session_id text, p_player_id text, p_kind text, p_key text, p_value jsonb, p_at bigint, p_seq integer
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v integer;
+begin
+  insert into public.player_inputs as i (session_id, player_id, kind, key, value, at, seq)
+  values (p_session_id, p_player_id, p_kind, p_key, p_value, p_at, p_seq)
+  on conflict (session_id, player_id, kind, key) do update
+    set value = excluded.value, at = excluded.at, seq = excluded.seq
+    where excluded.seq > i.seq or (excluded.seq = i.seq and excluded.at > i.at);
+
+  update public.sessions set inputs_rev = coalesce(inputs_rev, 0) + 1
+  where id = p_session_id
+  returning inputs_rev into v;
+  return v;
+end;
+$$;
+
+-- Deletes folded inputs, only where slot, seq and at all still match (a newer tap survives).
+create or replace function public.delete_player_inputs(p_session_id text, p_rows jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.player_inputs i
+  using jsonb_array_elements(p_rows) as r
+  where i.session_id = p_session_id
+    and i.player_id = r->>'player_id'
+    and i.kind = r->>'kind'
+    and i.key = r->>'key'
+    and i.seq = (r->>'seq')::integer
+    and i.at = (r->>'at')::bigint;
+end;
+$$;
+
+revoke all on function public.submit_player_input(text, text, text, text, jsonb, bigint, integer) from public, anon, authenticated;
+revoke all on function public.delete_player_inputs(text, jsonb) from public, anon, authenticated;
+grant execute on function public.submit_player_input(text, text, text, text, jsonb, bigint, integer) to service_role;
+grant execute on function public.delete_player_inputs(text, jsonb) to service_role;

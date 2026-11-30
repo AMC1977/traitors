@@ -1,6 +1,7 @@
 import type { ClaimResponse } from '@/lib/types';
 import { claimDevice, playerView } from '@/lib/engine';
 import { handle, json, readJsonObject } from '@/lib/server/http';
+import { withViewRev } from '@/lib/server/session';
 import { mutateAsPlayer, requireDeviceId, resolvePlayerRequest } from '@/lib/server/player';
 
 export const dynamic = 'force-dynamic';
@@ -11,12 +12,13 @@ export async function POST(req: Request): Promise<Response> {
     const pr = await resolvePlayerRequest(req);
     const body = await readJsonObject(req);
     const deviceId = requireDeviceId(body.deviceId);
-    const { state, now } = await mutateAsPlayer(
+    const { live, inputsRev, now } = await mutateAsPlayer(
       { ...pr, deviceId },
       (s, ctx) => claimDevice(s, pr.playerId, deviceId, ctx),
-      { skipDeviceCheck: true, forceSync: true },
+      // Everyone claims at once when the lobby opens: allow a longer CAS queue.
+      { skipDeviceCheck: true, forceSync: true, maxAttempts: 30 },
     );
-    const res: ClaimResponse = { ok: true, view: playerView(state, pr.playerId, now) };
+    const res: ClaimResponse = { ok: true, view: withViewRev(playerView(live, pr.playerId, now), live, inputsRev) };
     return json(res);
   });
 }

@@ -1,4 +1,4 @@
-import type { GameState, Ms, SessionSummary, Store } from '@/lib/types';
+import type { GameState, Ms, PendingInput, SessionSummary, Store } from '@/lib/types';
 import { summarize } from '@/lib/engine';
 
 /** A player token row, including presence kept outside the state blob. */
@@ -22,6 +22,8 @@ export interface SessionMeta {
   /** Storage version (for the in-memory state cache). */
   version: number;
   rev: number;
+  /** Bumped atomically by every submitted player input (viewers' cursor = rev + inputsRev). */
+  inputsRev: number;
   /** Next time a tick could change anything; null = nothing until an action; 0 = always reload. */
   wakeAt: Ms | null;
   screenSeenAt: Ms | null;
@@ -50,6 +52,16 @@ export interface ServerStore extends Store {
   listPlayerPresence(sessionId: string): Promise<PresenceRow[]>;
   /** Any rehearsal session with status ended (reads summaries only). */
   hasEndedRehearsal(): Promise<boolean>;
+  /** Pending (not yet folded) player inputs of a session. */
+  listInputs(sessionId: string): Promise<PendingInput[]>;
+  /**
+   * Atomically upserts an input into its slot (playerId, kind, key), replacing a
+   * stored one only if the new one has a higher seq, or an equal seq and a later
+   * `at`, then bumps the session's inputsRev. Returns the new inputsRev.
+   */
+  submitInput(sessionId: string, input: PendingInput): Promise<number>;
+  /** Deletes exactly these inputs (matching slot, seq and at); a newer input in the same slot is kept. */
+  deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void>;
 }
 
 export const PRESENCE_WRITE_MS = 15_000;
@@ -79,4 +91,14 @@ export function summaryOf(state: GameState): SessionSummary {
 /** Whether every engine-side presence write should still go into the state (bots read it). */
 export function presenceInState(state: GameState): boolean {
   return hasBots(state);
+}
+
+/** The upsert rule for a slot: does `incoming` replace `stored`? */
+export function inputWins(incoming: PendingInput, stored: PendingInput | undefined): boolean {
+  if (!stored) return true;
+  return incoming.seq > stored.seq || (incoming.seq === stored.seq && incoming.at > stored.at);
+}
+
+export function slotKey(i: Pick<PendingInput, 'playerId' | 'kind' | 'key'>): string {
+  return `${i.playerId}\u0000${i.kind}\u0000${i.key}`;
 }

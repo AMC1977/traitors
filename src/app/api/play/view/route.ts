@@ -2,7 +2,7 @@ import type { MovedResponse, UnchangedResponse } from '@/lib/types';
 import { playerView, touchPlayer } from '@/lib/engine';
 import { presenceInState } from '@/lib/store';
 import { handle, json, parseSince } from '@/lib/server/http';
-import { isMoved, runSession } from '@/lib/server/session';
+import { isMoved, runSession, viewRev, withViewRev } from '@/lib/server/session';
 import { healRowIfStale, playerExists, resolvePlayerRequest, rowMatchesDevice, touchPresence } from '@/lib/server/player';
 
 export const dynamic = 'force-dynamic';
@@ -21,14 +21,14 @@ export async function GET(req: Request): Promise<Response> {
     if (rowOk) await touchPresence(pr, now0);
     if (rowOk && since !== null) {
       const meta = await pr.store.getSessionMeta(pr.sessionId);
-      if (meta && meta.rev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
-        const unchanged: UnchangedResponse = { unchanged: true, rev: meta.rev, serverNow: now0 };
+      if (meta && meta.rev + meta.inputsRev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+        const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now0 };
         return json(unchanged);
       }
     }
 
     // Slow path: load, tick, build the view.
-    const { state, now, extra } = await runSession<'moved' | 'ok'>(
+    const { state, live, inputsRev, now, extra } = await runSession<'moved' | 'ok'>(
       pr.sessionId,
       (s, t) => {
         if (!playerExists(s, pr.playerId)) return { ok: false, error: 'unauthorized', message: 'This link is no longer valid.' };
@@ -40,16 +40,18 @@ export async function GET(req: Request): Promise<Response> {
         return { ok: true, state: needsState ? touchPlayer(s, pr.playerId, t) ?? s : s, extra: 'ok' };
       },
       pr.store,
+      { readOnly: true, persist: 'lagging' },
     );
     await healRowIfStale(pr, state);
     if (extra === 'moved') {
       const moved: MovedResponse = { movedToAnotherDevice: true, serverNow: now };
       return json(moved);
     }
-    if (since !== null && since === state.rev) {
-      const unchanged: UnchangedResponse = { unchanged: true, rev: state.rev, serverNow: now };
+    const rev = viewRev(live, inputsRev);
+    if (since !== null && since === rev) {
+      const unchanged: UnchangedResponse = { unchanged: true, rev, serverNow: now };
       return json(unchanged);
     }
-    return json(playerView(state, pr.playerId, now));
+    return json(withViewRev(playerView(live, pr.playerId, now), live, inputsRev));
   });
 }

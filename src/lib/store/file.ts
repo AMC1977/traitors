@@ -1,9 +1,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { GameState, Ms, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
+import type { GameState, Ms, PendingInput, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
+  inputWins,
+  slotKey,
   summaryOf,
   type PlayerTokenInfo,
   type PresenceRow,
@@ -36,6 +38,7 @@ interface SessionFile {
 interface MetaFile {
   version?: number;
   rev: number;
+  inputsRev?: number;
   wakeAt: Ms | null;
   screenSeenAt: Ms | null;
   summary: SessionSummary;
@@ -90,6 +93,9 @@ export class FileStore implements ServerStore {
   private metaPath(id: string): string {
     return path.join(this.sessionsDir(), `${id}.meta.json`);
   }
+  private inputsPath(id: string): string {
+    return path.join(this.dir, 'inputs', `${id}.json`);
+  }
   private setsDir(): string {
     return path.join(this.dir, 'question-sets');
   }
@@ -142,9 +148,9 @@ export class FileStore implements ServerStore {
     };
   }
 
-  private async writeSession(id: string, version: number, state: GameState, screenSeenAt: Ms | null): Promise<void> {
+  private async writeSession(id: string, version: number, state: GameState, screenSeenAt: Ms | null, inputsRev = 0): Promise<void> {
     const st: GameState = { ...state, version };
-    const meta: MetaFile = { version, rev: st.rev, wakeAt: computeWakeAt(st), screenSeenAt, summary: summaryOf(st) };
+    const meta: MetaFile = { version, rev: st.rev, inputsRev, wakeAt: computeWakeAt(st), screenSeenAt, summary: summaryOf(st) };
     const file: SessionFile = { version, state: st, rev: meta.rev, wakeAt: meta.wakeAt, summary: meta.summary, screenSeenAt };
     await this.writeJson(this.sessionPath(id), file);
     await this.writeJson(this.metaPath(id), meta);
@@ -164,7 +170,7 @@ export class FileStore implements ServerStore {
     if (!m) return null;
     let version = m.version;
     if (version === undefined) version = (await this.readJson<SessionFile>(this.sessionPath(sessionId)))?.version ?? 0;
-    return { version, rev: m.rev, wakeAt: m.wakeAt, screenSeenAt: m.screenSeenAt };
+    return { version, rev: m.rev, inputsRev: m.inputsRev ?? 0, wakeAt: m.wakeAt, screenSeenAt: m.screenSeenAt };
   }
 
   async casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null> {
@@ -174,7 +180,7 @@ export class FileStore implements ServerStore {
       if (!cur || cur.version !== expectedVersion) return null;
       const version = expectedVersion + 1;
       const meta = await this.readMeta(sessionId);
-      await this.writeSession(sessionId, version, newState, meta?.screenSeenAt ?? null);
+      await this.writeSession(sessionId, version, newState, meta?.screenSeenAt ?? null, meta?.inputsRev ?? 0);
       return version;
     });
   }
@@ -200,6 +206,7 @@ export class FileStore implements ServerStore {
       await fs.rm(this.sessionPath(sessionId), { force: true });
       await fs.rm(this.metaPath(sessionId), { force: true });
     });
+    await this.mutex.run(`inputs:${sessionId}`, () => fs.rm(this.inputsPath(sessionId), { force: true }));
     await this.syncPlayerTokens(sessionId, []);
   }
 
@@ -238,6 +245,49 @@ export class FileStore implements ServerStore {
       if (!m) return;
       // Only the sidecar changes: the state file is never rewritten for presence.
       await this.writeJson(this.metaPath(sessionId), { ...m, screenSeenAt: now });
+    });
+  }
+
+  async listInputs(sessionId: string): Promise<PendingInput[]> {
+    if (!safeId(sessionId)) return [];
+    const map = (await this.readJson<Record<string, PendingInput>>(this.inputsPath(sessionId))) ?? {};
+    return Object.values(map);
+  }
+
+  async submitInput(sessionId: string, input: PendingInput): Promise<number> {
+    if (!safeId(sessionId)) throw new Error('Invalid session id');
+    // Lock order: inputs, then session (CAS takes only the session lock).
+    return this.mutex.run(`inputs:${sessionId}`, async () => {
+      const map = (await this.readJson<Record<string, PendingInput>>(this.inputsPath(sessionId))) ?? {};
+      const k = slotKey(input);
+      if (inputWins(input, map[k])) {
+        map[k] = input;
+        await this.writeJson(this.inputsPath(sessionId), map);
+      }
+      return this.mutex.run(sessionId, async () => {
+        const m = await this.readMeta(sessionId);
+        if (!m) throw new Error('Session not found');
+        const inputsRev = (m.inputsRev ?? 0) + 1;
+        await this.writeJson(this.metaPath(sessionId), { ...m, inputsRev });
+        return inputsRev;
+      });
+    });
+  }
+
+  async deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void> {
+    if (!safeId(sessionId) || inputs.length === 0) return;
+    await this.mutex.run(`inputs:${sessionId}`, async () => {
+      const map = (await this.readJson<Record<string, PendingInput>>(this.inputsPath(sessionId))) ?? {};
+      let changed = false;
+      for (const i of inputs) {
+        const k = slotKey(i);
+        const cur = map[k];
+        if (cur && cur.seq === i.seq && cur.at === i.at) {
+          delete map[k];
+          changed = true;
+        }
+      }
+      if (changed) await this.writeJson(this.inputsPath(sessionId), map);
     });
   }
 

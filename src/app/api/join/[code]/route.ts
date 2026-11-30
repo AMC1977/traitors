@@ -47,9 +47,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     if (!joinPerSession.take(sessionId)) {
       throw new ApiFailure('not_allowed', 'This game is getting too many join requests. Wait a minute and try again.', 429);
     }
-    // TODO(engine): pass `label` to createJoinRequest once it accepts a device label.
     const label = deviceLabel(req.headers.get('user-agent'));
-    void label;
     const body = await readJsonObject(req);
     if (typeof body.playerId !== 'string' || !body.playerId) throw new ApiFailure('bad_request', '"playerId" is required.');
     const playerId = body.playerId;
@@ -57,7 +55,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const { extra } = await runSession<{ requestId: string; secret: string }>(
       sessionId,
       (s, now) => {
-        const out = createJoinRequest(s, playerId, deviceId, makeCtx(now, `player:${playerId}`));
+        const out = createJoinRequest(s, playerId, deviceId, makeCtx(now, `player:${playerId}`), label);
         if (!out.result.ok) return out.result;
         if (!out.requestId || !out.secret) return { ok: false, error: 'server_error', message: 'Join request was not created.' };
         return { ok: true, state: out.result.state, extra: { requestId: out.requestId, secret: out.secret } };

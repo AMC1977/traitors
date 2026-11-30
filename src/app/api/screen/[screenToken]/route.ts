@@ -2,7 +2,7 @@ import type { UnchangedResponse } from '@/lib/types';
 import { screenView } from '@/lib/engine';
 import { getStore, PRESENCE_WRITE_MS } from '@/lib/store';
 import { ApiFailure, handle, json, parseSince } from '@/lib/server/http';
-import { runSession } from '@/lib/server/session';
+import { runSession, viewRev, withViewRev } from '@/lib/server/session';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -23,16 +23,20 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (meta && (meta.screenSeenAt == null || now0 - meta.screenSeenAt > PRESENCE_WRITE_MS)) {
       await store.touchScreenPresence(sessionId, now0);
     }
-    if (since !== null && meta && meta.rev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
-      const unchanged: UnchangedResponse = { unchanged: true, rev: meta.rev, serverNow: now0 };
+    if (since !== null && meta && meta.rev + meta.inputsRev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+      const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now0 };
       return json(unchanged);
     }
 
-    const { state, now } = await runSession(sessionId, (s) => ({ ok: true, state: s, extra: undefined }), store);
-    if (since !== null && since === state.rev) {
-      const unchanged: UnchangedResponse = { unchanged: true, rev: state.rev, serverNow: now };
+    const { live, inputsRev, now } = await runSession(sessionId, (s) => ({ ok: true, state: s, extra: undefined }), store, {
+      readOnly: true,
+      persist: 'lagging',
+    });
+    const rev = viewRev(live, inputsRev);
+    if (since !== null && since === rev) {
+      const unchanged: UnchangedResponse = { unchanged: true, rev, serverNow: now };
       return json(unchanged);
     }
-    return json(screenView(state, now));
+    return json(withViewRev(screenView(live, now), live, inputsRev));
   });
 }

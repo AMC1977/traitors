@@ -701,3 +701,133 @@ describe('phase 1 hardening', () => {
     expect(deviceLabel(null)).toBe('Unknown device');
   });
 });
+
+describe('player inputs without compare-and-swap', () => {
+  /** An 8-player game at question 1's answer window, on a fake clock. */
+  async function atAnswerWindow() {
+    const cookie = await loginCookie();
+    const { id, faithful, traitors, view } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let now = Date.now();
+    vi.setSystemTime(now);
+    await hostAct(cookie, id, { type: 'start', force: true });
+    let host = await hostGet(cookie, id);
+    for (let i = 0; i < 400 && host.phase?.phase !== 'QUESTION_ANSWER'; i++) {
+      now += 1000;
+      vi.setSystemTime(now);
+      host = await hostGet(cookie, id);
+    }
+    expect(host.phase?.phase).toBe('QUESTION_ANSWER');
+    const players = [...faithful, ...traitors].map((p) => ({ id: p.id, tok: tokenOf(view, p.id) }));
+    return { cookie, id, players, host, endsAt: host.phase!.endsAt!, setNow: (t: number) => vi.setSystemTime(t) };
+  }
+
+  const answer = (tok: string, option: 0 | 1 | 2 | 3, seq?: number) =>
+    playAction.POST(
+      req('/api/play/action', { body: { action: { type: 'answer', questionIndex: 0, option, ...(seq !== undefined ? { seq } : {}) } }, headers: { 'x-player-token': tok } }),
+    );
+
+  it('an answer is stored as an input (no session CAS), shows live, and is folded and deleted after the grace period', async () => {
+    const g = await atAnswerWindow();
+    const store = getStore();
+    const cas = vi.spyOn(store, 'casSession');
+    const res = await answer(g.players[0].tok, 2);
+    const b = await body<{ ok: boolean; view: PlayerView }>(res);
+    expect(b.status, b.text).toBe(200);
+    expect(b.json.view.screen.type === 'question' && b.json.view.screen.myAnswer).toBe(2);
+    expect(cas).not.toHaveBeenCalled();
+    expect(await store.listInputs(g.id)).toHaveLength(1);
+    vi.restoreAllMocks();
+
+    // Live everywhere at once: the console sees it.
+    const host = await hostGet(g.cookie, g.id);
+    expect(host.answers.find((a) => a.playerId === g.players[0].id)?.option).toBe(2);
+    // Stored state folds it only after the grace period; then the input is deleted.
+    g.setNow(Date.now() + 2500);
+    await hostGet(g.cookie, g.id);
+    const stored = (await store.getSession(g.id))!.state;
+    expect(stored.answers.find((a) => a.playerId === g.players[0].id)?.option).toBe(2);
+    expect(await store.listInputs(g.id)).toEqual([]);
+  }, 60_000);
+
+  it('the latest tap (highest seq) wins even when it arrives first', async () => {
+    const g = await atAnswerWindow();
+    expect((await answer(g.players[1].tok, 3, 2)).status).toBe(200);
+    expect((await answer(g.players[1].tok, 1, 1)).status).toBe(200); // older tap, delivered late
+    const host = await hostGet(g.cookie, g.id);
+    expect(host.answers.find((a) => a.playerId === g.players[1].id)?.option).toBe(3);
+    expect((await answer(g.players[1].tok, 0, 3)).status).toBe(200);
+    expect((await hostGet(g.cookie, g.id)).answers.find((a) => a.playerId === g.players[1].id)?.option).toBe(0);
+  }, 60_000);
+
+  it('everyone answering ends the window at once', async () => {
+    const g = await atAnswerWindow();
+    for (const p of g.players) expect((await answer(p.tok, 1)).status).toBe(200);
+    const host = await hostGet(g.cookie, g.id);
+    expect(host.phase?.phase).toBe('QUESTION_REVEAL');
+    expect(Date.now()).toBeLessThan(g.endsAt);
+  }, 60_000);
+
+  it('an answer validated before the deadline but committed after a later poll still counts', async () => {
+    const g = await atAnswerWindow();
+    const store = getStore();
+    g.setNow(g.endsAt - 100);
+    const realSubmit = store.submitInput.bind(store);
+    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input) => {
+      // While this submit is in flight, the deadline passes and the console polls.
+      g.setNow(g.endsAt + 500);
+      const h = await hostGet(g.cookie, g.id);
+      expect(h.phase?.phase).toBe('QUESTION_REVEAL'); // live view moves on
+      return realSubmit(sid, input);
+    });
+    const res = await answer(g.players[2].tok, 2);
+    expect(res.status).toBe(200);
+    vi.restoreAllMocks();
+    g.setNow(g.endsAt + 3000);
+    const host = await hostGet(g.cookie, g.id);
+    expect(host.answers.find((a) => a.playerId === g.players[2].id && a.questionIndex === 0)?.option).toBe(2);
+    const stored = (await store.getSession(g.id))!.state;
+    expect(stored.answers.find((a) => a.playerId === g.players[2].id)?.option).toBe(2);
+    expect(stored.questionResults.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('crash safety: a fold whose input delete fails keeps the input, and refolding counts it once', async () => {
+    const g = await atAnswerWindow();
+    const store = getStore();
+    expect((await answer(g.players[3].tok, 1)).status).toBe(200);
+    vi.spyOn(store, 'deleteInputs').mockRejectedValueOnce(new Error('crash before delete'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    g.setNow(Date.now() + 2500);
+    await hostGet(g.cookie, g.id); // folds + CAS, delete fails
+    expect(await store.listInputs(g.id)).toHaveLength(1);
+    vi.restoreAllMocks();
+    // A failed CAS after folding also keeps the input.
+    expect((await answer(g.players[4].tok, 3)).status).toBe(200);
+    vi.spyOn(store, 'casSession').mockResolvedValue(null);
+    g.setNow(Date.now() + 2500);
+    await hostGet(g.cookie, g.id);
+    expect((await store.listInputs(g.id)).some((i) => i.playerId === g.players[4].id)).toBe(true);
+    vi.restoreAllMocks();
+    g.setNow(Date.now() + 100);
+    await hostGet(g.cookie, g.id);
+    const stored = (await store.getSession(g.id))!.state;
+    expect(stored.answers.filter((a) => a.playerId === g.players[3].id)).toHaveLength(1);
+    expect(stored.answers.find((a) => a.playerId === g.players[4].id)?.option).toBe(3);
+  }, 60_000);
+
+  it('the fast path includes inputs_rev in the cursor', async () => {
+    const g = await atAnswerWindow();
+    const viewer = g.players[5].tok;
+    const first = await playerGet(viewer);
+    const rev = first.json.rev;
+    const getSession = vi.spyOn(getStore(), 'getSession');
+    expect((await playerGet(viewer, { since: rev })).json.unchanged).toBe(true);
+    expect(getSession).not.toHaveBeenCalled();
+    expect((await answer(g.players[6].tok, 0)).status).toBe(200);
+    const after = await playerGet(viewer, { since: rev });
+    expect(after.json.kind).toBe('player');
+    expect(after.json.rev).toBeGreaterThan(rev);
+    expect((await playerGet(viewer, { since: after.json.rev })).json.unchanged).toBe(true);
+  }, 60_000);
+});

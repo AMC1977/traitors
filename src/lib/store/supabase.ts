@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { GameState, Ms, Question, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
+import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Question, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
@@ -98,14 +98,20 @@ export class SupabaseStore implements ServerStore {
     const { data, error } = await readOnce(() =>
       this.db
         .from('sessions')
-        .select('version, rev, wake_at, screen_seen_at')
+        .select('version, rev, inputs_rev, wake_at, screen_seen_at')
         .eq('id', sessionId)
-        .maybeSingle<{ version: number; rev: number | null; wake_at: number | string | null; screen_seen_at: number | string | null }>(),
+        .maybeSingle<{
+          version: number;
+          rev: number | null;
+          inputs_rev: number | null;
+          wake_at: number | string | null;
+          screen_seen_at: number | string | null;
+        }>(),
     );
     if (error) fail('getSessionMeta', error);
     if (!data) return null;
     // Rows written before the migration have no rev: report -1 so polls always load the full state.
-    return { version: data.version, rev: data.rev ?? -1, wakeAt: data.rev == null ? 0 : num(data.wake_at), screenSeenAt: num(data.screen_seen_at) };
+    return { version: data.version, rev: data.rev ?? -1, inputsRev: data.inputs_rev ?? 0, wakeAt: data.rev == null ? 0 : num(data.wake_at), screenSeenAt: num(data.screen_seen_at) };
   }
 
   async casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null> {
@@ -274,6 +280,40 @@ export class SupabaseStore implements ServerStore {
       deviceId: r.device_id ?? null,
       lastSeenAt: num(r.last_seen_at),
     }));
+  }
+
+  async listInputs(sessionId: string): Promise<PendingInput[]> {
+    const { data, error } = await readOnce(() =>
+      this.db.from('player_inputs').select('player_id, kind, key, value, at, seq').eq('session_id', sessionId),
+    );
+    if (error) fail('listInputs', error);
+    return (
+      (data ?? []) as { player_id: string; kind: PendingInputKind; key: string; value: PlayerAction; at: number | string; seq: number }[]
+    ).map((r) => ({ playerId: r.player_id, kind: r.kind, key: r.key, value: r.value, at: Number(r.at), seq: r.seq }));
+  }
+
+  async submitInput(sessionId: string, input: PendingInput): Promise<number> {
+    // One statement: version-guarded upsert + atomic inputs_rev bump (supabase/schema.sql).
+    const { data, error } = await this.db.rpc('submit_player_input', {
+      p_session_id: sessionId,
+      p_player_id: input.playerId,
+      p_kind: input.kind,
+      p_key: input.key,
+      p_value: input.value,
+      p_at: input.at,
+      p_seq: input.seq,
+    });
+    if (error) fail('submitInput', error);
+    const n = num(data);
+    if (n === null) throw new Error('Supabase submitInput failed: session not found');
+    return n;
+  }
+
+  async deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    const rows = inputs.map((i) => ({ player_id: i.playerId, kind: i.kind, key: i.key, seq: i.seq, at: i.at }));
+    const { error } = await this.db.rpc('delete_player_inputs', { p_session_id: sessionId, p_rows: rows });
+    if (error) fail('deleteInputs', error);
   }
 
   async listQuestionSets(): Promise<QuestionSet[]> {

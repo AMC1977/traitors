@@ -55,7 +55,7 @@ export async function touchPresence(pr: PlayerRequest, now: Ms): Promise<void> {
 export function mutateAsPlayer(
   pr: PlayerRequest,
   fn: (state: GameState, ctx: EngineCtx) => EngineResult,
-  opts?: { skipDeviceCheck?: boolean; forceSync?: boolean },
+  opts?: { skipDeviceCheck?: boolean; forceSync?: boolean; maxAttempts?: number },
 ): Promise<SessionResult<undefined>> {
   return runSession(
     pr.sessionId,
@@ -68,7 +68,7 @@ export function mutateAsPlayer(
       return r.ok ? { ok: true, state: r.state, extra: undefined } : r;
     },
     pr.store,
-    { now: pr.arrivedAt, forceSync: opts?.forceSync },
+    { now: pr.arrivedAt, forceSync: opts?.forceSync, maxAttempts: opts?.maxAttempts },
   );
 }
 
