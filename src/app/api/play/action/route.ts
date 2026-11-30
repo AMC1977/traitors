@@ -1,26 +1,31 @@
-import type { PendingInput, PlayerAction, PlayerActionResponse } from '@/lib/types';
+import type { GameState, PendingInput, PlayerAction, PlayerActionResponse } from '@/lib/types';
 import { playerView, validateInput } from '@/lib/engine';
-import { inputWins, slotKey } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
-import { INPUT_ACK_LIMIT_MS, isMoved, runSession, settle, withViewRev } from '@/lib/server/session';
+import { isMoved, runSession, settle, withViewRev } from '@/lib/server/session';
 import { healRowIfStale, playerExists, resolvePlayerRequest } from '@/lib/server/player';
+import { loadInputs, loadStored } from '@/lib/server/stateCache';
+import { inputCounted } from '@/lib/server/inputCheck';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** Pending inputs with `input` placed in its slot by the store's upsert rule. */
+/** The stored inputs plus `input` (append; the engine decides which input of a slot wins). */
 function withInput(inputs: PendingInput[], input: PendingInput): PendingInput[] {
-  const k = slotKey(input);
-  const cur = inputs.find((i) => slotKey(i) === k);
-  if (cur && !inputWins(input, cur)) return inputs;
-  return [...inputs.filter((i) => slotKey(i) !== k), input];
+  return [...inputs, input];
 }
 
 /**
  * Player inputs (answers, votes, picks) never compare-and-swap the session row:
- * validate against the live state at the request's arrival time, then upsert the
- * input into its own slot (atomic, latest tap wins) and bump inputs_rev. Every
- * later load folds it into the state (engine applyInputs) before ticking.
+ * validate against the live state at the request's arrival time, append the input
+ * and bump inputs_rev (one atomic statement), then confirm it counts before saying so.
+ *
+ * Why the confirmation: every state write is a CAS on version AND inputs_rev, so each
+ * input is ordered either before a write (the write fails and refolds it) or after
+ * it. In the second case a host action may already have closed the window, or an
+ * input still in flight may have ended it early. Folding the latest stored state with
+ * every stored input shows exactly what any later write will do with this input, so
+ * a 200 is only ever sent for an input that is counted (or replaced by the same
+ * player's later tap).
  */
 export async function POST(req: Request): Promise<Response> {
   return handle(async () => {
@@ -45,18 +50,47 @@ export async function POST(req: Request): Promise<Response> {
     );
     await healRowIfStale(pr, loaded.state);
 
-    const v = validateInput(loaded.live, pr.playerId, action as PlayerAction, arrivedAt);
+    const v = validateInput(loaded.live, pr.playerId, action as PlayerAction, arrivedAt, pr.deviceId);
     if (!v.ok) throw new ApiFailure(v.error, v.message);
-    const inputsRev = await pr.store.submitInput(pr.sessionId, v.input);
-    if (Date.now() - arrivedAt > INPUT_ACK_LIMIT_MS) {
-      // Too slow to be sure a concurrent fold saw it before its window closed: do not acknowledge.
-      throw new ApiFailure('conflict', 'The network was too slow to be sure that counted. Please tap again.');
+    if (v.ignored) {
+      // Older than what is already stored for this slot (a late duplicate of an earlier
+      // tap): nothing to save. Not an error for the client.
+      const res: PlayerActionResponse & { ignored: true } = {
+        ok: true,
+        ignored: true,
+        view: withViewRev(playerView(loaded.live, pr.playerId, arrivedAt), loaded.live, loaded.inputsRev),
+      };
+      return json(res);
     }
 
-    // Same fold every other viewer will compute (stored state + all pending inputs), so
-    // the actor's view and cursor match what the next poll returns.
-    const live = settle(loaded.state, withInput(loaded.inputs, v.input), arrivedAt);
-    const view = withViewRev(playerView(live, pr.playerId, arrivedAt), live, inputsRev);
+    const saved = await pr.store.submitInput(pr.sessionId, v.input);
+    const inputsRev = saved.inputsRev;
+    // The store may have moved `at` forward a little to keep inputs in commit order.
+    const input: PendingInput = { ...v.input, at: saved.at };
+
+    let live: GameState;
+    let viewInputsRev = inputsRev;
+    const meta = await pr.store.getSessionMeta(pr.sessionId);
+    if (meta && meta.version === loaded.state.version && inputsRev === loaded.inputsRev + 1) {
+      // Nothing was written or submitted in between: fold the loaded inputs plus this one.
+      live = settle(loaded.state, withInput(loaded.inputs, input), Math.max(arrivedAt, input.at));
+    } else {
+      // Something interleaved: fold the latest stored state with every stored input.
+      const fresh = await loadStored(pr.store, pr.sessionId);
+      if (!fresh) throw new ApiFailure('not_found', 'Session not found.');
+      const inputs = await loadInputs(pr.store, pr.sessionId, fresh.meta.inputsRev);
+      const all = inputs.some((i) => i.playerId === input.playerId && i.at === input.at && i.seq === input.seq && i.key === input.key)
+        ? inputs
+        : withInput(inputs, input);
+      const t = Math.max(Date.now(), arrivedAt, input.at);
+      live = settle(fresh.stored.state, all, t);
+      viewInputsRev = Math.max(inputsRev, fresh.meta.inputsRev);
+    }
+    if (!inputCounted(live, input)) {
+      throw new ApiFailure('too_late', 'That came in just after this closed, so it did not count.');
+    }
+
+    const view = withViewRev(playerView(live, pr.playerId, arrivedAt), live, viewInputsRev);
     const res: PlayerActionResponse = { ok: true, view };
     return json(res);
   });

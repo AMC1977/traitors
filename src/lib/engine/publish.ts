@@ -1,7 +1,7 @@
 import type { EngineCtx, GameState, OptionIndex, PlayQuestion, Player, Rng } from '@/lib/types';
 import { SLOT_ROUNDS } from '@/lib/types';
 import { hash32, randInt, shuffle } from './rng';
-import { pickBankQuestion } from './tiebreak';
+import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
 import {
   capsHold,
   drawFeasible,
@@ -125,7 +125,14 @@ export function publish(s: GameState, ctx: EngineCtx): void {
       questionsChanged: revision > 1,
     };
   }
-  if (s.tiebreakQuestion == null) s.tiebreakQuestion = pickBankQuestion(ctx.rng, s);
+  if (s.tiebreakQuestion == null) {
+    s.tiebreakQuestion = pickBankQuestion(ctx.rng, s);
+  } else if (overlapsSession(s, s.tiebreakQuestion) && bankQuestion(s.tiebreakQuestion.id)) {
+    // A bank question whose answer now appears in one of the 11: choose another automatically.
+    const old = s.tiebreakQuestion.id;
+    s.tiebreakQuestion = pickBankQuestion(ctx.rng, s);
+    addLog(s, ctx.now, 'tiebreak_repicked', ctx.actor, { from: old, to: s.tiebreakQuestion.id });
+  }
   s.status = 'published';
   addLog(s, ctx.now, 'publish', ctx.actor, { revision: s.publish.revision, drew: !rolesExist });
 }

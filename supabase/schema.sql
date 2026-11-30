@@ -139,3 +139,46 @@ revoke all on function public.submit_player_input(text, text, text, text, jsonb,
 revoke all on function public.delete_player_inputs(text, jsonb) from public, anon, authenticated;
 grant execute on function public.submit_player_input(text, text, text, text, jsonb, bigint, integer) to service_role;
 grant execute on function public.delete_player_inputs(text, jsonb) to service_role;
+
+-- Commit-ordered input times (additive; safe to re-run).
+-- Each input's stored `at` is max(its arrival time, the newest `at` stored for the
+-- session + 1 ms), assigned under the session row lock in the same statement as the
+-- insert and the inputs_rev bump. An input saved later therefore always folds after
+-- every input saved before it, so it can never change the outcome of an input the
+-- server has already confirmed. Rows stay append-only: the key is unique per input.
+alter table public.sessions add column if not exists inputs_max_at bigint not null default 0;
+
+create or replace function public.submit_player_input_ordered(
+  p_session_id text, p_player_id text, p_kind text, p_slot_key text, p_suffix text, p_device text,
+  p_value jsonb, p_at bigint, p_seq integer
+)
+returns table (inputs_rev integer, stored_at bigint)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_at  bigint;
+  v_rev integer;
+begin
+  update public.sessions s
+     set inputs_max_at = greatest(p_at, coalesce(s.inputs_max_at, 0) + 1),
+         inputs_rev    = coalesce(s.inputs_rev, 0) + 1
+   where s.id = p_session_id
+  returning s.inputs_max_at, s.inputs_rev into v_at, v_rev;
+  if v_rev is null then
+    return;
+  end if;
+
+  insert into public.player_inputs (session_id, player_id, kind, key, value, at, seq)
+  values (p_session_id, p_player_id, p_kind, p_slot_key || p_suffix || v_at || '|' || p_device, p_value, v_at, p_seq)
+  on conflict (session_id, player_id, kind, key) do nothing;
+
+  inputs_rev := v_rev;
+  stored_at := v_at;
+  return next;
+end;
+$$;
+
+revoke all on function public.submit_player_input_ordered(text, text, text, text, text, text, jsonb, bigint, integer) from public, anon, authenticated;
+grant execute on function public.submit_player_input_ordered(text, text, text, text, text, text, jsonb, bigint, integer) to service_role;

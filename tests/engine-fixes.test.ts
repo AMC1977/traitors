@@ -85,7 +85,10 @@ describe('inputs API', () => {
     const inputs = [mk(3, 2, t + 10), mk(1, 1, t + 20)]; // seq 1 arrived later but is older
     const s1 = applyInputs(g.s, inputs, t + 30);
     expect(s1.answers.find((a) => a.playerId === pid)).toMatchObject({ option: 3, seq: 2 });
-    expect(applyInputs(s1, inputs, t + 30)).toBe(s1);
+    // Folding the same inputs again changes no content (rev still counts the inputs; the store deletes them once committed).
+    const again = applyInputs(s1, inputs, t + 30);
+    const strip = (x: GameState) => JSON.stringify({ ...x, rev: 0, updatedAt: 0, log: [] });
+    expect(strip(again)).toBe(strip(s1));
     expect(applyInputs(s1, [mk(0, 3, t + 25)], t + 30).answers.find((a) => a.playerId === pid)!.option).toBe(0);
   });
 
@@ -259,7 +262,7 @@ describe('roster', () => {
 });
 
 describe('leavers at the finale', () => {
-  it('a tied traitor who leaves during the showdown holds nothing; the other party wins outright', () => {
+  it('a tied traitor who leaves during the showdown holds nothing; their clean team re-enters the tie', () => {
     const g = craft(8, [1, 1], [100, 100]);
     g.until((x) => beat(x) === 'LEADERBOARD');
     g.next();
@@ -268,11 +271,14 @@ describe('leavers at the finale', () => {
     const [a] = traitorsOf(g, 0);
     const [b] = traitorsOf(g, 1);
     g.host({ type: 'remove_player', playerId: g.pid(a) });
+    // Team 0 is now clean with its pot of 100: it takes the traitor's place in the tie.
+    expect(g.s.splitSteal!.parties.map((p) => p.key).sort()).toEqual([`team:${g.s.teams[0].id}`, `traitor:${g.pid(b)}`].sort());
     g.next();
-    g.act(b, { type: 'split_steal_choice', choice: 'split' });
+    g.act(b, { type: 'split_steal_choice', choice: 'steal' });
     g.until((x) => x.phase === 'ENDED');
     expect(holds(g, a).display).toBe(0);
     expect(winners(g)).toEqual([b]);
+    expect(holds(g, b).display).toBe(200);
     expect(g.s.players.find((p) => p.name === a)!.roleRevealedAt).toBeNull();
   });
 
@@ -286,15 +292,15 @@ describe('leavers at the finale', () => {
     expect(holds(g, team(g, 0)[0]).display).toBe(300);
   });
 
-  it('a tie-break party that leaves drops out; a lone remaining party wins outright', () => {
-    const g = craft(8, [1, 1], [100, 100], 'number');
-    g.until((x) => x.phase === 'TIEBREAK_QUESTION');
-    const [a] = traitorsOf(g, 0);
-    const [b] = traitorsOf(g, 1);
-    g.host({ type: 'remove_player', playerId: g.pid(a) });
-    expect(g.s.tiebreak!.winnerKeys).toEqual([`traitor:${g.pid(b)}`]);
-    g.until((x) => x.phase === 'ENDED');
-    expect(winners(g)).toEqual([b]);
+  it('a tie-break party that leaves drops out; with nobody to replace it the remaining party wins outright', () => {
+    const h = craft(12, [1, 2, 0], [100, 200, 40], 'number'); // A 100; B1, B2 100 each: three-way tie
+    h.until((x) => x.phase === 'TIEBREAK_QUESTION');
+    const [b1, b2] = traitorsOf(h, 1);
+    h.host({ type: 'remove_player', playerId: h.pid(b1) }); // B2 now holds 200 alone: out of the tie
+    expect(h.s.tiebreak!.parties.map((p) => p.key)).toEqual([`traitor:${h.pid(b2)}`]);
+    expect(h.s.tiebreak!.winnerKeys).toEqual([`traitor:${h.pid(b2)}`]);
+    h.until((x) => x.phase === 'ENDED');
+    expect(winners(h)).toEqual([b2]);
   });
 });
 

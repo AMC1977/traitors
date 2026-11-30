@@ -3,7 +3,7 @@ import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, parseSince } from '@/lib/server/http';
 import { forgetState } from '@/lib/server/stateCache';
 import { requireHost } from '@/lib/server/auth';
-import { loadTicked, viewRev, withViewRev } from '@/lib/server/session';
+import { cursorOf, loadTicked, unchangedOk, viewRev, withViewRev } from '@/lib/server/session';
 import { buildHostView } from '@/lib/server/host';
 
 export const dynamic = 'force-dynamic';
@@ -23,14 +23,14 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (since !== null) {
       const meta = await store.getSessionMeta(id);
       if (!meta) throw new ApiFailure('not_found', 'Session not found.');
-      if (meta.rev + meta.inputsRev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+      if (cursorOf(meta.rev, meta.inputsRev) === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
         const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now0 };
         return json(unchanged);
       }
     }
     const { live, inputsRev, now } = await loadTicked(id, store);
-    if (since !== null && since === viewRev(live, inputsRev)) {
-      const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now };
+    if (unchangedOk(since, viewRev(live, inputsRev), live)) {
+      const unchanged: UnchangedResponse = { unchanged: true, rev: since as number, serverNow: now };
       return json(unchanged);
     }
     return json(withViewRev(await buildHostView(live, now, store), live, inputsRev));

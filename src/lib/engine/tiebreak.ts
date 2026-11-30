@@ -71,10 +71,14 @@ export function pickBankQuestion(rng: Rng, s?: GameState): TiebreakQuestion {
 }
 
 /** Deterministic non-overlapping pick (used when the engine needs a question without an rng). */
-function hashedBankQuestion(s: GameState, salt: string, excludeIds: string[] = []): TiebreakQuestion {
+function hashedBankQuestion(s: GameState, salt: string, excludeIds: string[] = []): TiebreakQuestion | null {
   const bank = usableBank(s, excludeIds);
+  if (bank.length === 0) return null;
   return { ...bank[hash32(`${s.botSeed}:${salt}`) % bank.length] };
 }
+
+/** At most this many tie-break rounds in one finale (the first plus follow-ups after crown passes). */
+export const MAX_TIEBREAK_ROUNDS = 3;
 
 export function bankQuestion(id: string): TiebreakQuestion | null {
   const q = TIEBREAK_QUESTIONS.find((x) => x.id === id);
@@ -87,11 +91,19 @@ export function buildTiebreak(s: GameState, fr: FinalResults): TiebreakState | n
 }
 
 /** Number tie-break among the given (tied) entries; null when fewer than two. */
-export function buildTiebreakFor(s: GameState, tied: LeaderboardEntry[], usedQuestionIds: string[] = []): TiebreakState | null {
+export function buildTiebreakFor(
+  s: GameState,
+  tied: LeaderboardEntry[],
+  usedQuestionIds: string[] = [],
+  excludedKeys: string[] = [],
+  round = 1,
+): TiebreakState | null {
   if (tied.length < 2) return null;
   const preset = s.tiebreakQuestion && !usedQuestionIds.includes(s.tiebreakQuestion.id) ? s.tiebreakQuestion : null;
   const question = preset ?? hashedBankQuestion(s, `tiebreak:${usedQuestionIds.length}`, usedQuestionIds);
+  if (!question) return null;
   return {
+    history: { round, usedQuestionIds: [...usedQuestionIds, question.id], excludedKeys: excludedKeys.slice() },
     question: { ...question },
     parties: tied.map((e) => ({
       key: partyKey(e),
@@ -171,18 +183,32 @@ export function resolveTiebreak(s: GameState): void {
 }
 
 /** The tied parties all failed to guess: the next entry (or a new tie-break among a tied next place) takes the crown. */
+/**
+ * The tied parties all failed to guess: the crown passes to the best entry not yet eliminated
+ * or passed over in this finale. Parties are never revisited and questions never reused. If that
+ * place is tied, another round is played (at most MAX_TIEBREAK_ROUNDS, while unused questions
+ * remain); when the limit or the bank runs out, the tied entries share the win. If no entry is
+ * left, nobody wins.
+ */
 function passCrown(s: GameState, tb: TiebreakState): void {
   const fr = s.finalResults!;
-  const tiedKeys = new Set(tb.parties.map((p) => p.key));
-  const rest = fr.leaderboard.filter((e) => !tiedKeys.has(partyKey(e)));
+  const hist = tb.history ?? { round: 1, usedQuestionIds: [tb.question.id], excludedKeys: [] };
+  const excluded = new Set([...hist.excludedKeys, ...tb.parties.map((p) => p.key)]);
+  const rest = fr.leaderboard.filter((e) => !excluded.has(partyKey(e)));
   tb.winnerKeys = [];
   tb.crownPassedTo = null;
   tb.next = null;
   if (rest.length === 0) return;
   const top = rest.filter((e) => e.points.num * rest[0].points.den === rest[0].points.num * e.points.den);
   tb.crownPassedTo = top.map((e) => e.label);
-  if (top.length === 1) tb.winnerKeys = [partyKey(top[0])];
-  else tb.next = buildTiebreakFor(s, top, [tb.question.id]);
+  if (top.length === 1) {
+    tb.winnerKeys = [partyKey(top[0])];
+    return;
+  }
+  const next =
+    hist.round < MAX_TIEBREAK_ROUNDS ? buildTiebreakFor(s, top, hist.usedQuestionIds, [...excluded], hist.round + 1) : null;
+  if (next) tb.next = next;
+  else tb.winnerKeys = top.map(partyKey); // out of rounds or questions: shared win
 }
 
 export function applyTiebreakWinners(s: GameState): void {

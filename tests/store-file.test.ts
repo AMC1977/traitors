@@ -415,45 +415,66 @@ describe('FileStore player inputs', () => {
     seq,
   });
 
-  it('upserts by slot: higher seq, or equal seq and later at, wins; always bumps inputsRev', async () => {
+  it('appends every input (the engine picks the winner per slot) and bumps inputsRev atomically', async () => {
     const store = new FileStore(tempDir());
     await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
-    expect(await store.submitInput('s_a', inp(2, 100, 1))).toBe(1);
-    expect(await store.submitInput('s_a', inp(1, 200, 2))).toBe(2); // lower seq, later: ignored
-    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 1 });
-    await store.submitInput('s_a', inp(2, 90, 3)); // equal seq, earlier at: ignored
-    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 1 });
-    await store.submitInput('s_a', inp(2, 150, 3)); // equal seq, later at: wins
-    expect((await store.listInputs('s_a'))[0].value).toMatchObject({ option: 3 });
-    await store.submitInput('s_a', inp(3, 10, 0)); // higher seq wins regardless of at
-    await store.submitInput('s_a', inp(1, 5, 0, 'p_2'));
+    expect(await store.submitInput('s_a', inp(2, 100, 1))).toEqual({ inputsRev: 1, at: 100 });
+    expect(await store.submitInput('s_a', inp(1, 200, 2))).toEqual({ inputsRev: 2, at: 200 });
+    // Arrived earlier than one already saved: stored just after it (commit order).
+    expect(await store.submitInput('s_a', inp(2, 150, 3))).toEqual({ inputsRev: 3, at: 201 });
+    expect((await store.submitInput('s_a', inp(2, 150, 3))).at).toBe(202);
     const all = await store.listInputs('s_a');
-    expect(all).toHaveLength(2);
-    expect(all.find((i) => i.playerId === 'p_1')).toMatchObject({ seq: 3, at: 10 });
-    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(6);
+    expect(all.map((i) => i.at).sort()).toEqual([100, 200, 201, 202]);
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(4);
     // A CAS keeps inputsRev.
     await store.casSession('s_a', 1, fakeState('s_a', 'ABCDE', 'scr_a'));
-    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(6);
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(4);
   });
 
-  it('concurrent submits to one slot converge on the highest seq', async () => {
+  it('keeps the device id, and a CAS guarded on inputsRev fails after any new input', async () => {
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await store.submitInput('s_a', { ...inp(1, 10, 1), deviceId: 'dev-1' });
+    expect((await store.listInputs('s_a'))[0].deviceId).toBe('dev-1');
+    const meta = (await store.getSessionMeta('s_a'))!;
+    await store.submitInput('s_a', inp(2, 20, 2));
+    expect(await store.casSession('s_a', meta.version, fakeState('s_a', 'ABCDE', 'scr_a'), meta.inputsRev)).toBeNull();
+    const meta2 = (await store.getSessionMeta('s_a'))!;
+    expect(await store.casSession('s_a', meta2.version, fakeState('s_a', 'ABCDE', 'scr_a'), meta2.inputsRev)).toBe(meta2.version + 1);
+  });
+
+  it('concurrent submits are all kept', async () => {
     const store = new FileStore(tempDir());
     await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
     const order = [5, 2, 9, 1, 7, 3, 8, 4, 6];
-    await Promise.all(order.map((seq) => store.submitInput('s_a', inp(seq, 1000 - seq, (seq % 4) as 0 | 1 | 2 | 3))));
-    expect((await store.listInputs('s_a'))[0].seq).toBe(9);
+    const res = await Promise.all(order.map((seq) => store.submitInput('s_a', inp(seq, 1000 - seq, (seq % 4) as 0 | 1 | 2 | 3))));
+    expect((await store.listInputs('s_a')).length).toBe(order.length);
+    // Stored times are strictly increasing in commit (inputsRev) order.
+    const byCommit = res.slice().sort((a, b) => a.inputsRev - b.inputsRev).map((r) => r.at);
+    for (let i = 1; i < byCommit.length; i++) expect(byCommit[i]).toBeGreaterThan(byCommit[i - 1]);
     expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(order.length);
   });
 
-  it('deletes only exact (slot, seq, at) matches, so a newer tap survives', async () => {
+  it('deletes only exact inputs, so a newer tap in the same slot survives', async () => {
     const store = new FileStore(tempDir());
     await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
     const old = inp(1, 100, 1);
     await store.submitInput('s_a', old);
     await store.submitInput('s_a', inp(2, 120, 2)); // newer tap lands after the fold read `old`
     await store.deleteInputs('s_a', [old]);
+    expect(await store.listInputs('s_a')).toHaveLength(1);
     expect((await store.listInputs('s_a'))[0]).toMatchObject({ seq: 2 });
-    await store.deleteInputs('s_a', [inp(2, 120, 2)]);
+    await store.deleteInputs('s_a', [(await store.listInputs('s_a'))[0]]);
     expect(await store.listInputs('s_a')).toEqual([]);
+  });
+});
+
+describe('stored input keys', () => {
+  it('round-trips slot key and device id', async () => {
+    const { storedInputKey, parseStoredInputKey } = await import('@/lib/store/types');
+    const k = storedInputKey({ key: 't1:main', seq: 3, at: 1234, deviceId: 'a|b' });
+    expect(parseStoredInputKey(k)).toEqual({ key: 't1:main', deviceId: 'a|b' });
+    expect(parseStoredInputKey(storedInputKey({ key: 'q0', seq: 0, at: 1 }))).toEqual({ key: 'q0', deviceId: null });
+    expect(parseStoredInputKey('q0')).toEqual({ key: 'q0', deviceId: null }); // pre-change row
   });
 });

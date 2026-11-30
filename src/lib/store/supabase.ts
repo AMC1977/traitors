@@ -3,6 +3,8 @@ import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Quest
 import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
+  parseStoredInputKey,
+  storedInputKey,
   summaryOf,
   type PlayerTokenInfo,
   type PresenceRow,
@@ -114,18 +116,21 @@ export class SupabaseStore implements ServerStore {
     return { version: data.version, rev: data.rev ?? -1, inputsRev: data.inputs_rev ?? 0, wakeAt: data.rev == null ? 0 : num(data.wake_at), screenSeenAt: num(data.screen_seen_at) };
   }
 
-  async casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null> {
+  async casSession(sessionId: string, expectedVersion: number, newState: GameState, expectedInputsRev?: number): Promise<number | null> {
     const version = expectedVersion + 1;
     const state: GameState = { ...newState, version };
     const cols = derivedColumns(state);
     let res: { data: unknown[] | null; error: PgError; status?: number };
     try {
-      res = await this.db
+      let q = this.db
         .from('sessions')
         .update({ state, version, updated_at: new Date().toISOString(), ...cols })
         .eq('id', sessionId)
-        .eq('version', expectedVersion)
-        .select('version');
+        .eq('version', expectedVersion);
+      // submit_player_input bumps inputs_rev under the same row lock, so this orders
+      // every input either before this write (it fails; the writer refolds) or after it.
+      if (expectedInputsRev !== undefined) q = q.eq('inputs_rev', expectedInputsRev);
+      res = await q.select('version');
     } catch (e) {
       res = { data: null, error: { message: e instanceof Error ? e.message : String(e) }, status: 0 };
     }
@@ -289,16 +294,47 @@ export class SupabaseStore implements ServerStore {
     if (error) fail('listInputs', error);
     return (
       (data ?? []) as { player_id: string; kind: PendingInputKind; key: string; value: PlayerAction; at: number | string; seq: number }[]
-    ).map((r) => ({ playerId: r.player_id, kind: r.kind, key: r.key, value: r.value, at: Number(r.at), seq: r.seq }));
+    ).map((r) => {
+      const { key, deviceId } = parseStoredInputKey(r.key);
+      return { playerId: r.player_id, kind: r.kind, key, value: r.value, at: Number(r.at), seq: r.seq, deviceId };
+    });
   }
 
-  async submitInput(sessionId: string, input: PendingInput): Promise<number> {
-    // One statement: version-guarded upsert + atomic inputs_rev bump (supabase/schema.sql).
+  private orderedSubmitMissing = false;
+
+  async submitInput(sessionId: string, input: PendingInput): Promise<{ inputsRev: number; at: number }> {
+    // One statement: commit-ordered at, append, inputs_rev bump (supabase/schema.sql).
+    // The key is unique per input (slot|seq|at|device) so the table is append-only.
+    if (!this.orderedSubmitMissing) {
+      const { data, error } = await this.db.rpc('submit_player_input_ordered', {
+        p_session_id: sessionId,
+        p_player_id: input.playerId,
+        p_kind: input.kind,
+        p_slot_key: input.key,
+        p_suffix: `|${input.seq}|`,
+        p_device: input.deviceId ?? '',
+        p_value: input.value,
+        p_at: input.at,
+        p_seq: input.seq,
+      });
+      if (!error) {
+        const row = (Array.isArray(data) ? data[0] : data) as { inputs_rev: number | null; stored_at: number | string } | null;
+        const inputsRev = num(row?.inputs_rev);
+        if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
+        return { inputsRev, at: Number(row.stored_at) };
+      }
+      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+        this.orderedSubmitMissing = true;
+        console.warn('[store] submit_player_input_ordered() not installed; run supabase/schema.sql. Falling back (inputs not commit-ordered).');
+      } else {
+        fail('submitInput', error);
+      }
+    }
     const { data, error } = await this.db.rpc('submit_player_input', {
       p_session_id: sessionId,
       p_player_id: input.playerId,
       p_kind: input.kind,
-      p_key: input.key,
+      p_key: storedInputKey(input),
       p_value: input.value,
       p_at: input.at,
       p_seq: input.seq,
@@ -306,12 +342,12 @@ export class SupabaseStore implements ServerStore {
     if (error) fail('submitInput', error);
     const n = num(data);
     if (n === null) throw new Error('Supabase submitInput failed: session not found');
-    return n;
+    return { inputsRev: n, at: input.at };
   }
 
   async deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void> {
     if (inputs.length === 0) return;
-    const rows = inputs.map((i) => ({ player_id: i.playerId, kind: i.kind, key: i.key, seq: i.seq, at: i.at }));
+    const rows = inputs.map((i) => ({ player_id: i.playerId, kind: i.kind, key: storedInputKey(i), seq: i.seq, at: i.at }));
     const { error } = await this.db.rpc('delete_player_inputs', { p_session_id: sessionId, p_rows: rows });
     if (error) fail('deleteInputs', error);
   }

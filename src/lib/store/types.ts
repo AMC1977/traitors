@@ -46,6 +46,12 @@ export interface ServerStore extends Store {
    */
   syncPlayerTokens(sessionId: string, tokens: TokenRow[], stateVersion?: number): Promise<void>;
   getSessionMeta(sessionId: string): Promise<SessionMeta | null>;
+  /**
+   * CAS on the version and, when given, also on inputs_rev: the write fails (null)
+   * if any input was submitted after the writer read the inputs, so the writer
+   * reloads and folds it. Inputs and state writes are thereby totally ordered.
+   */
+  casSession(sessionId: string, expectedVersion: number, newState: GameState, expectedInputsRev?: number): Promise<number | null>;
   /** Single-row presence write; never touches the state or rev. */
   touchPlayerPresence(token: string, now: Ms): Promise<void>;
   touchScreenPresence(sessionId: string, now: Ms): Promise<void>;
@@ -55,12 +61,15 @@ export interface ServerStore extends Store {
   /** Pending (not yet folded) player inputs of a session. */
   listInputs(sessionId: string): Promise<PendingInput[]>;
   /**
-   * Atomically upserts an input into its slot (playerId, kind, key), replacing a
-   * stored one only if the new one has a higher seq, or an equal seq and a later
-   * `at`, then bumps the session's inputsRev. Returns the new inputsRev.
+   * Atomically APPENDS an input (engine contract: the stored set only grows until a
+   * fold is committed; applyInputs decides which input of a slot wins) and bumps the
+   * session's inputsRev, in one statement. The stored `at` is commit-ordered:
+   * max(input.at, newest `at` ever stored for the session + 1), so an input saved
+   * later always folds after every input saved before it and can never change the
+   * outcome of one that was already confirmed. Returns the new inputsRev and the stored at.
    */
-  submitInput(sessionId: string, input: PendingInput): Promise<number>;
-  /** Deletes exactly these inputs (matching slot, seq and at); a newer input in the same slot is kept. */
+  submitInput(sessionId: string, input: PendingInput): Promise<{ inputsRev: number; at: number }>;
+  /** Deletes exactly these inputs (by inputId); any other input, including a newer tap in the same slot, is kept. */
   deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void>;
 }
 
@@ -101,4 +110,26 @@ export function inputWins(incoming: PendingInput, stored: PendingInput | undefin
 
 export function slotKey(i: Pick<PendingInput, 'playerId' | 'kind' | 'key'>): string {
   return `${i.playerId}\u0000${i.kind}\u0000${i.key}`;
+}
+
+/** Identity of one stored input: slot plus seq, arrival time and device. */
+export function inputId(i: Pick<PendingInput, 'playerId' | 'kind' | 'key' | 'seq' | 'at'> & { deviceId?: string | null }): string {
+  return `${i.playerId}\u0000${i.kind}\u0000${storedInputKey(i)}`;
+}
+
+/**
+ * The `key` column value for one stored input: `<slot key>|<seq>|<at>|<deviceId>`.
+ * Making the key unique per input turns the slot-keyed table into an append-only log
+ * without a schema change; slot keys never contain '|'.
+ */
+export function storedInputKey(i: Pick<PendingInput, 'key' | 'seq' | 'at'> & { deviceId?: string | null }): string {
+  return `${i.key}|${i.seq}|${i.at}|${i.deviceId ?? ''}`;
+}
+
+/** Inverse of storedInputKey: the slot key and device id (rows from before the change have a bare slot key). */
+export function parseStoredInputKey(stored: string): { key: string; deviceId: string | null } {
+  const parts = stored.split('|');
+  if (parts.length < 4) return { key: stored, deviceId: null };
+  const deviceId = parts.slice(3).join('|');
+  return { key: parts[0], deviceId: deviceId || null };
 }

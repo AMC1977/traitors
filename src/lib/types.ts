@@ -291,8 +291,10 @@ export interface Answer {
   option: OptionIndex;
   at: Ms;
   correct: boolean;
-  /** Client tap counter of the stored input (absent = 0). */
+  /** Client tap counter of the stored input (absent = 0). Compared only with inputs from the same device. */
   seq?: number;
+  /** Device that sent the stored input (seq counters are per device). */
+  deviceId?: string | null;
 }
 
 /** SERVER/HOST ONLY. Locked once cast (one per player, table, stage). */
@@ -303,6 +305,7 @@ export interface Vote {
   target: VoteTarget;
   at: Ms;
   seq?: number;
+  deviceId?: string | null;
 }
 
 /** SERVER/HOST ONLY. Table 3 "end or banish" choice; locked once cast. */
@@ -311,6 +314,7 @@ export interface FinalDecision {
   choice: FinalChoice;
   at: Ms;
   seq?: number;
+  deviceId?: string | null;
 }
 
 /** SERVER/HOST ONLY. A jury member's current suspects; replaced wholesale on each change. */
@@ -320,6 +324,7 @@ export interface JuryPick {
   /** Time of the last change ("locked in" time; earlier wins a detective tie). */
   updatedAt: Ms;
   seq?: number;
+  deviceId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -497,6 +502,7 @@ export interface TiebreakGuess {
   value: number;
   at: Ms;
   seq?: number;
+  deviceId?: string | null;
 }
 
 export interface TiebreakPartyResult {
@@ -521,6 +527,8 @@ export interface TiebreakState {
   crownPassedTo?: string[] | null;
   /** Nobody guessed and the next place is tied: the follow-up tie-break (new question), played after this reveal. */
   next?: TiebreakState | null;
+  /** Rounds played in this finale, every question used, and every party already eliminated or passed over. */
+  history?: { round: number; usedQuestionIds: string[]; excludedKeys: string[] };
 }
 
 export type SplitStealChoice = 'split' | 'steal';
@@ -537,6 +545,7 @@ export interface SplitStealPick {
   choice: SplitStealChoice;
   at: Ms;
   seq?: number;
+  deviceId?: string | null;
 }
 
 export interface SplitStealPartyResult {
@@ -824,7 +833,8 @@ export interface EngineCtx {
 }
 
 export type EngineResult =
-  | { ok: true; state: GameState }
+  /** ignored: the input was older than what is already stored for its slot, so nothing changed. */
+  | { ok: true; state: GameState; ignored?: boolean }
   | { ok: false; error: ErrorCode; message: string };
 
 // ---------------------------------------------------------------------------
@@ -1674,6 +1684,8 @@ export interface PendingInput {
   at: Ms;
   /** action.seq, or 0 when the client sent none. */
   seq: number;
+  /** The sending device (seq is only compared between inputs from the same device; otherwise arrival time decides). */
+  deviceId?: string | null;
 }
 
 export interface PlayerActionRequest {

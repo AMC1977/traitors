@@ -755,15 +755,18 @@ describe('player inputs without compare-and-swap', () => {
     const g = await atAnswerWindow();
     expect((await answer(g.players[1].tok, 3, 2)).status).toBe(200);
     expect((await answer(g.players[1].tok, 1, 1)).status).toBe(200); // older tap, delivered late
+    g.setNow(Date.now() + 50); // stored times are commit-ordered (+1 ms each)
     const host = await hostGet(g.cookie, g.id);
     expect(host.answers.find((a) => a.playerId === g.players[1].id)?.option).toBe(3);
     expect((await answer(g.players[1].tok, 0, 3)).status).toBe(200);
+    g.setNow(Date.now() + 50);
     expect((await hostGet(g.cookie, g.id)).answers.find((a) => a.playerId === g.players[1].id)?.option).toBe(0);
   }, 60_000);
 
   it('everyone answering ends the window at once', async () => {
     const g = await atAnswerWindow();
     for (const p of g.players) expect((await answer(p.tok, 1)).status).toBe(200);
+    g.setNow(Date.now() + 50);
     const host = await hostGet(g.cookie, g.id);
     expect(host.phase?.phase).toBe('QUESTION_REVEAL');
     expect(Date.now()).toBeLessThan(g.endsAt);

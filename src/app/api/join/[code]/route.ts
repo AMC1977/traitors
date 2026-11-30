@@ -3,6 +3,7 @@ import { createJoinRequest } from '@/lib/engine';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { loadTicked, makeCtx, runSession } from '@/lib/server/session';
+import { loadStored } from '@/lib/server/stateCache';
 import { sessionIdForJoinCode } from '@/lib/server/join';
 import { requireDeviceId } from '@/lib/server/player';
 import { clientIp } from '@/lib/server/rateLimit';
@@ -44,11 +45,20 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const ip = clientIp(req);
     if (!joinPerIp.take(ip)) throw new ApiFailure('not_allowed', 'Too many join requests. Wait a minute and try again.', 429);
     const sessionId = await sessionIdForJoinCode(store, code);
-    if (!joinPerSession.take(sessionId)) {
+    const body = await readJsonObject(req);
+    const rawDevice = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+    // The per-session cap stops a flood of fake requests; a device already active in
+    // this session (a real guest reconnecting) is never held back by it.
+    const loaded = await loadStored(store, sessionId);
+    const knownDevice =
+      !!rawDevice &&
+      !!loaded &&
+      (loaded.stored.state.players.some((p) => p.activeDeviceId === rawDevice) ||
+        loaded.stored.state.joinRequests.some((j) => j.deviceId === rawDevice && j.status === 'approved'));
+    if (!knownDevice && !joinPerSession.take(sessionId)) {
       throw new ApiFailure('not_allowed', 'This game is getting too many join requests. Wait a minute and try again.', 429);
     }
     const label = deviceLabel(req.headers.get('user-agent'));
-    const body = await readJsonObject(req);
     if (typeof body.playerId !== 'string' || !body.playerId) throw new ApiFailure('bad_request', '"playerId" is required.');
     const playerId = body.playerId;
     const deviceId = requireDeviceId(body.deviceId);

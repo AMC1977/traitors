@@ -474,7 +474,7 @@ export function applyPlayerAction(
   if (!p) return fail('not_found', 'No such player');
   if (p.activeDeviceId != null && deviceId !== p.activeDeviceId) return fail('moved', 'This player is now on another device');
   // Same rules as the inputs path (validateInput + applyInputs), in one step.
-  return applyOne(state, playerId, action, ctx.now);
+  return applyOne(state, playerId, action, ctx.now, deviceId);
 }
 
 // ---------------------------------------------------------------------------

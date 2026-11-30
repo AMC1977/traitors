@@ -2,7 +2,7 @@ import type { UnchangedResponse } from '@/lib/types';
 import { screenView } from '@/lib/engine';
 import { getStore, PRESENCE_WRITE_MS } from '@/lib/store';
 import { ApiFailure, handle, json, parseSince } from '@/lib/server/http';
-import { runSession, viewRev, withViewRev } from '@/lib/server/session';
+import { cursorOf, runSession, unchangedOk, viewRev, withViewRev } from '@/lib/server/session';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (meta && (meta.screenSeenAt == null || now0 - meta.screenSeenAt > PRESENCE_WRITE_MS)) {
       await store.touchScreenPresence(sessionId, now0);
     }
-    if (since !== null && meta && meta.rev + meta.inputsRev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+    if (since !== null && meta && cursorOf(meta.rev, meta.inputsRev) === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
       const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now0 };
       return json(unchanged);
     }
@@ -33,7 +33,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
       persist: 'lagging',
     });
     const rev = viewRev(live, inputsRev);
-    if (since !== null && since === rev) {
+    if (unchangedOk(since, rev, live)) {
       const unchanged: UnchangedResponse = { unchanged: true, rev, serverNow: now };
       return json(unchanged);
     }

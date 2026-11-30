@@ -17,6 +17,7 @@ import { ZERO } from './fraction';
 import { parseQuestionRows } from './questionsParse';
 import { isBeatStep, restartStepTimer } from './phases';
 import { recomputeAfterLeaver } from './splitsteal';
+import { bankQuestion, overlapsSession } from './tiebreak';
 import { shuffle } from './rng';
 import { addLog, bail, nonRemoved, normName, playerById, teamById, validName } from './util';
 
@@ -570,6 +571,13 @@ export function publishCheck(s: GameState): CheckResult {
     if (rq.length === 0) continue;
     if (round !== 3 && !rq.some((q) => q.tag === 'knowable')) warnings.push(`Round ${round} has no knowable question.`);
     if (!rq.some((q) => q.tag === 'unknowable')) warnings.push(`Round ${round} has no unknowable question.`);
+  }
+  if (s.tiebreakQuestion && overlapsSession(s, s.tiebreakQuestion)) {
+    warnings.push(
+      bankQuestion(s.tiebreakQuestion.id)
+        ? `The tie-break answer ${s.tiebreakQuestion.answer} appears in one of the 11 questions; another tie-break question will be chosen at publish.`
+        : `The tie-break answer ${s.tiebreakQuestion.answer} appears in one of the 11 questions, which could give it away.`,
+    );
   }
   const k = effectiveTraitorCount(s);
   if (s.teams.length >= 2 && roster.length >= 8 && !drawFeasible(s, k)) {

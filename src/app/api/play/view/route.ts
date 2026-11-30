@@ -2,7 +2,7 @@ import type { MovedResponse, UnchangedResponse } from '@/lib/types';
 import { playerView, touchPlayer } from '@/lib/engine';
 import { presenceInState } from '@/lib/store';
 import { handle, json, parseSince } from '@/lib/server/http';
-import { isMoved, runSession, viewRev, withViewRev } from '@/lib/server/session';
+import { isMoved, cursorOf, runSession, unchangedOk, viewRev, withViewRev } from '@/lib/server/session';
 import { healRowIfStale, playerExists, resolvePlayerRequest, rowMatchesDevice, touchPresence } from '@/lib/server/player';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ export async function GET(req: Request): Promise<Response> {
     if (rowOk) await touchPresence(pr, now0);
     if (rowOk && since !== null) {
       const meta = await pr.store.getSessionMeta(pr.sessionId);
-      if (meta && meta.rev + meta.inputsRev === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
+      if (meta && cursorOf(meta.rev, meta.inputsRev) === since && (meta.wakeAt === null || now0 < meta.wakeAt)) {
         const unchanged: UnchangedResponse = { unchanged: true, rev: since, serverNow: now0 };
         return json(unchanged);
       }
@@ -48,7 +48,7 @@ export async function GET(req: Request): Promise<Response> {
       return json(moved);
     }
     const rev = viewRev(live, inputsRev);
-    if (since !== null && since === rev) {
+    if (unchangedOk(since, rev, live)) {
       const unchanged: UnchangedResponse = { unchanged: true, rev, serverNow: now };
       return json(unchanged);
     }

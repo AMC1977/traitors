@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { Actor, EngineCtx, EngineResult, ErrorCode, GameState, Ms, PendingInput, Rng } from '@/lib/types';
 import { applyInputs, mulberry32, tick } from '@/lib/engine';
-import { getStore, isDuplicateKeyError, type PlayerTokenInfo, type ServerStore, type TokenRow } from '@/lib/store';
+import { getStore, isDuplicateKeyError, presenceInState, type PlayerTokenInfo, type ServerStore, type TokenRow } from '@/lib/store';
 import { ApiFailure } from './http';
 import { loadInputs, loadStored, rememberState } from './stateCache';
 
@@ -111,9 +111,39 @@ export function rngFor(state: GameState): Rng {
   return mulberry32(((state.botSeed >>> 0) ^ Math.imul(state.rev + 1, 2654435761)) >>> 0);
 }
 
+/**
+ * How far the stored inputs have been folded into this state: every input with
+ * at <= this is already in it. A server-owned field kept in the state JSON (engine
+ * clones preserve it; views never read it). Stored input times are commit-ordered,
+ * and every write guards on inputs_rev, so the boundary is exact: an input saved
+ * after the write that set it always has a later `at`, unless its save took longer
+ * than the grace period, in which case it is (correctly) never folded and never
+ * confirmed. Without it, an input already folded but not yet deleted (or still in a
+ * cached list) would be counted again, inflating the poll cursor on some instances.
+ */
+const FOLDED_KEY = 'inputsFoldedThrough';
+
+export function foldedThrough(state: GameState): Ms {
+  const v = (state as unknown as Record<string, unknown>)[FOLDED_KEY];
+  return typeof v === 'number' ? v : 0;
+}
+
+function withFoldedThrough(state: GameState, at: Ms): GameState {
+  const next = Math.max(foldedThrough(state), at);
+  if (next === foldedThrough(state)) return state;
+  return { ...state, [FOLDED_KEY]: next } as GameState;
+}
+
+/** Inputs not yet folded into `state`. */
+export function unfolded(state: GameState, inputs: PendingInput[]): PendingInput[] {
+  const f = foldedThrough(state);
+  return f > 0 ? inputs.filter((i) => i.at > f) : inputs;
+}
+
 /** Fold pending inputs up to `at` (in `at` order), then tick to `at`. Same object if nothing changed. */
 export function settle(state: GameState, inputs: PendingInput[], at: Ms): GameState {
-  const folded = inputs.length ? applyInputs(state, inputs, at) : state;
+  const pending = unfolded(state, inputs);
+  const folded = pending.length ? applyInputs(state, pending, at) : state;
   return tick(folded, at, rngFor(folded));
 }
 
@@ -179,12 +209,16 @@ export async function runSession<T>(
     const loaded = stored.state;
     const settled = settle(loaded, inputs, cut);
     const outcome = step(settled, now);
-    const target = outcome.ok ? (outcome.state === settled ? settled : tick(outcome.state, cut, rngFor(outcome.state))) : settled;
+    const stepped = outcome.ok ? (outcome.state === settled ? settled : tick(outcome.state, cut, rngFor(outcome.state))) : settled;
+    // Any write records that every input up to `cut` is now in the state (kept across
+    // engine steps that rebuild the state, such as undo).
+    const target =
+      stepped === loaded ? loaded : withFoldedThrough(Object.assign({}, stepped, { [FOLDED_KEY]: foldedThrough(loaded) }) as GameState, cut);
     // A lagging-only read writes when its step changed something, or the store is well behind.
     const skipWrite =
-      opts?.readOnly && opts.persist === 'lagging' && (!outcome.ok || outcome.state === settled) && !lagsBehind(loaded, inputs, cut - PERSIST_LAG_MS);
+      opts?.readOnly && opts.persist === 'lagging' && (!outcome.ok || outcome.state === settled) && !lagsBehind(loaded, unfolded(loaded, inputs), cut - PERSIST_LAG_MS);
     if (target !== loaded && !skipWrite) {
-      const v = await store.casSession(sessionId, stored.version, target);
+      const v = await store.casSession(sessionId, stored.version, target, meta.inputsRev);
       if (v === null) {
         if (!opts?.readOnly || !outcome.ok) continue;
       } else {
@@ -243,14 +277,35 @@ export function mutateSession(
   );
 }
 
-/** A view's poll cursor: state rev plus inputs rev (both monotonic, so the sum is too). */
+/**
+ * The poll cursor: inputsRev * CURSOR_SPAN + rev. inputs_rev only grows, so any new
+ * input moves the cursor up whatever the fold did to rev; with inputs_rev unchanged,
+ * the live rev only grows (persisting a fold or a deadline never lowers it). A plain
+ * sum could repeat: one more input (+1) and one fewer fold (-1) gave the same number
+ * for different content. Fast paths compare the same composition of stored values.
+ */
+export const CURSOR_SPAN = 1_000_000;
+
+export function cursorOf(rev: number, inputsRev: number): number {
+  return inputsRev * CURSOR_SPAN + rev;
+}
+
 export function viewRev(state: GameState, inputsRev: number): number {
-  return state.rev + inputsRev;
+  return cursorOf(state.rev, inputsRev);
 }
 
 /** Returns a copy of a view with the combined poll cursor. */
 export function withViewRev<V extends { rev: number }>(view: V, state: GameState, inputsRev: number): V {
   return { ...view, rev: viewRev(state, inputsRev) };
+}
+
+/**
+ * Whether a computed view with cursor `rev` may be answered as "unchanged" for `since`.
+ * Never in bot sessions: bots act inside tick with randomness, so two computations of
+ * the same cursor can differ.
+ */
+export function unchangedOk(since: number | null, rev: number, state: GameState): boolean {
+  return since !== null && since === rev && !presenceInState(state);
 }
 
 /**

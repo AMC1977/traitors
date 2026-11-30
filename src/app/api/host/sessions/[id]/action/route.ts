@@ -14,6 +14,11 @@ export const runtime = 'nodejs';
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** After a deadline, how long a host step waits for taps that arrived before it to be saved. */
+const HOST_DEADLINE_SETTLE_MS = 1500;
+/** Short settle before a host step during a timed step. */
+const HOST_STEP_SETTLE_MS = 250;
+
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
     const arrivedAt = Date.now();
@@ -43,6 +48,23 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     }
     const questionSets = questionSetsMap(STARTER_SET, extraSet);
 
+    // Let taps that arrived before this click land first, so they count rather than
+    // being refused by the post-save check. Two cases:
+    // - a deadline passed within the last moments: wait until every input that arrived
+    //   before it has had time to be saved;
+    // - a step action during play (next, end now, ...): a short settle.
+    if (STEP_ACTIONS.has(hostAction.type)) {
+      const meta = await store.getSessionMeta(id);
+      let waitMs = 0;
+      if (meta?.wakeAt && meta.wakeAt > 0 && meta.wakeAt <= arrivedAt && arrivedAt - meta.wakeAt < HOST_DEADLINE_SETTLE_MS) {
+        waitMs = HOST_DEADLINE_SETTLE_MS - (arrivedAt - meta.wakeAt);
+      }
+      if (meta?.wakeAt !== null && meta?.wakeAt !== undefined) waitMs = Math.max(waitMs, HOST_STEP_SETTLE_MS);
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    }
+
+    // The action takes effect when it runs (after any settle wait).
+    const effectiveAt = Math.max(arrivedAt, Date.now());
     const { live, inputsRev, now, extra } = await runSession<boolean>(
       id,
       (s, t) => {
@@ -55,7 +77,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
         return r.ok ? { ok: true, state: r.state, extra: false } : r;
       },
       store,
-      { now: arrivedAt, forceSync: true, persistTo: 'now' },
+      { now: effectiveAt, forceSync: true, persistTo: 'now' },
     );
     // `stale: true` = ignored because the game had already moved past `expectSeq`.
     const res: HostActionResponse & { stale?: true } = {

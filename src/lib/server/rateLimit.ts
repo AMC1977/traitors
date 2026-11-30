@@ -1,13 +1,17 @@
 /**
  * The client IP as set by the platform, never a client-supplied value.
- * Vercel sets `x-real-ip` and APPENDS the connecting address as the last hop of
- * `x-vercel-forwarded-for` / `x-forwarded-for`; earlier entries can be forged by
- * the client, so only the last hop is used.
+ * - On Vercel (process.env.VERCEL), the platform always sets `x-real-ip` (and
+ *   `x-vercel-forwarded-for`); a client-supplied `x-forwarded-for` is ignored.
+ * - Elsewhere: `x-real-ip` from a trusted reverse proxy, else the LAST hop of
+ *   `x-forwarded-for` (the one the nearest proxy appended). Next.js route handlers
+ *   do not expose the socket address, so with no proxy headers at all every client
+ *   shares the 'unknown' bucket; put a reverse proxy in front when self-hosting.
  */
 export function clientIp(req: Request): string {
   const real = req.headers.get('x-real-ip')?.trim();
   if (real) return real;
-  for (const h of ['x-vercel-forwarded-for', 'x-forwarded-for']) {
+  const headers = process.env.VERCEL ? ['x-vercel-forwarded-for'] : ['x-vercel-forwarded-for', 'x-forwarded-for'];
+  for (const h of headers) {
     const v = req.headers.get(h);
     if (v) {
       const hops = v.split(',').map((x) => x.trim()).filter(Boolean);
