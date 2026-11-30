@@ -7,6 +7,8 @@ import { FileStore } from '@/lib/store/file';
 import { ConfigError, computeWakeAt, getStore, isDuplicateKeyError, resolveStoreConfig, type ServerStore } from '@/lib/store';
 import { ApiFailure } from '@/lib/server/http';
 import { runSession } from '@/lib/server/session';
+import { isTransient, readOnce } from '@/lib/store/supabase';
+import { vi } from 'vitest';
 
 const roots: string[] = [];
 function tempDir(): string {
@@ -309,7 +311,7 @@ describe('FileStore cheap columns and presence', () => {
     const store = new FileStore(tempDir());
     const st = fakeState('s_a', 'ABCDE', 'scr_a');
     await store.createSession(st);
-    expect(await store.getSessionMeta('s_a')).toEqual({ rev: 1, wakeAt: null, screenSeenAt: null });
+    expect(await store.getSessionMeta('s_a')).toEqual({ version: 1, rev: 1, wakeAt: null, screenSeenAt: null });
     const timed: GameState = {
       ...st,
       rev: 7,
@@ -320,7 +322,7 @@ describe('FileStore cheap columns and presence', () => {
       },
     };
     await store.casSession('s_a', 1, timed);
-    expect(await store.getSessionMeta('s_a')).toEqual({ rev: 7, wakeAt: 40_100, screenSeenAt: null });
+    expect(await store.getSessionMeta('s_a')).toEqual({ version: 2, rev: 7, wakeAt: 40_100, screenSeenAt: null });
     expect((await store.listSessions())[0]).toMatchObject({ id: 's_a', status: 'in_game', phase: 'QUESTION_DISCUSS' });
     // Paused or waiting: nothing changes until an action.
     expect(computeWakeAt({ ...timed, phase: { ...timed.phase!, pausedAt: 200 } })).toBeNull();
@@ -345,5 +347,60 @@ describe('FileStore cheap columns and presence', () => {
     // A CAS keeps the screen presence column.
     await store.casSession('s_a', 1, fakeState('s_a', 'ABCDE', 'scr_a'));
     expect((await store.getSessionMeta('s_a'))!.screenSeenAt).toBe(6000);
+  });
+});
+
+describe('token sync convergence and best-effort sync', () => {
+  it('a stale sync cannot delete a newer token or write back an older device', async () => {
+    const store = new FileStore(tempDir());
+    await store.syncPlayerTokens('s_a', [{ token: 'a', playerId: 'p_1', deviceId: 'dev-old' }], 3);
+    // Newer state (v5): device changed, new player added.
+    await store.syncPlayerTokens('s_a', [
+      { token: 'a', playerId: 'p_1', deviceId: 'dev-new' },
+      { token: 'b', playerId: 'p_2', deviceId: null },
+    ], 5);
+    // A slow sync from v4 lands last.
+    await store.syncPlayerTokens('s_a', [{ token: 'a', playerId: 'p_1', deviceId: 'dev-old' }], 4);
+    expect((await store.findPlayerByToken('a'))!.deviceId).toBe('dev-new');
+    expect(await store.findPlayerByToken('b')).not.toBeNull();
+    // A newer state that removed p_2 does delete it.
+    await store.syncPlayerTokens('s_a', [{ token: 'a', playerId: 'p_1', deviceId: 'dev-new' }], 6);
+    expect(await store.findPlayerByToken('b')).toBeNull();
+  });
+
+  it('a failed token sync after a committed write is not reported as a failure', async () => {
+    const inner = new FileStore(tempDir());
+    await inner.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    vi.spyOn(inner, 'syncPlayerTokens').mockRejectedValueOnce(new Error('network blip'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await runSession('s_a', () => ({ ok: true, state: fakeState('s_a', 'ABCDE', 'scr_a', [['p_1', 'tok']]), extra: 1 }), inner);
+    expect(r.state.version).toBe(2);
+    expect((await inner.getSession('s_a'))!.version).toBe(2);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('Supabase read retry helpers', () => {
+  it('classifies transient errors', () => {
+    expect(isTransient(null)).toBe(false);
+    expect(isTransient({ message: 'TypeError: fetch failed' })).toBe(true);
+    expect(isTransient({ message: 'x', code: '23505' }, 409)).toBe(false);
+    expect(isTransient({ message: 'x', code: 'PGRST116' }, 406)).toBe(false);
+    expect(isTransient({ message: 'x', code: '08006' }, 400)).toBe(true);
+    expect(isTransient({ message: 'bad gateway', code: 'X' }, 502)).toBe(true);
+  });
+
+  it('retries a read once on a transient error, not on a SQL error', async () => {
+    let n = 0;
+    const flakyRead = () => Promise.resolve(n++ === 0 ? { error: { message: 'fetch failed' }, data: null } : { error: null, data: 42 });
+    expect((await readOnce(flakyRead)).data).toBe(42);
+    expect(n).toBe(2);
+    let m = 0;
+    const sqlErr = () => Promise.resolve((m++, { error: { message: 'bad', code: '42P01' }, status: 404, data: null }));
+    expect((await readOnce(sqlErr)).error?.code).toBe('42P01');
+    expect(m).toBe(1);
+    let k = 0;
+    const throws = () => (k++ === 0 ? Promise.reject(new Error('socket hang up')) : Promise.resolve({ error: null, data: 'ok' }));
+    expect((await readOnce(throws)).data).toBe('ok');
   });
 });

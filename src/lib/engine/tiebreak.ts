@@ -30,8 +30,50 @@ export function partyKey(e: LeaderboardEntry): string {
   return e.kind === 'team' ? `team:${e.teamId}` : `traitor:${e.playerId}`;
 }
 
-export function pickBankQuestion(rng: Rng): TiebreakQuestion {
-  return { ...TIEBREAK_QUESTIONS[randInt(rng, TIEBREAK_QUESTIONS.length)] };
+/** Every number written in a string ("1,843", "3.8", "61 miles" -> 1843, 3.8, 61). */
+export function numbersIn(text: string | null | undefined): number[] {
+  if (!text) return [];
+  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((m) => Number(m.replace(/,/g, ''))).filter((n) => Number.isFinite(n));
+}
+
+/** Numbers appearing in the session's 11 questions (text, options, fun facts). */
+export function sessionNumbers(s: GameState): Set<number> {
+  const out = new Set<number>();
+  const byId = new Map(s.questionPool.map((q) => [q.id, q] as const));
+  const texts: (string | null)[] = [];
+  if (s.playQuestions && s.status !== 'setup') {
+    for (const q of s.playQuestions) texts.push(q.text, ...q.options, q.funFact);
+  } else {
+    for (const id of s.slots) {
+      const q = id ? byId.get(id) : undefined;
+      if (q) texts.push(q.text, ...q.options, q.funFact);
+    }
+  }
+  for (const t of texts) for (const n of numbersIn(t)) out.add(n);
+  return out;
+}
+
+/** True when the tie-break answer appears as a number in one of the session's questions. */
+export function overlapsSession(s: GameState, q: TiebreakQuestion): boolean {
+  return sessionNumbers(s).has(q.answer);
+}
+
+function usableBank(s: GameState, excludeIds: string[] = []): TiebreakQuestion[] {
+  const nums = sessionNumbers(s);
+  const ok = TIEBREAK_QUESTIONS.filter((q) => !excludeIds.includes(q.id) && !nums.has(q.answer));
+  return ok.length ? ok : TIEBREAK_QUESTIONS.filter((q) => !excludeIds.includes(q.id));
+}
+
+/** A random bank question whose answer does not appear in the session's questions. */
+export function pickBankQuestion(rng: Rng, s?: GameState): TiebreakQuestion {
+  const bank = s ? usableBank(s) : TIEBREAK_QUESTIONS;
+  return { ...bank[randInt(rng, bank.length)] };
+}
+
+/** Deterministic non-overlapping pick (used when the engine needs a question without an rng). */
+function hashedBankQuestion(s: GameState, salt: string, excludeIds: string[] = []): TiebreakQuestion {
+  const bank = usableBank(s, excludeIds);
+  return { ...bank[hash32(`${s.botSeed}:${salt}`) % bank.length] };
 }
 
 export function bankQuestion(id: string): TiebreakQuestion | null {
@@ -45,9 +87,10 @@ export function buildTiebreak(s: GameState, fr: FinalResults): TiebreakState | n
 }
 
 /** Number tie-break among the given (tied) entries; null when fewer than two. */
-export function buildTiebreakFor(s: GameState, tied: LeaderboardEntry[]): TiebreakState | null {
+export function buildTiebreakFor(s: GameState, tied: LeaderboardEntry[], usedQuestionIds: string[] = []): TiebreakState | null {
   if (tied.length < 2) return null;
-  const question = s.tiebreakQuestion ?? { ...TIEBREAK_QUESTIONS[hash32(`${s.botSeed}:tiebreak`) % TIEBREAK_QUESTIONS.length] };
+  const preset = s.tiebreakQuestion && !usedQuestionIds.includes(s.tiebreakQuestion.id) ? s.tiebreakQuestion : null;
+  const question = preset ?? hashedBankQuestion(s, `tiebreak:${usedQuestionIds.length}`, usedQuestionIds);
   return {
     question: { ...question },
     parties: tied.map((e) => ({
@@ -107,8 +150,14 @@ export function resolveTiebreak(s: GameState): void {
   tb.results = results;
   const withGuess = results.filter((r) => r.distance != null);
   let winners: TiebreakPartyResult[];
-  if (withGuess.length === 0) {
+  if (results.length <= 1) {
+    // Everyone else left: the remaining party wins outright.
     winners = results;
+  } else if (withGuess.length === 0) {
+    // Nobody guessed: nobody in the tie wins; the crown passes to the next entry.
+    passCrown(s, tb);
+    applyTiebreakWinners(s);
+    return;
   } else {
     const best = Math.min(...withGuess.map((r) => r.distance!));
     winners = withGuess.filter((r) => r.distance === best);
@@ -121,12 +170,27 @@ export function resolveTiebreak(s: GameState): void {
   applyTiebreakWinners(s);
 }
 
-function applyTiebreakWinners(s: GameState): void {
+/** The tied parties all failed to guess: the next entry (or a new tie-break among a tied next place) takes the crown. */
+function passCrown(s: GameState, tb: TiebreakState): void {
+  const fr = s.finalResults!;
+  const tiedKeys = new Set(tb.parties.map((p) => p.key));
+  const rest = fr.leaderboard.filter((e) => !tiedKeys.has(partyKey(e)));
+  tb.winnerKeys = [];
+  tb.crownPassedTo = null;
+  tb.next = null;
+  if (rest.length === 0) return;
+  const top = rest.filter((e) => e.points.num * rest[0].points.den === rest[0].points.num * e.points.den);
+  tb.crownPassedTo = top.map((e) => e.label);
+  if (top.length === 1) tb.winnerKeys = [partyKey(top[0])];
+  else tb.next = buildTiebreakFor(s, top, [tb.question.id]);
+}
+
+export function applyTiebreakWinners(s: GameState): void {
   const fr = s.finalResults;
   const keys = s.tiebreak?.winnerKeys;
   if (!fr || !keys) return;
-  // Only the entries that took part can win (after a split-or-steal crown pass, stealers may share rank 1 at 0).
-  for (const e of fr.leaderboard) e.winner = e.rank === 1 && keys.includes(partyKey(e));
+  // Only the named entries win (a crown pass can go to an entry below the tied ones).
+  for (const e of fr.leaderboard) e.winner = keys.includes(partyKey(e));
   for (const pr of fr.players) {
     const e = fr.leaderboard.find((x) => (x.kind === 'team' ? x.memberIds.includes(pr.playerId) : x.playerId === pr.playerId));
     pr.won = e ? e.winner : false;

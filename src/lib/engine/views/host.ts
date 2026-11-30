@@ -4,7 +4,7 @@ import { DEFAULT_RULES_TEMPLATE } from '@/lib/rules';
 import { TIEBREAK_QUESTIONS } from '@/lib/questions/tiebreak';
 import { eligibleGuessers } from '../tiebreak';
 import { eligibleChoosers } from '../splitsteal';
-import { canUndo } from '../actions';
+import { canUndo, undoStatus } from '../actions';
 import { coach } from '../coach';
 import { display } from '../fraction';
 import { describeNext } from '../phases';
@@ -227,9 +227,12 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
         createdAt: j.createdAt,
         status: j.status,
         decidedAt: j.decidedAt,
+        deviceLabel: j.deviceLabel ?? null,
+        seenBefore: j.seenBefore ?? false,
       })),
     nextLabel: describeNext(state),
     canUndo: canUndo(state),
+    undoBlockedReason: undoStatus(state).reason,
     canPause: timed && ph!.pausedAt == null && !ph!.waitingForHost,
     canResume: state.status === 'in_game' && ph != null && ph.pausedAt != null,
     publishCheck: publishCheck(state),

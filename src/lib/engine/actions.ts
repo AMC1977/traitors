@@ -10,8 +10,8 @@ import type {
 import { STARTER_SET } from '@/lib/questions/starter';
 import { computeFix, nominalRunSeconds } from './coach/projection';
 import { advance, undoCutoffs } from './phases';
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordSplitStealChoice, recordTiebreakGuess, recordVote } from './playerActions';
-import { bankQuestion, pickBankQuestion } from './tiebreak';
+import { applyOne } from './inputs';
+import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
 import { appointReplacement, openLobby, publish, redrawRoles, unpublish } from './publish';
 import {
   addPlayer,
@@ -39,6 +39,15 @@ import { PRESENCE_WRITE_MS, QUICK_REHEARSAL_SETTINGS } from './defaults';
 import { addLog, bail, bump, clone, EngineError, fail, listText, ok, playerById } from './util';
 
 const MAX_PENDING_PER_PLAYER = 3;
+const MAX_PENDING_PER_SESSION = 20;
+const MAX_KNOWN_DEVICES = 200;
+
+/** Remember a device id that has been active for some player (JoinRequest.seenBefore). */
+function rememberDevice(s: GameState, deviceId: string): void {
+  const known = s.knownDeviceIds ?? [];
+  if (known.includes(deviceId)) return;
+  s.knownDeviceIds = [...known, deviceId].slice(-MAX_KNOWN_DEVICES);
+}
 
 function guard(fn: () => GameState): EngineResult {
   try {
@@ -53,11 +62,30 @@ function guard(fn: () => GameState): EngineResult {
 // Undo
 // ---------------------------------------------------------------------------
 
-/** True when an action in the current phase is not part of the undo snapshot. */
+/** Phases whose entry (or first beat) shows something new to the room; undo from them is refused. */
+const REVEAL_PHASES = ['QUESTION_REVEAL', 'TABLE_REVEAL', 'FINAL_DECISION_REVEAL', 'FINALE', 'TIEBREAK_REVEAL', 'SPLITSTEAL_REVEAL'];
+
+/** Whether undo is possible now, and if not, a reason the console can show. */
+export function undoStatus(s: GameState): { ok: boolean; reason: string | null } {
+  const ph = s.phase;
+  if (s.status !== 'in_game' || !ph || ph.phase === 'ENDED') return { ok: false, reason: 'Undo is only available during the game.' };
+  if (!s.undo) return { ok: false, reason: 'Nothing to undo: undo goes back one step only.' };
+  if (REVEAL_PHASES.includes(ph.phase)) {
+    return { ok: false, reason: 'The room has already seen a reveal in this step, so it cannot be undone.' };
+  }
+  if (!canUndoInputs(s)) return { ok: false, reason: 'Answers, votes or choices have already arrived in this step.' };
+  return { ok: true, reason: null };
+}
+
 export function canUndo(s: GameState): boolean {
+  return undoStatus(s).ok;
+}
+
+/** True when no action in the current phase is missing from the undo snapshot. */
+function canUndoInputs(s: GameState): boolean {
   const u = s.undo;
   const ph = s.phase;
-  if (!u || !ph || s.status !== 'in_game' || ph.phase === 'ENDED') return false;
+  if (!u || !ph) return false;
   const since = ph.enteredAt;
   const snap = u.state;
   const { fromQ, fromT } = undoCutoffs(snap);
@@ -126,6 +154,11 @@ function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
     }
   }
   for (const c of cur.players) if (!r.players.some((p) => p.id === c.id)) r.players.push(c);
+  // Players removed since the snapshot stay out of the jury.
+  const removed = new Set(r.players.filter((p) => p.status === 'removed').map((p) => p.id));
+  r.juryPicks = r.juryPicks
+    .filter((j) => !removed.has(j.juryPlayerId))
+    .map((j) => ({ ...j, suspectIds: j.suspectIds.filter((id) => !removed.has(id)) }));
   const ph = r.phase!;
   if (ph.endsAt == null) {
     ph.startedAt = now;
@@ -307,7 +340,8 @@ function hostDispatch(
       return s;
     }
     case 'undo': {
-      if (!canUndo(s)) bail('wrong_phase', 'Nothing to undo: actions have already arrived in this phase');
+      const us = undoStatus(s);
+      if (!us.ok) bail('wrong_phase', us.reason ?? 'Nothing to undo');
       return restoreUndo(s, now, ctx);
     }
     case 'approve_rejoin':
@@ -323,6 +357,7 @@ function hostDispatch(
         if (!p || p.status === 'removed') bail('not_allowed', 'That player has been removed');
         req.status = 'approved';
         p.activeDeviceId = req.deviceId;
+        rememberDevice(s, req.deviceId);
         p.joinedAt = p.joinedAt ?? now;
       }
       addLog(s, now, action.type, ctx.actor, { requestId: req.id, playerId: req.playerId });
@@ -385,8 +420,9 @@ function hostDispatch(
     }
     case 'pick_tiebreak_question': {
       if (s.status !== 'setup') bail('wrong_status', 'The tie-break question is locked once the briefings are published');
-      const q = action.questionId != null ? bankQuestion(action.questionId) : pickBankQuestion(ctx.rng);
+      const q = action.questionId != null ? bankQuestion(action.questionId) : pickBankQuestion(ctx.rng, s);
       if (!q) bail('not_found', 'No such tie-break question');
+      if (overlapsSession(s, q)) bail('validation', `The answer ${q.answer} appears in one of this session's questions; pick another`);
       s.tiebreakQuestion = q;
       addLog(s, now, 'pick_tiebreak_question', ctx.actor, { questionId: q.id });
       return s;
@@ -434,46 +470,11 @@ export function applyPlayerAction(
   ctx: EngineCtx,
 ): EngineResult {
   if (action == null || typeof action !== 'object') return fail('bad_request', 'Missing action');
-  return guard(() => {
-    const s = clone(state);
-    const p = playerById(s, playerId);
-    if (!p) bail('not_found', 'No such player');
-    if (p.activeDeviceId != null && deviceId !== p.activeDeviceId) bail('moved', 'This player is now on another device');
-    if (p.status === 'removed') bail('not_allowed', 'You have been removed from the game');
-    const actor = `player:${p.id}` as const;
-    // A simulated player's own phone took over: the bot must never overwrite a human choice.
-    if (p.isBot && p.autoPlay !== false) {
-      p.autoPlay = false;
-      addLog(s, ctx.now, 'auto_play_off', actor, { playerId: p.id });
-    }
-    switch (action.type) {
-      case 'confirm_role':
-        recordConfirm(s, p, ctx.now, actor);
-        break;
-      case 'answer':
-        recordAnswer(s, p, action.questionIndex, action.option, ctx.now, actor);
-        break;
-      case 'vote':
-        recordVote(s, p, action.table, action.stage, action.target, ctx.now, actor);
-        break;
-      case 'final_decision':
-        recordDecision(s, p, action.choice, ctx.now, actor);
-        break;
-      case 'jury_picks':
-        recordJuryPicks(s, p, action.suspectIds, ctx.now, actor);
-        break;
-      case 'tiebreak_guess':
-        recordTiebreakGuess(s, p, action.value, ctx.now, actor);
-        break;
-      case 'split_steal_choice':
-        recordSplitStealChoice(s, p, action.choice, ctx.now, actor);
-        break;
-      default:
-        bail('bad_request', 'Unknown action');
-    }
-    bump(s, ctx.now);
-    return s;
-  });
+  const p = state.players.find((x) => x.id === playerId);
+  if (!p) return fail('not_found', 'No such player');
+  if (p.activeDeviceId != null && deviceId !== p.activeDeviceId) return fail('moved', 'This player is now on another device');
+  // Same rules as the inputs path (validateInput + applyInputs), in one step.
+  return applyOne(state, playerId, action, ctx.now);
 }
 
 // ---------------------------------------------------------------------------
@@ -487,6 +488,7 @@ export function claimDevice(state: GameState, playerId: string, deviceId: string
     const p = playerById(s, playerId);
     if (!p) bail('not_found', 'No such player');
     p.activeDeviceId = deviceId;
+    rememberDevice(s, deviceId);
     p.joinedAt = p.joinedAt ?? ctx.now;
     p.lastSeenAt = ctx.now;
     if (s.status === 'published') p.briefingOpenedAt = p.briefingOpenedAt ?? ctx.now;
@@ -501,6 +503,7 @@ export function createJoinRequest(
   playerId: string,
   deviceId: string,
   ctx: EngineCtx,
+  deviceLabel: string | null = null,
 ): { result: EngineResult; requestId?: string; secret?: string } {
   let requestId: string | undefined;
   let secret: string | undefined;
@@ -511,15 +514,32 @@ export function createJoinRequest(
     const p = playerById(s, playerId);
     if (!p) bail('not_found', 'No such player');
     if (p.status === 'removed') bail('not_allowed', 'That player has been removed');
-    // Keep earlier pending requests for the host to choose from; at most 3 per player.
-    const pending = s.joinRequests.filter((j) => j.playerId === playerId && j.status === 'pending');
-    for (const j of pending.slice(0, Math.max(0, pending.length - (MAX_PENDING_PER_PLAYER - 1)))) {
-      j.status = 'rejected';
-      j.decidedAt = ctx.now;
-    }
+    const expire = (list: typeof s.joinRequests, keep: number) => {
+      for (const j of list.slice(0, Math.max(0, list.length - keep))) {
+        j.status = 'expired';
+        j.decidedAt = ctx.now;
+      }
+    };
+    const pendingNow = () => s.joinRequests.filter((j) => j.status === 'pending');
+    // One pending request per device; up to 3 per player (the host chooses); 20 per session.
+    expire(pendingNow().filter((j) => j.deviceId === deviceId), 0);
+    expire(pendingNow().filter((j) => j.playerId === playerId), MAX_PENDING_PER_PLAYER - 1);
+    expire(pendingNow(), MAX_PENDING_PER_SESSION - 1);
+    const label = typeof deviceLabel === 'string' && deviceLabel.trim() !== '' ? deviceLabel.trim().slice(0, 80) : null;
+    const seenBefore = (s.knownDeviceIds ?? []).includes(deviceId) || s.players.some((x) => x.activeDeviceId === deviceId);
     requestId = ctx.newId('j');
     secret = ctx.newToken();
-    s.joinRequests.push({ id: requestId, secret, playerId, deviceId, createdAt: ctx.now, status: 'pending', decidedAt: null });
+    s.joinRequests.push({
+      id: requestId,
+      secret,
+      playerId,
+      deviceId,
+      createdAt: ctx.now,
+      status: 'pending',
+      decidedAt: null,
+      deviceLabel: label,
+      seenBefore,
+    });
     addLog(s, ctx.now, 'join_request', 'system', { playerId, requestId });
     bump(s, ctx.now);
     return s;

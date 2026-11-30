@@ -106,7 +106,8 @@ export function runTick(s: GameState, now: Ms, rng?: Rng, skipBotsOnce = false):
         }
         break;
       }
-      advance(s, ph.endsAt, 'system');
+      // A step that sat waiting for the host never replays from its old endsAt.
+      advance(s, ph.waitingForHost ? Math.max(ph.endsAt, now) : ph.endsAt, 'system');
       changed = true;
       continue;
     }

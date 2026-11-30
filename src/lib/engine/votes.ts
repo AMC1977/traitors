@@ -40,6 +40,7 @@ export function setVoteOptions(s: GameState, t: TableNo): void {
   if (!rec) return;
   for (const tt of rec.teams) {
     if (!tt.voting) continue;
+    if (dropBelowFloor(s, tt)) continue;
     const ids = livingMembers(s, tt.teamId).map((p) => p.id);
     tt.options = t === 3 ? ids : [...ids, NOBODY];
   }
@@ -71,6 +72,23 @@ export function tally(s: GameState, t: TableNo, stage: VoteStage, tt: TeamTable)
   return options.map((o) => ({ target: o, votes: counts.get(o) ?? 0 }));
 }
 
+/** The two-living floor, rechecked whenever a vote opens or closes: such a team stops voting. */
+function dropBelowFloor(s: GameState, tt: TeamTable): boolean {
+  if (livingMembers(s, tt.teamId).length >= 3) return false;
+  tt.voting = false;
+  tt.skipReason = 'two_left';
+  tt.revoteOptions = null;
+  tt.outcome = null;
+  return true;
+}
+
+/** Nobody is ever banished with zero votes. */
+function outcomeFor(top: VoteTarget, entries: TallyEntry[], reason: 'most_votes' | 'tie_after_revote'): TeamTable['outcome'] {
+  const votes = entries.find((e) => e.target === top)?.votes ?? 0;
+  if (top === NOBODY || votes === 0) return { kind: 'nobody', reason };
+  return { kind: 'banish', playerId: top };
+}
+
 function tops(entries: TallyEntry[]): VoteTarget[] {
   if (entries.length === 0) return [NOBODY];
   const max = Math.max(...entries.map((e) => e.votes));
@@ -86,9 +104,10 @@ export function resolveMain(s: GameState, t: TableNo): boolean {
     if (!tt.voting) continue;
     const entries = tally(s, t, 'main', tt);
     tt.mainTally = entries;
+    if (dropBelowFloor(s, tt)) continue;
     const top = tops(entries);
     if (top.length === 1) {
-      tt.outcome = top[0] === NOBODY ? { kind: 'nobody', reason: 'most_votes' } : { kind: 'banish', playerId: top[0] };
+      tt.outcome = outcomeFor(top[0], entries, 'most_votes');
       tt.revoteOptions = null;
     } else {
       tt.revoteOptions = top;
@@ -106,9 +125,11 @@ export function resolveRevote(s: GameState, t: TableNo): void {
     if (!isRevoting(tt) || tt.outcome != null) continue;
     const entries = tally(s, t, 'revote', tt);
     tt.revoteTally = entries;
+    if (dropBelowFloor(s, tt)) continue;
     const top = tops(entries);
     if (top.length === 1) {
-      tt.outcome = top[0] === NOBODY ? { kind: 'nobody', reason: 'most_votes' } : { kind: 'banish', playerId: top[0] };
+      // A revote that collapses to one option nobody voted for is still a tie: nobody.
+      tt.outcome = outcomeFor(top[0], entries, entries.every((e) => e.votes === 0) ? 'tie_after_revote' : 'most_votes');
     } else {
       tt.outcome = { kind: 'nobody', reason: 'tie_after_revote' };
     }
@@ -122,6 +143,12 @@ export function resolveFinalDecisions(s: GameState): void {
   for (const tt of rec.teams) {
     if (!tt.eligible) continue;
     const living = livingMembers(s, tt.teamId);
+    if (living.length < 3) {
+      tt.voting = false;
+      tt.skipReason = 'two_left';
+      tt.finalChoice = null;
+      continue;
+    }
     const ids = new Set(living.map((p) => p.id));
     const banish = s.finalDecisions.filter((d) => ids.has(d.playerId) && d.choice === 'banish').length;
     tt.finalBanishCount = banish;

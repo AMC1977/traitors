@@ -85,22 +85,21 @@ describe('pause and undo never skip a phase', () => {
     pauseActResume(g, () => g.s.players.forEach((p) => g.act(p.name, { type: 'final_decision', choice: 'end' })), 'FINAL_DECISION_REVEAL', 12);
   });
 
-  it('undo after an early exit, resume later: the reveal is shown again in full', () => {
+  it('undo after early-exit answers, resume later: the next phase is shown again in full', () => {
     const g = Game.start(8);
-    g.toPhase('QUESTION_ANSWER', 0);
-    g.s.players.forEach((p) => g.answer(p.name, true));
+    g.toPhase('ROLES');
+    g.s.players.forEach((p) => g.act(p.name, { type: 'confirm_role' }));
     g.wait(100);
-    expect(g.phase).toBe('QUESTION_REVEAL');
+    expect(g.phase).toBe('NEXT_UP');
     g.host({ type: 'undo' });
-    expect(g.phase).toBe('QUESTION_ANSWER');
+    expect(g.phase).toBe('ROLES');
     g.wait(30_000);
-    expect(g.phase).toBe('QUESTION_ANSWER');
+    expect(g.phase).toBe('ROLES');
     g.host({ type: 'resume' });
     const resumedAt = g.ctx.now;
     g.wait(1000);
-    expect(g.phase).toBe('QUESTION_REVEAL');
-    expect(g.s.phase!.questionIndex).toBe(0);
-    expect(g.s.phase!.endsAt! - resumedAt).toBe(15_000);
+    expect(g.phase).toBe('NEXT_UP');
+    expect(g.s.phase!.endsAt! - resumedAt).toBe(5_000);
   });
 
   it('undo with time left, resumed much later, gets its remaining time from the resume', () => {

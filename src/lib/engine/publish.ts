@@ -125,7 +125,7 @@ export function publish(s: GameState, ctx: EngineCtx): void {
       questionsChanged: revision > 1,
     };
   }
-  if (s.tiebreakQuestion == null) s.tiebreakQuestion = pickBankQuestion(ctx.rng);
+  if (s.tiebreakQuestion == null) s.tiebreakQuestion = pickBankQuestion(ctx.rng, s);
   s.status = 'published';
   addLog(s, ctx.now, 'publish', ctx.actor, { revision: s.publish.revision, drew: !rolesExist });
 }
@@ -169,7 +169,11 @@ export function appointReplacement(s: GameState, playerId: string | undefined, c
   chosen.role = 'traitor';
   chosen.replacementTraitor = true;
   chosen.roleConfirmedAt = null;
-  if (s.status === 'in_game' && s.publicTraitorCount != null) s.publicTraitorCount += 1;
+  if (s.status === 'in_game' && s.publicTraitorCount != null) {
+    // The public count never exceeds the traitors actually in play (a replacement for a leaver keeps it).
+    const inPlay = nonRemoved(s).filter((p) => p.role === 'traitor').length;
+    s.publicTraitorCount = Math.max(s.publicTraitorCount, inPlay);
+  }
   addLog(s, ctx.now, 'appoint_replacement_traitor', ctx.actor, { playerId: chosen.id });
   return chosen;
 }

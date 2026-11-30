@@ -22,6 +22,8 @@ import * as rules from '@/app/api/rules/route';
 import * as rulesByCode from '@/app/api/rules/[code]/route';
 import { getStore } from '@/lib/store';
 import { loginLimitConfig, resetLoginLimits } from '@/lib/server/loginLimit';
+import { deviceLabel, resetJoinLimits } from '@/lib/server/joinLimit';
+import { FileStore } from '@/lib/store/file';
 
 const BASE = 'http://localhost';
 const PASS = 'correct-horse';
@@ -43,6 +45,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   resetLoginLimits();
+  resetJoinLimits();
 });
 
 function params<T>(p: T): { params: Promise<T> } {
@@ -443,13 +446,11 @@ describe('cheap polling, presence and deadline retries', () => {
     expect(getSession).not.toHaveBeenCalled();
     expect(cas).not.toHaveBeenCalled();
 
-    // A change makes the next poll take the slow path.
-    getSession.mockClear();
+    // A change makes the next poll build a full view (from this instance's cache).
     await hostAct(cookie, id, { type: 'rename_session', name: 'Changed' });
-    getSession.mockClear();
     const after = await playerGet(tok, { since: rev });
     expect(after.json.kind).toBe('player');
-    expect(getSession).toHaveBeenCalled();
+    expect(after.json.sessionName).toBe('Changed');
   });
 
   it('presence writes go to the token row, never bump rev or rewrite the state', async () => {
@@ -549,7 +550,9 @@ describe('device takeover with a stale token row', () => {
     expect((await claim('dev-A')).status).toBe(200);
     const store = getStore();
     vi.spyOn(store, 'syncPlayerTokens').mockRejectedValueOnce(new Error('network blip'));
-    expect((await claim('dev-B')).status).toBe(500); // state saved, row still says dev-A
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The claim committed, so it is reported as a success even though the row sync failed.
+    expect((await claim('dev-B')).status).toBe(200);
     vi.restoreAllMocks();
     expect((await getStore().findPlayerByToken(tok))!.deviceId).toBe('dev-A');
     expect((await getStore().getSession(id))!.state.players.find((p) => p.token === tok)!.activeDeviceId).toBe('dev-B');
@@ -582,5 +585,119 @@ describe('device takeover with a stale token row', () => {
     const getSession = vi.spyOn(getStore(), 'getSession');
     expect((await playerGet(tok, { device: 'dev-B', since: rev })).json.unchanged).toBe(true);
     expect(getSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('phase 1 hardening', () => {
+  it('serves full views from the instance cache and dedupes concurrent loads after another instance writes', async () => {
+    const cookie = await loginCookie();
+    const { id, faithful, view } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    const tok = tokenOf(view, faithful[0].id);
+    const store = getStore();
+    const getSession = vi.spyOn(store, 'getSession');
+    // Cached after this instance's own write: a full view needs no state read.
+    expect((await playerGet(tok)).json.kind).toBe('player');
+    expect(getSession).not.toHaveBeenCalled();
+
+    // Another instance (separate store object, same storage) writes a new version.
+    const other = new FileStore(process.env.TRAITORS_DATA_DIR!);
+    const cur = (await other.getSession(id))!;
+    await other.casSession(id, cur.version, { ...cur.state, name: 'From elsewhere', rev: cur.state.rev + 1 });
+    const views = await Promise.all(Array.from({ length: 5 }, () => playerGet(tok)));
+    for (const v of views) expect(v.json.sessionName).toBe('From elsewhere');
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('host GET supports ?since= without reading the state', async () => {
+    const cookie = await loginCookie();
+    const { id } = await publishedSession(cookie);
+    const full = await hostGet(cookie, id);
+    const getSession = vi.spyOn(getStore(), 'getSession');
+    const res = await sessionById.GET(req(`/api/host/sessions/${id}?since=${full.rev}`, { headers: { cookie } }), params({ id }));
+    expect((await body<{ unchanged?: boolean }>(res)).json.unchanged).toBe(true);
+    expect(getSession).not.toHaveBeenCalled();
+    const stale = await sessionById.GET(req(`/api/host/sessions/${id}?since=${full.rev - 1}`, { headers: { cookie } }), params({ id }));
+    expect((await body<HostView>(stale)).json.kind).toBe('host');
+  });
+
+  it('a repeated `next` carrying an old expectSeq is harmless', async () => {
+    const cookie = await loginCookie();
+    const { id } = await publishedSession(cookie);
+    await hostAct(cookie, id, { type: 'open_lobby' });
+    await hostAct(cookie, id, { type: 'start', force: true });
+    const before = await hostGet(cookie, id);
+    expect(before.phase?.phase).toBe('BRIEFING');
+    const seq = before.phase!.seq;
+    const send = async () =>
+      body<{ ok: boolean; stale?: boolean; view: HostView }>(
+        await hostActionRoute.POST(
+          req(`/api/host/sessions/${id}/action`, { body: { action: { type: 'next' }, expectSeq: seq }, headers: { cookie } }),
+          params({ id }),
+        ),
+      );
+    const first = await send();
+    expect(first.json.view.phase?.phase).toBe('ROLES');
+    expect(first.json.stale).toBeUndefined();
+    const second = await send();
+    expect(second.status).toBe(200);
+    expect(second.json.stale).toBe(true);
+    expect(second.json.view.phase?.phase).toBe('ROLES');
+  });
+
+  it('caps body size and long host strings', async () => {
+    const cookie = await loginCookie();
+    const { id } = await publishedSession(cookie);
+    const big = await hostActionRoute.POST(
+      req(`/api/host/sessions/${id}/action`, { body: { action: { type: 'rename_session', name: 'x'.repeat(70_000) } }, headers: { cookie } }),
+      params({ id }),
+    );
+    expect(big.status).toBe(413);
+    expect((await body<{ error: string; message: string }>(big)).json.message).toMatch(/too large/);
+    const longItem = await hostActionRoute.POST(
+      req(`/api/host/sessions/${id}/action`, {
+        body: { action: { type: 'set_rules_template', template: { sections: [{ title: 'T', items: ['y'.repeat(1001)] }] } } },
+        headers: { cookie },
+      }),
+      params({ id }),
+    );
+    expect(longItem.status).toBe(422);
+  });
+
+  it('login lockout keys on the platform IP, not a spoofed first hop, and spares the host cookie', async () => {
+    for (let i = 0; i < 30; i++) {
+      await login.POST(req('/api/host/login', { body: { passcode: 'bad' }, headers: { 'x-forwarded-for': `6.6.6.${i}, 7.7.7.7` } }));
+    }
+    const spoof = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: { 'x-forwarded-for': '1.2.3.4, 7.7.7.7' } }));
+    expect(spoof.status).toBe(401);
+    // x-real-ip wins over forwarded-for.
+    const real = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: { 'x-real-ip': '5.5.5.5', 'x-forwarded-for': '7.7.7.7' } }));
+    expect(real.status).toBe(200);
+    // Same locked IP, but already holding a valid host cookie: never locked out.
+    const cookie = real.headers.get('set-cookie')!.split(';')[0];
+    const withCookie = await login.POST(req('/api/host/login', { body: { passcode: PASS }, headers: { 'x-forwarded-for': '7.7.7.7', cookie } }));
+    expect(withCookie.status).toBe(200);
+  });
+
+  it('rate-limits join requests per IP and per session', async () => {
+    const cookie = await loginCookie();
+    const { view, faithful } = await publishedSession(cookie);
+    const code = view.session.joinCode;
+    const post = (ip: string) =>
+      join.POST(req(`/api/join/${code}`, { body: { playerId: faithful[0].id, deviceId: `d-${ip}` }, headers: { 'x-real-ip': ip } }), params({ code }));
+    for (let i = 0; i < 10; i++) expect((await post('4.4.4.4')).status).toBe(200);
+    const over = await post('4.4.4.4');
+    expect(over.status).toBe(429);
+    for (let i = 0; i < 50; i++) expect((await post(`3.3.${Math.floor(i / 10)}.${i}`)).status).toBe(200);
+    expect((await post('2.2.2.2')).status).toBe(429); // 61st for this session
+  });
+
+  it('labels devices without keeping the raw user agent', () => {
+    expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1')).toBe('iPhone · Safari');
+    expect(deviceLabel('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36')).toBe('Android · Chrome');
+    expect(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Edg/120.0')).toBe('Windows · Edge');
+    expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15')).toBe('Mac · Safari');
+    expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0 Mobile/15E148 Safari/604.1')).toBe('iPhone · Chrome');
+    expect(deviceLabel(null)).toBe('Unknown device');
   });
 });

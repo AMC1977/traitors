@@ -204,20 +204,28 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
     });
   }
   if (state.status === 'lobby') {
-    for (const p of state.players.filter((x) => x.status === 'active' && x.joinedAt == null)) {
+    const missing = state.players.filter((x) => x.status === 'active' && x.joinedAt == null);
+    if (missing.length > 0) {
+      const gone = new Set(missing.map((p) => p.id));
       const sizes = state.teams.map((t) => {
-        const n = state.players.filter((x) => x.teamId === t.id && x.status === 'active' && x.id !== p.id).length;
+        const n = state.players.filter((x) => x.teamId === t.id && x.status === 'active' && !gone.has(x.id)).length;
         return `${t.name} ${n}`;
       });
-      const tCount = traitors.filter((x) => x.id !== p.id).length;
+      const tCount = traitors.filter((x) => !gone.has(x.id)).length;
+      const names = listText(missing.map((p) => p.name));
+      const one = missing.length === 1;
       out.push({
-        id: `missing:${p.id}`,
+        id: 'missing-players',
         severity: 'action',
-        text: `${p.name} has not joined. Wait, remove them, or start without them. Without ${p.name}: ${sizes.join(', ')}; ${tCount} traitor${tCount === 1 ? '' : 's'}.`,
+        text: `${names} ${one ? 'has' : 'have'} not joined. Wait, remove ${one ? 'them' : 'some of them'}, or start without them. Without ${one ? 'them' : 'all of them'}: ${sizes.join(', ')}; ${tCount} traitor${tCount === 1 ? '' : 's'}.`,
         dismissable: true,
         actions: [
-          { kind: 'host_action', label: `Remove ${p.name}`, action: { type: 'remove_player', playerId: p.id } },
           { kind: 'host_action', label: 'Start without them', action: { type: 'start', force: true } },
+          ...missing.map((p) => ({
+            kind: 'host_action' as const,
+            label: `Remove ${p.name}`,
+            action: { type: 'remove_player' as const, playerId: p.id },
+          })),
         ],
       });
     }

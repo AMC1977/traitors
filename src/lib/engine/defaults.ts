@@ -46,6 +46,9 @@ export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
   revealBeatSeconds: 3,
   finaleBeatSeconds: 3,
   lobbyBudgetSeconds: 30,
+  splitStealTalkSeconds: 20,
+  splitStealChooseSeconds: 10,
+  tiebreakSeconds: 15,
 };
 
 export function defaultSettings(): Settings {

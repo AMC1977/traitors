@@ -16,6 +16,7 @@ import {
   splitStealPartyRows,
   splitStealRevealRows,
   splitStealWinnerLabels,
+  tiebreakCrownPassedTo,
   tiebreakRevealParties,
   tiebreakWinnerLabels,
   publicRole,
@@ -265,6 +266,7 @@ function stageOf(state: GameState): ScreenStage {
         funFact: tb?.question.funFact ?? null,
         parties: tiebreakRevealParties(state),
         winnerLabels: tiebreakWinnerLabels(state),
+        crownPassedTo: tiebreakCrownPassedTo(state),
       };
     }
     case 'SPLITSTEAL_TALK':

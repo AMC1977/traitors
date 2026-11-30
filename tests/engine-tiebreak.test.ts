@@ -268,8 +268,8 @@ describe('tie-break', () => {
     s = host(s, { type: 'unpublish' }, ctx);
     s = host(s, { type: 'set_tiebreak_question', question: { text: 'How many?', answer: 42, unit: 'things' } }, ctx);
     expect(s.tiebreakQuestion).toMatchObject({ text: 'How many?', answer: 42, unit: 'things' });
-    s = host(s, { type: 'pick_tiebreak_question', questionId: 'tb_003' }, ctx);
-    expect(s.tiebreakQuestion!.answer).toBe(364);
+    s = host(s, { type: 'pick_tiebreak_question', questionId: 'tb_110' }, ctx);
+    expect(s.tiebreakQuestion!.answer).toBe(1889);
     expect(applyHostAction(s, { type: 'set_tiebreak_question', question: { text: 'x', answer: Number.NaN } }, ctx).ok).toBe(false);
     s = host(s, { type: 'set_tiebreak_question', question: null }, ctx);
     expect(s.tiebreakQuestion).toBeNull();

@@ -291,6 +291,8 @@ export interface Answer {
   option: OptionIndex;
   at: Ms;
   correct: boolean;
+  /** Client tap counter of the stored input (absent = 0). */
+  seq?: number;
 }
 
 /** SERVER/HOST ONLY. Locked once cast (one per player, table, stage). */
@@ -300,6 +302,7 @@ export interface Vote {
   stage: VoteStage;
   target: VoteTarget;
   at: Ms;
+  seq?: number;
 }
 
 /** SERVER/HOST ONLY. Table 3 "end or banish" choice; locked once cast. */
@@ -307,6 +310,7 @@ export interface FinalDecision {
   playerId: string;
   choice: FinalChoice;
   at: Ms;
+  seq?: number;
 }
 
 /** SERVER/HOST ONLY. A jury member's current suspects; replaced wholesale on each change. */
@@ -315,6 +319,7 @@ export interface JuryPick {
   suspectIds: string[];
   /** Time of the last change ("locked in" time; earlier wins a detective tie). */
   updatedAt: Ms;
+  seq?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -491,6 +496,7 @@ export interface TiebreakGuess {
   playerId: string;
   value: number;
   at: Ms;
+  seq?: number;
 }
 
 export interface TiebreakPartyResult {
@@ -509,8 +515,12 @@ export interface TiebreakState {
   guesses: TiebreakGuess[];
   /** Set when TIEBREAK_QUESTION closes. */
   results: TiebreakPartyResult[] | null;
-  /** Winning party keys (normally one; several only if still exactly tied). null until resolved. */
+  /** Winning party keys (normally one; several only if still exactly tied). null until resolved. [] = nobody (no guesses at all). */
   winnerKeys: string[] | null;
+  /** Nobody guessed: the entries the crown passed to (labels). */
+  crownPassedTo?: string[] | null;
+  /** Nobody guessed and the next place is tied: the follow-up tie-break (new question), played after this reveal. */
+  next?: TiebreakState | null;
 }
 
 export type SplitStealChoice = 'split' | 'steal';
@@ -526,6 +536,7 @@ export interface SplitStealPick {
   playerId: string;
   choice: SplitStealChoice;
   at: Ms;
+  seq?: number;
 }
 
 export interface SplitStealPartyResult {
@@ -646,8 +657,13 @@ export interface JoinRequest {
   playerId: string;
   deviceId: string;
   createdAt: Ms;
-  status: 'pending' | 'approved' | 'rejected';
+  /** expired = dropped by the caps (one pending per device, 20 pending per session, 3 per player). */
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
   decidedAt: Ms | null;
+  /** Device description sent by the joining phone (e.g. browser/OS), or null. */
+  deviceLabel?: string | null;
+  /** This device id was the active device of some player in this session before. */
+  seenBefore?: boolean;
 }
 
 /** SERVER/HOST ONLY. Contains private detail. */
@@ -789,6 +805,8 @@ export interface GameState {
   tiebreak?: TiebreakState | null;
   /** Present from FINALE entry when 2-3 parties tie for first and tieMode is 'split_steal'. */
   splitSteal?: SplitStealState | null;
+  /** Device ids that have been an active device for any player (for JoinRequest.seenBefore). */
+  knownDeviceIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1299,6 +1317,8 @@ export type ScreenStage =
       funFact: string | null;
       parties: { key: string; kind: 'team' | 'traitor'; label: string; colour: string; shown: boolean; guess: number | null; distance: number | null }[];
       winnerLabels: string[] | null;
+      /** Nobody guessed: who the crown passed to (from WINNER); a list of 2+ means another tie-break follows. */
+      crownPassedTo?: string[] | null;
     }
   /** SPLITSTEAL_TALK: the parties and the jackpot (sum of their points). */
   | {
@@ -1521,6 +1541,8 @@ export interface HostView {
   /** Label for the "next" button, e.g. "Open answers", "Reveal Red's vote". null = no next. */
   nextLabel: string | null;
   canUndo: boolean;
+  /** Why undo is unavailable (for the console), or null when canUndo. */
+  undoBlockedReason: string | null;
   canPause: boolean;
   canResume: boolean;
   publishCheck: CheckResult;
@@ -1619,16 +1641,40 @@ export interface HostActionResponse {
 // headers: x-player-token, x-device-id
 // ---------------------------------------------------------------------------
 
+/**
+ * Every player action may carry `seq`: a per-device counter the client increments on each tap.
+ * For any input slot, an input with a lower seq than the one already stored is ignored.
+ */
 export type PlayerAction =
-  | { type: 'confirm_role' }
-  | { type: 'answer'; questionIndex: number; option: OptionIndex }
-  | { type: 'vote'; table: TableNo; stage: VoteStage; target: VoteTarget }
-  | { type: 'final_decision'; choice: FinalChoice }
-  | { type: 'jury_picks'; suspectIds: string[] }
+  | { type: 'confirm_role'; seq?: number }
+  | { type: 'answer'; questionIndex: number; option: OptionIndex; seq?: number }
+  | { type: 'vote'; table: TableNo; stage: VoteStage; target: VoteTarget; seq?: number }
+  | { type: 'final_decision'; choice: FinalChoice; seq?: number }
+  | { type: 'jury_picks'; suspectIds: string[]; seq?: number }
   /** TIEBREAK_QUESTION, tied parties only. Finite, |value| <= 1e12. Changeable until the window closes. */
-  | { type: 'tiebreak_guess'; value: number }
+  | { type: 'tiebreak_guess'; value: number; seq?: number }
   /** SPLITSTEAL_CHOOSE, tied parties only. Changeable until the window closes. */
-  | { type: 'split_steal_choice'; choice: SplitStealChoice };
+  | { type: 'split_steal_choice'; choice: SplitStealChoice; seq?: number };
+
+/** Which input slot an action fills (a later input for the same slot replaces an earlier one). */
+export type PendingInputKind = 'role' | 'answer' | 'vote' | 'final' | 'splitsteal' | 'tiebreak' | 'jury';
+
+/**
+ * A validated player input waiting in the per-player inputs store, folded into the
+ * state by applyInputs(). Slot = (playerId, kind, key).
+ */
+export interface PendingInput {
+  playerId: string;
+  kind: PendingInputKind;
+  /** 'role' | 'q<index>' | 't<table>:<main|revote>' | 'final' | 'splitsteal' | 'tiebreak' | 'jury'. */
+  key: string;
+  /** The validated action as sent (including seq). */
+  value: PlayerAction;
+  /** Server arrival time; the input is applied as if made at this moment. */
+  at: Ms;
+  /** action.seq, or 0 when the client sent none. */
+  seq: number;
+}
 
 export interface PlayerActionRequest {
   action: PlayerAction;
@@ -1738,7 +1784,7 @@ export interface JoinRequestCreated {
 
 /** GET /api/join/[code]/request/[requestId]?secret=... */
 export interface JoinRequestStatusResponse {
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
   /** Present only when approved: the player's personal token. */
   playerToken?: string;
 }

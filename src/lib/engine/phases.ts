@@ -257,6 +257,15 @@ function setStepTimer(s: GameState, durationMs: number | null, at: Ms): void {
   ph.waitingForHost = false;
 }
 
+/** Gives the current step (or beat) a fresh timer of its normal length, starting at `at`. */
+export function restartStepTimer(s: GameState, at: Ms): void {
+  const ph = s.phase!;
+  let units = 1;
+  if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) units = ph.finaleBeats[ph.beatIndex].units;
+  const votesBeat = ph.phase === 'TABLE_REVEAL' && ph.beatIndex != null && ph.tableBeats?.[ph.beatIndex]?.kind === 'VOTES';
+  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : phaseDurationMs(s.settings, ph.phase, ph.table, units), at);
+}
+
 export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): void {
   const ph = s.phase!;
   ph.beatIndex = index;
@@ -433,6 +442,11 @@ function exitAndChoose(s: GameState): StepTarget {
       resolveTiebreak(s);
       return { phase: 'TIEBREAK_REVEAL' };
     case 'TIEBREAK_REVEAL':
+      // Nobody guessed and the next place is tied: a follow-up tie-break with a new question.
+      if (s.tiebreak?.next) {
+        s.tiebreak = s.tiebreak.next;
+        return { phase: 'TIEBREAK_QUESTION' };
+      }
       return { phase: 'FINALE', resumeBeat: finaleWinnerBeat(s) };
     case 'ENDED':
       return bail('wrong_phase', 'The game is over');

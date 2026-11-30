@@ -8,7 +8,12 @@ import { getStore, type ServerStore } from '@/lib/store';
  */
 export async function rehearsalDoneFor(state: GameState, store: ServerStore = getStore()): Promise<boolean> {
   if (state.status !== 'setup' && state.status !== 'published') return false;
-  return store.hasEndedRehearsal();
+  try {
+    return await store.hasEndedRehearsal();
+  } catch (e) {
+    console.error('[api] rehearsal lookup failed:', e instanceof Error ? e.message : e);
+    return false;
+  }
 }
 
 /**
@@ -17,7 +22,15 @@ export async function rehearsalDoneFor(state: GameState, store: ServerStore = ge
  * screen, for building the host view only (never saved).
  */
 export async function withPresence(state: GameState, store: ServerStore = getStore()): Promise<GameState> {
-  const [rows, meta] = await Promise.all([store.listPlayerPresence(state.id), store.getSessionMeta(state.id)]);
+  let rows: Awaited<ReturnType<ServerStore['listPlayerPresence']>>;
+  let meta: Awaited<ReturnType<ServerStore['getSessionMeta']>>;
+  try {
+    [rows, meta] = await Promise.all([store.listPlayerPresence(state.id), store.getSessionMeta(state.id)]);
+  } catch (e) {
+    // Presence is decoration: a failed read must not fail a committed action's response.
+    console.error('[api] presence read failed:', e instanceof Error ? e.message : e);
+    return state;
+  }
   const seen = new Map(rows.map((r) => [r.playerId, r.lastSeenAt]));
   const newer = (a: Ms | null, b: Ms | null | undefined): Ms | null => (b != null && (a == null || b > a) ? b : a);
   return {

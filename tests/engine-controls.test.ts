@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameState, Phase } from '@/lib/types';
-import { applyHostAction, canUndo, hostView, playerView, screenView, tick } from '@/lib/engine';
+import { applyHostAction, canUndo, hostView, playerView, screenView, tick, undoStatus } from '@/lib/engine';
 import { mulberry32 } from '@/lib/engine/rng';
 import { Game, host, makeCtx, rehearsal, T0 } from './engine-helpers';
 
@@ -77,8 +77,12 @@ describe('pause, add time and undo in every phase', () => {
     expect(s.status).toBe('ended');
     for (const ph of ['BRIEFING', 'ROLES', 'NEXT_UP', 'QUESTION_DISCUSS', 'QUESTION_ANSWER', 'QUESTION_REVEAL', 'TABLE_DISCUSS', 'TABLE_VOTE', 'TABLE_REVEAL', 'FINALE'] as Phase[]) {
       expect(checked.has(ph)).toBe(true);
+    }
+    for (const ph of ['BRIEFING', 'ROLES', 'NEXT_UP', 'QUESTION_DISCUSS', 'QUESTION_ANSWER', 'TABLE_DISCUSS', 'TABLE_VOTE'] as Phase[]) {
       expect(undone.has(ph)).toBe(true);
     }
+    // Once something has been revealed to the room, undo is refused with a reason.
+    for (const ph of ['QUESTION_REVEAL', 'TABLE_REVEAL', 'FINALE'] as Phase[]) expect(undone.has(ph)).toBe(false);
     // ENDED: no timer controls and no undo.
     const c = makeCtx(1, now);
     expect(applyHostAction(s, { type: 'pause' }, c).ok).toBe(false);
@@ -96,22 +100,26 @@ describe('pause, add time and undo in every phase', () => {
     expect(r.ok ? null : r.error).toBe('wrong_phase');
   });
 
-  it('undo from a reveal un-scores the question; renames survive the undo', () => {
+  it('undo is refused once a reveal has been shown, with a reason; allowed from the next step back into it', () => {
     const g = Game.start(8);
     g.toPhase('QUESTION_ANSWER', 0);
     for (const p of g.s.players) g.answer(p.name, true);
     g.next();
-    expect(g.s.teams[0].pot.num).toBeGreaterThan(0);
+    expect(g.phase).toBe('QUESTION_REVEAL');
+    const hv = hostView(g.s, g.ctx.now);
+    expect(hv.canUndo).toBe(false);
+    expect(hv.undoBlockedReason).toMatch(/already seen a reveal/);
+    g.next(); // QUESTION_DISCUSS 1: nothing new revealed since this step began
     g.host({ type: 'rename_player', playerId: g.s.players[0].id, name: 'Renamed' });
+    expect(undoStatus(g.s)).toEqual({ ok: true, reason: null });
     g.host({ type: 'undo' });
-    expect(g.phase).toBe('QUESTION_ANSWER');
-    expect(g.s.teams[0].pot).toEqual({ num: 0, den: 1 });
-    expect(g.s.questionResults).toHaveLength(0);
-    expect(g.s.answers).toHaveLength(8);
+    expect(g.phase).toBe('QUESTION_REVEAL');
+    expect(g.s.questionResults).toHaveLength(1);
     expect(g.s.players[0].name).toBe('Renamed');
     expect(g.s.phase!.pausedAt).toBe(g.ctx.now);
     // Undo is one level deep.
     expect(canUndo(g.s)).toBe(false);
+    expect(undoStatus(g.s).reason).not.toBeNull();
   });
 
   it('end now closes the window and advances; add time while waiting restarts the timer', () => {

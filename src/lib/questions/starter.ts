@@ -133,7 +133,7 @@ const ROWS: Row[] = [
   [
     'Who wrote the song "White Christmas"?',
     ['Cole Porter', 'Irving Berlin', 'Johnny Mercer', 'Sammy Cahn'],
-    1, U, [XMAS, 'music'],
+    1, K, [XMAS, 'music'],
     'Bing Crosby\'s recording is often cited as the best-selling single of all time.',
   ],
   [
@@ -206,7 +206,7 @@ const ROWS: Row[] = [
   ],
   [
     'How long is Hadrian\'s Wall, to the nearest mile?',
-    ['61 miles', '73 miles', '84 miles', '96 miles'],
+    ['61 miles', '73 miles', '79 miles', '91 miles'],
     1, U, ['history', 'numbers'],
     'That is 80 Roman miles, coast to coast from Wallsend to Bowness-on-Solway.',
   ],
@@ -225,7 +225,7 @@ const ROWS: Row[] = [
   [
     'How many squares are there around the edge of a UK Monopoly board?',
     ['36', '40', '44', '48'],
-    1, U, ['games', 'numbers'],
+    1, K, ['games', 'numbers'],
     'The most expensive square on the UK board is Mayfair, at 400 pounds.',
   ],
   [
@@ -277,8 +277,8 @@ const ROWS: Row[] = [
     'Wanderers beat Royal Engineers 1-0 at the Kennington Oval.',
   ],
   [
-    'How many years did the Hundred Years\' War actually last?',
-    ['99', '100', '116', '124'],
+    'How many years did the Hundred Years\' War last?',
+    ['100', '106', '116', '124'],
     2, U, ['history', 'numbers'],
     'It ran from 1337 to 1453, with long truces in between.',
   ],

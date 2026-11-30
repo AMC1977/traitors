@@ -19,6 +19,8 @@ export interface TokenRow {
 
 /** Cheap per-session columns, readable without loading the state. */
 export interface SessionMeta {
+  /** Storage version (for the in-memory state cache). */
+  version: number;
   rev: number;
   /** Next time a tick could change anything; null = nothing until an action; 0 = always reload. */
   wakeAt: Ms | null;
@@ -34,8 +36,13 @@ export interface PresenceRow {
 /** The frozen `Store` plus the cheap-poll and presence operations the server uses. */
 export interface ServerStore extends Store {
   findPlayerByToken(token: string): Promise<PlayerTokenInfo | null>;
-  /** Replaces the session's token rows with exactly these; keeps each surviving row's lastSeenAt. */
-  syncPlayerTokens(sessionId: string, tokens: TokenRow[]): Promise<void>;
+  /**
+   * Replaces the session's token rows with exactly these; keeps each surviving
+   * row's lastSeenAt. With `stateVersion` (the state version the rows come from),
+   * concurrent syncs converge: a row is only overwritten by a sync from the same
+   * or a newer version, and only rows from older versions are deleted.
+   */
+  syncPlayerTokens(sessionId: string, tokens: TokenRow[], stateVersion?: number): Promise<void>;
   getSessionMeta(sessionId: string): Promise<SessionMeta | null>;
   /** Single-row presence write; never touches the state or rev. */
   touchPlayerPresence(token: string, now: Ms): Promise<void>;

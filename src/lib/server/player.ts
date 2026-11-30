@@ -2,7 +2,7 @@ import type { EngineCtx, EngineResult, GameState, Ms } from '@/lib/types';
 import { getStore, PRESENCE_WRITE_MS, type PlayerTokenInfo, type ServerStore } from '@/lib/store';
 import { deviceIdHeader, playerToken } from './auth';
 import { ApiFailure } from './http';
-import { isMoved, makeCtx, playerForToken, rowOutOfSync, runSession, syncTokens, type SessionResult } from './session';
+import { isMoved, makeCtx, playerForToken, rowOutOfSync, runSession, syncTokensBestEffort, type SessionResult } from './session';
 
 export interface PlayerRequest {
   store: ServerStore;
@@ -38,7 +38,7 @@ export function rowMatchesDevice(pr: PlayerRequest): boolean {
 
 /** Re-syncs the token rows when the row's device mirror disagrees with the state. */
 export async function healRowIfStale(pr: PlayerRequest, state: GameState): Promise<void> {
-  if (rowOutOfSync(pr.info.deviceId, state, pr.playerId)) await syncTokens(pr.store, state);
+  if (rowOutOfSync(pr.info.deviceId, state, pr.playerId)) await syncTokensBestEffort(pr.store, state);
 }
 
 /** Presence: one tiny row update at most every 15 s; never touches the state or rev. */

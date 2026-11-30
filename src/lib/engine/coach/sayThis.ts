@@ -218,6 +218,12 @@ export function sayThis(screen: ScreenView): string[] {
         const p = st.parties.find((x) => x.key === st.currentPartyKey);
         if (p && p.guess != null) lines.push(`${p.label} guessed ${formatNumber(p.guess)}, ${formatNumber(p.distance)} away.`);
         else if (p) lines.push(`${p.label} did not guess.`);
+      } else if (st.crownPassedTo && st.crownPassedTo.length > 0) {
+        lines.push('Nobody guessed, so nobody in the tie wins.');
+        if (st.crownPassedTo.length === 1) lines.push(`The crown passes to ${st.crownPassedTo[0]}.`);
+        else lines.push(`The crown passes to ${joinNames(st.crownPassedTo)}, who are tied. Another tie-break question decides it.`);
+      } else if (st.winnerLabels && st.winnerLabels.length === 0) {
+        lines.push('Nobody guessed, so nobody wins.');
       } else if (st.winnerLabels && st.winnerLabels.length === 1) {
         lines.push(`${st.winnerLabels[0]} wins the tie-break!`);
       } else if (st.winnerLabels) {

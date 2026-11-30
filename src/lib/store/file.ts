@@ -17,6 +17,8 @@ interface TokenEntry {
   playerId: string;
   deviceId?: string | null;
   lastSeenAt?: Ms | null;
+  /** State version the row was synced from. */
+  stateVersion?: number;
 }
 type TokenMap = Record<string, TokenEntry>;
 
@@ -32,6 +34,7 @@ interface SessionFile {
 
 /** Small sidecar written for fast polls, so they never parse the state. */
 interface MetaFile {
+  version?: number;
   rev: number;
   wakeAt: Ms | null;
   screenSeenAt: Ms | null;
@@ -131,6 +134,7 @@ export class FileStore implements ServerStore {
     const f = await this.readJson<SessionFile>(this.sessionPath(id));
     if (!f) return null;
     return {
+      version: f.version,
       rev: f.rev ?? f.state.rev,
       wakeAt: f.wakeAt !== undefined ? f.wakeAt : computeWakeAt(f.state),
       screenSeenAt: f.screenSeenAt ?? null,
@@ -140,7 +144,7 @@ export class FileStore implements ServerStore {
 
   private async writeSession(id: string, version: number, state: GameState, screenSeenAt: Ms | null): Promise<void> {
     const st: GameState = { ...state, version };
-    const meta: MetaFile = { rev: st.rev, wakeAt: computeWakeAt(st), screenSeenAt, summary: summaryOf(st) };
+    const meta: MetaFile = { version, rev: st.rev, wakeAt: computeWakeAt(st), screenSeenAt, summary: summaryOf(st) };
     const file: SessionFile = { version, state: st, rev: meta.rev, wakeAt: meta.wakeAt, summary: meta.summary, screenSeenAt };
     await this.writeJson(this.sessionPath(id), file);
     await this.writeJson(this.metaPath(id), meta);
@@ -157,7 +161,10 @@ export class FileStore implements ServerStore {
   async getSessionMeta(sessionId: string): Promise<SessionMeta | null> {
     if (!safeId(sessionId)) return null;
     const m = await this.readMeta(sessionId);
-    return m ? { rev: m.rev, wakeAt: m.wakeAt, screenSeenAt: m.screenSeenAt } : null;
+    if (!m) return null;
+    let version = m.version;
+    if (version === undefined) version = (await this.readJson<SessionFile>(this.sessionPath(sessionId)))?.version ?? 0;
+    return { version, rev: m.rev, wakeAt: m.wakeAt, screenSeenAt: m.screenSeenAt };
   }
 
   async casSession(sessionId: string, expectedVersion: number, newState: GameState): Promise<number | null> {
@@ -246,15 +253,28 @@ export class FileStore implements ServerStore {
       : null;
   }
 
-  async syncPlayerTokens(sessionId: string, tokens: TokenRow[]): Promise<void> {
+  async syncPlayerTokens(sessionId: string, tokens: TokenRow[], stateVersion?: number): Promise<void> {
     await this.mutex.run(TOKENS_LOCK, async () => {
       const map = await this.tokens();
+      const incoming = new Map(tokens.map((t) => [t.token, t]));
+      const v = stateVersion ?? 0;
       const next: TokenMap = {};
-      for (const [k, v] of Object.entries(map)) if (v.sessionId !== sessionId) next[k] = v;
+      for (const [k, e] of Object.entries(map)) {
+        if (e.sessionId !== sessionId) {
+          next[k] = e;
+        } else if (!incoming.has(k)) {
+          // Not in this set: delete only rows from an older state version (an unversioned sync deletes all).
+          if (stateVersion !== undefined && (e.stateVersion ?? 0) >= stateVersion) next[k] = e;
+        }
+      }
       for (const t of tokens) {
         const prev = map[t.token];
+        if (prev && prev.sessionId === sessionId && (prev.stateVersion ?? 0) > v) {
+          next[t.token] = prev; // a newer sync already wrote this row
+          continue;
+        }
         const keepSeen = prev && prev.sessionId === sessionId && prev.playerId === t.playerId ? prev.lastSeenAt ?? null : null;
-        next[t.token] = { sessionId, playerId: t.playerId, deviceId: t.deviceId ?? null, lastSeenAt: keepSeen };
+        next[t.token] = { sessionId, playerId: t.playerId, deviceId: t.deviceId ?? null, lastSeenAt: keepSeen, stateVersion: v };
       }
       await this.writeJson(this.tokensPath(), next);
     });

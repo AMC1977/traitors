@@ -15,6 +15,8 @@ import { SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { DEFAULT_SETTINGS, TEAM_DEFAULTS } from './defaults';
 import { ZERO } from './fraction';
 import { parseQuestionRows } from './questionsParse';
+import { isBeatStep, restartStepTimer } from './phases';
+import { recomputeAfterLeaver } from './splitsteal';
 import { shuffle } from './rng';
 import { addLog, bail, nonRemoved, normName, playerById, teamById, validName } from './util';
 
@@ -203,8 +205,11 @@ export function removePlayer(s: GameState, playerId: string, ctx: EngineCtx): vo
     s.joinRequests = s.joinRequests.filter((j) => j.playerId !== playerId);
   } else {
     if (p.status === 'removed') bail('validation', 'Already removed');
+    const wasActive = p.status === 'active';
     p.status = 'removed';
     p.removedAt = ctx.now;
+    // A removed traitor is never revealed (undo a finale reveal of someone who then left).
+    if (wasActive && p.roleRevealedAt != null) p.roleRevealedAt = null;
     s.juryPicks = s.juryPicks
       .filter((j) => j.juryPlayerId !== playerId)
       .map((j) => (j.suspectIds.includes(playerId) ? { ...j, suspectIds: j.suspectIds.filter((x) => x !== playerId) } : j));
@@ -215,6 +220,7 @@ export function removePlayer(s: GameState, playerId: string, ctx: EngineCtx): vo
       }
     }
   }
+  if (s.status === 'in_game' && s.finalResults != null) recomputeAfterLeaver(s);
   addLog(s, ctx.now, 'remove_player', ctx.actor, { playerId, name: p.name });
 }
 
@@ -330,7 +336,19 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
     rec[k] = value;
   }
   const teamCountChanged = next.teamCount !== s.settings.teamCount;
+  const autoRunOn = next.autoRun && !s.settings.autoRun;
+  const manualRevealsOff = !next.manualReveals && s.settings.manualReveals;
   s.settings = next;
+  const ph = s.phase;
+  if (s.status === 'in_game' && ph && ph.phase !== 'ENDED') {
+    // Automatic running back on while a timer had run out: the step ends now (no catch-up from the old endsAt).
+    if (autoRunOn && ph.waitingForHost) {
+      ph.endsAt = ctx.now;
+      ph.waitingForHost = false;
+    }
+    // Manual reveals off during an untimed beat: that beat gets a fresh timer from now.
+    if (manualRevealsOff && ph.endsAt == null && isBeatStep(ph.phase)) restartStepTimer(s, ctx.now);
+  }
   if (teamCountChanged && s.status === 'setup') {
     ensureTeamCount(s, effectiveTeamCount(s), ctx);
     rebalance(s, ctx);

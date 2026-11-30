@@ -10,7 +10,9 @@ export {
   touchPlayer,
   touchScreen,
   canUndo,
+  undoStatus,
 } from './actions';
+export { validateInput, applyInputs, inputSlot } from './inputs';
 export { tick } from './tick';
 export { playerView } from './views/player';
 export { screenView } from './views/screen';

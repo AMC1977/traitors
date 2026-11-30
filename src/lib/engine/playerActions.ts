@@ -5,21 +5,32 @@ import { partyOf, recordGuessValue } from './tiebreak';
 import { splitStealPartyOf } from './splitsteal';
 import type { SplitStealChoice } from '@/lib/types';
 
+/**
+ * True when an input is older than the one stored for its slot: a lower tap counter, or the
+ * same counter with an earlier arrival time. Such inputs are ignored (never an error).
+ */
+export function isStale(existing: { seq?: number; at: Ms } | undefined, seq: number, at: Ms): boolean {
+  if (!existing) return false;
+  const ex = existing.seq ?? 0;
+  return seq < ex || (seq === ex && at < existing.at);
+}
+
 /** The input window is open: not waiting, and paused or before endsAt. */
 export function windowOpen(ph: PhaseState | null, now: Ms): boolean {
   if (!ph || ph.waitingForHost || ph.endsAt == null) return false;
   return ph.pausedAt != null || now < ph.endsAt;
 }
 
-export function recordConfirm(s: GameState, p: Player, at: Ms, actor: Actor): void {
+export function recordConfirm(s: GameState, p: Player, at: Ms, actor: Actor): boolean {
   if (s.status !== 'in_game' || s.phase?.phase !== 'ROLES') bail('wrong_phase', 'Roles are not being shown now');
   if (p.status !== 'active' && p.status !== 'watcher') bail('not_allowed', 'You are not playing');
-  if (p.roleConfirmedAt != null) return;
+  if (p.roleConfirmedAt != null) return false;
   p.roleConfirmedAt = at;
   addLog(s, at, 'confirm_role', actor, { playerId: p.id });
+  return true;
 }
 
-export function recordAnswer(s: GameState, p: Player, i: number, option: OptionIndex, at: Ms, actor: Actor): void {
+export function recordAnswer(s: GameState, p: Player, i: number, option: OptionIndex, at: Ms, actor: Actor, seq = 0): boolean {
   if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i > 10) bail('validation', 'Unknown question');
   if (![0, 1, 2, 3].includes(option)) bail('validation', 'Choose A, B, C or D');
   const ph = s.phase;
@@ -36,14 +47,18 @@ export function recordAnswer(s: GameState, p: Player, i: number, option: OptionI
   const pq = s.playQuestions![i];
   const correct = option === pq.correctIndex;
   const existing = s.answers.find((a) => a.playerId === p.id && a.questionIndex === i);
+  if (isStale(existing, seq, at)) return false;
   if (existing) {
+    if (existing.option === option && existing.at === at && (existing.seq ?? 0) === seq) return false;
     existing.option = option;
     existing.at = at;
     existing.correct = correct;
+    existing.seq = seq;
   } else {
-    s.answers.push({ playerId: p.id, questionIndex: i, option, at, correct });
+    s.answers.push({ playerId: p.id, questionIndex: i, option, at, correct, seq });
   }
   addLog(s, at, 'answer', actor, { playerId: p.id, question: i, option });
+  return true;
 }
 
 export function recordVote(
@@ -54,7 +69,8 @@ export function recordVote(
   target: VoteTarget,
   at: Ms,
   actor: Actor,
-): void {
+  seq = 0,
+): boolean {
   const ph = s.phase;
   const wantPhase = stage === 'main' ? 'TABLE_VOTE' : 'TABLE_REVOTE';
   if (s.status !== 'in_game' || !ph || ph.phase !== wantPhase || ph.table !== table) {
@@ -71,12 +87,18 @@ export function recordVote(
   if (target === p.id) bail('not_allowed', 'You cannot vote for yourself');
   if (!windowOpen(ph, at)) bail('too_late', 'Voting has closed');
   if (!offeredOptions(tt, stage, p.id).includes(target)) bail('validation', 'That is not one of the options');
-  if (s.votes.some((v) => v.playerId === p.id && v.table === table && v.stage === stage)) bail('validation', 'You have already voted');
-  s.votes.push({ playerId: p.id, table, stage, target, at });
+  const existing = s.votes.find((v) => v.playerId === p.id && v.table === table && v.stage === stage);
+  if (existing) {
+    // Votes lock on submission: the same vote again (or an older tap) is a no-op.
+    if (existing.target === target || isStale(existing, seq, at)) return false;
+    bail('validation', 'You have already voted');
+  }
+  s.votes.push({ playerId: p.id, table, stage, target, at, seq });
   addLog(s, at, 'vote', actor, { playerId: p.id, table, stage, target });
+  return true;
 }
 
-export function recordDecision(s: GameState, p: Player, choice: FinalChoice, at: Ms, actor: Actor): void {
+export function recordDecision(s: GameState, p: Player, choice: FinalChoice, at: Ms, actor: Actor, seq = 0): boolean {
   if (choice !== 'end' && choice !== 'banish') bail('validation', 'Choose end or banish');
   const ph = s.phase;
   if (s.status !== 'in_game' || ph?.phase !== 'FINAL_DECISION') {
@@ -88,12 +110,17 @@ export function recordDecision(s: GameState, p: Player, choice: FinalChoice, at:
   const tt = teamTable(s, 3, p.teamId);
   if (!tt || !tt.eligible) bail('not_allowed', 'Your team sits out');
   if (!windowOpen(ph, at)) bail('too_late', 'The choice has closed');
-  if (s.finalDecisions.some((d) => d.playerId === p.id)) bail('validation', 'You have already chosen');
-  s.finalDecisions.push({ playerId: p.id, choice, at });
+  const existing = s.finalDecisions.find((d) => d.playerId === p.id);
+  if (existing) {
+    if (existing.choice === choice || isStale(existing, seq, at)) return false;
+    bail('validation', 'You have already chosen');
+  }
+  s.finalDecisions.push({ playerId: p.id, choice, at, seq });
   addLog(s, at, 'final_decision', actor, { playerId: p.id, choice });
+  return true;
 }
 
-export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], at: Ms, actor: Actor): void {
+export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], at: Ms, actor: Actor, seq = 0): boolean {
   if (p.status !== 'banished') bail('not_allowed', 'Only the jury can pick suspects');
   if (s.status !== 'in_game' || !s.phase || s.phase.phase === 'FINALE' || s.phase.phase === 'ENDED' || s.finalResults != null) {
     bail('too_late', 'Jury picks are locked');
@@ -107,16 +134,20 @@ export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], a
   const limit = maxPicks(s);
   if (suspectIds.length > limit) bail('validation', `You can pick at most ${limit}`);
   const existing = s.juryPicks.find((j) => j.juryPlayerId === p.id);
+  if (existing && isStale({ seq: existing.seq, at: existing.updatedAt }, seq, at)) return false;
   if (existing) {
+    if (existing.updatedAt === at && (existing.seq ?? 0) === seq && existing.suspectIds.join() === suspectIds.join()) return false;
     existing.suspectIds = suspectIds.slice();
     existing.updatedAt = at;
+    existing.seq = seq;
   } else {
-    s.juryPicks.push({ juryPlayerId: p.id, suspectIds: suspectIds.slice(), updatedAt: at });
+    s.juryPicks.push({ juryPlayerId: p.id, suspectIds: suspectIds.slice(), updatedAt: at, seq });
   }
   addLog(s, at, 'jury_picks', actor, { playerId: p.id, count: suspectIds.length });
+  return true;
 }
 
-export function recordTiebreakGuess(s: GameState, p: Player, value: number, at: Ms, actor: Actor): void {
+export function recordTiebreakGuess(s: GameState, p: Player, value: number, at: Ms, actor: Actor, seq = 0): boolean {
   const v = recordGuessValue(value);
   if (v == null) bail('validation', 'Enter a number');
   const ph = s.phase;
@@ -128,16 +159,20 @@ export function recordTiebreakGuess(s: GameState, p: Player, value: number, at: 
   if (p.status !== 'active' || !partyOf(tb, p.id)) bail('not_allowed', 'Only the tied players answer the tie-break');
   if (!windowOpen(ph, at)) bail('too_late', 'The tie-break has closed');
   const existing = tb.guesses.find((g) => g.playerId === p.id);
+  if (isStale(existing, seq, at)) return false;
   if (existing) {
+    if (existing.value === v && existing.at === at && (existing.seq ?? 0) === seq) return false;
     existing.value = v;
     existing.at = at;
+    existing.seq = seq;
   } else {
-    tb.guesses.push({ playerId: p.id, value: v, at });
+    tb.guesses.push({ playerId: p.id, value: v, at, seq });
   }
   addLog(s, at, 'tiebreak_guess', actor, { playerId: p.id, value: v });
+  return true;
 }
 
-export function recordSplitStealChoice(s: GameState, p: Player, choice: SplitStealChoice, at: Ms, actor: Actor): void {
+export function recordSplitStealChoice(s: GameState, p: Player, choice: SplitStealChoice, at: Ms, actor: Actor, seq = 0): boolean {
   if (choice !== 'split' && choice !== 'steal') bail('validation', 'Choose split or steal');
   const ph = s.phase;
   const ss = s.splitSteal;
@@ -148,11 +183,15 @@ export function recordSplitStealChoice(s: GameState, p: Player, choice: SplitSte
   if (p.status !== 'active' || !splitStealPartyOf(ss, p.id)) bail('not_allowed', 'Only the tied players choose');
   if (!windowOpen(ph, at)) bail('too_late', 'Choices have closed');
   const existing = ss.picks.find((x) => x.playerId === p.id);
+  if (isStale(existing, seq, at)) return false;
   if (existing) {
+    if (existing.choice === choice && existing.at === at && (existing.seq ?? 0) === seq) return false;
     existing.choice = choice;
     existing.at = at;
+    existing.seq = seq;
   } else {
-    ss.picks.push({ playerId: p.id, choice, at });
+    ss.picks.push({ playerId: p.id, choice, at, seq });
   }
   addLog(s, at, 'split_steal_choice', actor, { playerId: p.id, choice });
+  return true;
 }

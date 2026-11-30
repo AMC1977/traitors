@@ -4,7 +4,8 @@ import { STARTER_SET } from '@/lib/questions/starter';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { requireHost } from '@/lib/server/auth';
-import { mutateSession } from '@/lib/server/session';
+import { makeCtx, runSession } from '@/lib/server/session';
+import { STEP_ACTIONS, checkHostActionSizes } from '@/lib/server/hostInput';
 import { buildHostView, questionSetsMap } from '@/lib/server/host';
 import { STARTER_ID } from '@/lib/server/questions';
 
@@ -25,6 +26,11 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       throw new ApiFailure('bad_request', 'Body must be { action: { type, ... } }.');
     }
     const hostAction = action as HostAction;
+    checkHostActionSizes(hostAction);
+    // Optional guard against repeated clicks: the console sends the phase seq (and
+    // beat) it was showing. If the game has already moved on, the action is a no-op.
+    const expectSeq = typeof body.expectSeq === 'number' ? body.expectSeq : null;
+    const expectBeat = typeof body.expectBeat === 'number' ? body.expectBeat : null;
 
     let extraSet: QuestionSet | null = null;
     if (hostAction.type === 'load_question_set') {
@@ -37,14 +43,23 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     }
     const questionSets = questionSetsMap(STARTER_SET, extraSet);
 
-    const { state, now } = await mutateSession(
+    const { state, now, extra } = await runSession<boolean>(
       id,
-      'host',
-      (s, engineCtx) => applyHostAction(s, hostAction, engineCtx, { questionSets }),
+      (s, t) => {
+        if (expectSeq !== null && STEP_ACTIONS.has(hostAction.type)) {
+          const seq = s.phase?.seq ?? null;
+          const beat = s.phase?.beatIndex ?? null;
+          if (seq !== expectSeq || (expectBeat !== null && beat !== expectBeat)) return { ok: true, state: s, extra: true };
+        }
+        const r = applyHostAction(s, hostAction, makeCtx(t, 'host'), { questionSets });
+        return r.ok ? { ok: true, state: r.state, extra: false } : r;
+      },
       store,
-      arrivedAt,
+      { now: arrivedAt, forceSync: true },
     );
-    const res: HostActionResponse = { ok: true, view: await buildHostView(state, now, store) };
+    // `stale: true` = ignored because the game had already moved past `expectSeq`.
+    const res: HostActionResponse & { stale?: true } = { ok: true, view: await buildHostView(state, now, store) };
+    if (extra) res.stale = true;
     return json(res);
   });
 }

@@ -5,6 +5,8 @@ import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { loadTicked, makeCtx, runSession } from '@/lib/server/session';
 import { sessionIdForJoinCode } from '@/lib/server/join';
 import { requireDeviceId } from '@/lib/server/player';
+import { clientIp } from '@/lib/server/rateLimit';
+import { deviceLabel, joinPerIp, joinPerSession } from '@/lib/server/joinLimit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -39,7 +41,15 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
     const { code } = await ctx.params;
     const store = getStore();
+    const ip = clientIp(req);
+    if (!joinPerIp.take(ip)) throw new ApiFailure('not_allowed', 'Too many join requests. Wait a minute and try again.', 429);
     const sessionId = await sessionIdForJoinCode(store, code);
+    if (!joinPerSession.take(sessionId)) {
+      throw new ApiFailure('not_allowed', 'This game is getting too many join requests. Wait a minute and try again.', 429);
+    }
+    // TODO(engine): pass `label` to createJoinRequest once it accepts a device label.
+    const label = deviceLabel(req.headers.get('user-agent'));
+    void label;
     const body = await readJsonObject(req);
     if (typeof body.playerId !== 'string' || !body.playerId) throw new ApiFailure('bad_request', '"playerId" is required.');
     const playerId = body.playerId;

@@ -10,7 +10,8 @@ import type {
   SplitStealState,
 } from '@/lib/types';
 import { add, cmp, display, div, ZERO } from './fraction';
-import { buildTiebreakFor, partyKey } from './tiebreak';
+import { applyTiebreakWinners, buildTiebreakFor, partyKey, resolveTiebreak } from './tiebreak';
+import { computeFinalResults } from './finale';
 
 export const DEFAULT_TALK_SECONDS = 75;
 export const DEFAULT_CHOOSE_SECONDS = 15;
@@ -115,6 +116,20 @@ export function resolveSplitSteal(s: GameState): void {
   const fr = s.finalResults;
   if (!ss || !fr) return;
   const active = new Set(s.players.filter((p) => p.status === 'active').map((p) => p.id));
+  if (ss.parties.length <= 1) {
+    // Everyone else left: the remaining party wins outright with what it holds.
+    const party = ss.parties[0];
+    ss.results = party
+      ? [{ key: party.key, decision: 'split', chose: 0, steals: 0, payout: { ...party.points }, payoutDisplay: party.display }]
+      : [];
+    ss.outcome = 'all_split';
+    ss.winnerKeys = party ? [party.key] : [];
+    ss.crownPassedTo = null;
+    for (const e of fr.leaderboard) e.winner = ss.winnerKeys.includes(entryKey(e));
+    fr.decidedBy = 'split_steal';
+    syncPlayers(fr);
+    return;
+  }
   const decisions = ss.parties.map((party) => {
     const picks = ss.picks.filter((p) => party.memberIds.includes(p.playerId) && active.has(p.playerId));
     const steals = picks.filter((p) => p.choice === 'steal').length;
@@ -166,7 +181,10 @@ export function resolveSplitSteal(s: GameState): void {
       ss.crownPassedTo = top.map((e) => e.label);
       if (top.length === 1) winnerKeys = [entryKey(top[0])];
       else {
-        s.tiebreak = buildTiebreakFor(s, top);
+        // Keep a tie-break already under way for the same entries (recomputed after a leaver).
+        const keys = top.map(entryKey).sort().join();
+        const same = s.tiebreak && s.tiebreak.parties.map((p) => p.key).sort().join() === keys;
+        if (!same) s.tiebreak = buildTiebreakFor(s, top);
         winnerKeys = [];
       }
     }
@@ -175,4 +193,38 @@ export function resolveSplitSteal(s: GameState): void {
   ss.winnerKeys = s.tiebreak && s.tiebreak.winnerKeys == null ? null : winnerKeys;
   fr.decidedBy = 'split_steal';
   syncPlayers(fr);
+}
+
+/**
+ * A player left after the finale began: recompute the standings so a removed traitor holds
+ * nothing (their team's pot goes back to its clean members), drop removed parties from a
+ * showdown or tie-break, and re-apply any results already reached. A lone remaining party
+ * wins outright.
+ */
+export function recomputeAfterLeaver(s: GameState): void {
+  const old = s.finalResults;
+  if (!old) return;
+  const fr = computeFinalResults(s, old.computedAt);
+  s.finalResults = fr;
+  const active = new Set(s.players.filter((p) => p.status === 'active').map((p) => p.id));
+  const inPlay = (p: { kind: string; playerId: string | null; memberIds: string[] }) =>
+    p.kind === 'traitor' ? active.has(p.playerId!) : p.memberIds.some((id) => active.has(id));
+  const ss = s.splitSteal;
+  if (ss) {
+    ss.parties = ss.parties.filter(inPlay);
+    ss.jackpot = ss.parties.reduce((acc, p) => add(acc, p.points), { ...ZERO });
+    ss.jackpotDisplay = display(ss.jackpot);
+    if (ss.results != null || ss.parties.length <= 1) resolveSplitSteal(s);
+  }
+  const tb = s.tiebreak;
+  if (tb) {
+    tb.parties = tb.parties.filter(inPlay);
+    if (tb.parties.length <= 1) {
+      tb.winnerKeys = tb.parties.map((p) => p.key);
+      tb.next = null;
+      applyTiebreakWinners(s);
+    } else if (tb.winnerKeys != null) {
+      resolveTiebreak(s);
+    }
+  }
 }

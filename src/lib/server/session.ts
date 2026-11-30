@@ -3,6 +3,7 @@ import type { Actor, EngineCtx, EngineResult, ErrorCode, GameState, Ms } from '@
 import { tick } from '@/lib/engine';
 import { getStore, isDuplicateKeyError, type PlayerTokenInfo, type ServerStore, type TokenRow } from '@/lib/store';
 import { ApiFailure } from './http';
+import { loadStored, rememberState } from './stateCache';
 
 const BASE62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const JOIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -58,7 +59,20 @@ function tokenKey(state: GameState): string {
 }
 
 export async function syncTokens(store: ServerStore, state: GameState): Promise<void> {
-  await store.syncPlayerTokens(state.id, tokenRows(state));
+  await store.syncPlayerTokens(state.id, tokenRows(state), state.version);
+}
+
+/**
+ * Token rows are a cache of the state. After a committed write a failed sync is
+ * logged, never reported: polls heal the row from the state, and every host action
+ * and claim re-syncs.
+ */
+export async function syncTokensBestEffort(store: ServerStore, state: GameState): Promise<void> {
+  try {
+    await syncTokens(store, state);
+  } catch (e) {
+    console.error('[api] token sync failed (will heal on a later request):', e instanceof Error ? e.message : e);
+  }
 }
 
 export type StepOutcome<T> =
@@ -95,7 +109,7 @@ export async function runSession<T>(
 ): Promise<SessionResult<T>> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     if (attempt > 0) await backoff(attempt);
-    const stored = await store.getSession(sessionId);
+    const stored = await loadStored(store, sessionId);
     if (!stored) throw new ApiFailure('not_found', 'Session not found.');
     const now = opts?.now ?? Date.now();
     const loaded = stored.state;
@@ -106,9 +120,11 @@ export async function runSession<T>(
       const v = await store.casSession(sessionId, stored.version, target);
       if (v === null) continue;
       target.version = v;
-      if (opts?.forceSync || tokenKey(target) !== tokenKey(loaded)) await syncTokens(store, target);
+      rememberState(store, sessionId, v, target);
+      // Committed: from here on nothing may turn this into a failure response.
+      if (opts?.forceSync || tokenKey(target) !== tokenKey(loaded)) await syncTokensBestEffort(store, target);
     } else if (opts?.forceSync && outcome.ok) {
-      await syncTokens(store, target);
+      await syncTokensBestEffort(store, target);
     }
     if (!outcome.ok) throw new ApiFailure(outcome.error, outcome.message);
     return { state: target, now, extra: outcome.extra };
@@ -150,7 +166,7 @@ export async function insertNewSession(state: GameState, store: ServerStore = ge
     try {
       await store.createSession(s);
       s.version = 1;
-      if (tokenRows(s).length > 0) await syncTokens(store, s);
+      if (tokenRows(s).length > 0) await syncTokensBestEffort(store, s);
       return s;
     } catch (e) {
       if (!isDuplicateKeyError(e)) throw e;

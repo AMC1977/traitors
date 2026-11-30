@@ -224,7 +224,19 @@ export function tiebreakWinnerLabels(state: GameState): string[] | null {
   if (!tb || !ph || !tb.winnerKeys) return null;
   const beats = ph.tiebreakBeats ?? [];
   if (!reached(ph.beatIndex, beats.findIndex((b) => b.kind === 'WINNER'))) return null;
-  return tb.parties.filter((p) => tb.winnerKeys!.includes(p.key)).map((p) => p.label);
+  const fromParties = tb.parties.filter((p) => tb.winnerKeys!.includes(p.key)).map((p) => p.label);
+  // A crown pass names an entry outside the tie.
+  return fromParties.length || !tb.crownPassedTo || tb.next ? fromParties : tb.crownPassedTo.slice();
+}
+
+/** Nobody guessed: who the crown passed to (from the WINNER beat), else null. */
+export function tiebreakCrownPassedTo(state: GameState): string[] | null {
+  const tb = state.tiebreak;
+  const ph = state.phase;
+  if (!tb || !ph || !tb.crownPassedTo) return null;
+  const beats = ph.tiebreakBeats ?? [];
+  if (!reached(ph.beatIndex, beats.findIndex((b) => b.kind === 'WINNER'))) return null;
+  return tb.crownPassedTo.slice();
 }
 
 /** Split-or-steal party rows for talk/choose: points and locked-in counts only. */
