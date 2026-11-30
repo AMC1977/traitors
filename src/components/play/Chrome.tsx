@@ -16,10 +16,12 @@ export function Header({ view, onHelp }: { view: PlayerView; onHelp: () => void 
           <span>{teamName}</span>
         </div>
       </div>
-      <div className={styles.pot}>
-        <div className={styles.potValue}>{view.myTeam.potDisplay}</div>
-        <div className={styles.potLabel}>Team pot</div>
-      </div>
+      {view.me.status !== 'removed' && (
+        <div className={styles.pot}>
+          <div className={styles.potValue}>{view.myTeam.potDisplay}</div>
+          <div className={styles.potLabel}>Team pot</div>
+        </div>
+      )}
       <button className={styles.help} onClick={onHelp} aria-label="Rules">
         ?
       </button>

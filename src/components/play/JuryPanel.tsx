@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JuryPanel as JuryData } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import styles from './play.module.css';
@@ -10,19 +10,22 @@ export function JuryPanel({ jury, act }: { jury: JuryData; act: Act }) {
   const serverKey = jury.myPicks.join(',');
   const [picks, setPicks] = useState<string[]>(jury.myPicks);
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(0);
   useEffect(() => {
     if (!sending) setPicks(serverKey ? serverKey.split(',') : []);
   }, [serverKey, sending]);
 
+  // Latest tap wins: the UI shows each change at once; the queue sends the newest list.
   const toggle = async (id: string) => {
-    if (!jury.canPick || sending) return;
+    if (!jury.canPick) return;
     const next = picks.includes(id) ? picks.filter((p) => p !== id) : [...picks, id];
     if (next.length > jury.maxPicks) return;
     setPicks(next);
+    inFlight.current++;
     setSending(true);
-    const ok = await act({ type: 'jury_picks', suspectIds: next });
-    setSending(false);
-    if (!ok) setPicks(jury.myPicks);
+    await act({ type: 'jury_picks', suspectIds: next });
+    inFlight.current--;
+    if (inFlight.current === 0) setSending(false); // then the server's picks take over
   };
 
   const names = jury.candidates.filter((c) => picks.includes(c.id)).map((c) => c.name);

@@ -8,7 +8,7 @@ import { CoachPanel } from './CoachPanel';
 import { QuickTimingsButton } from './RunConsole';
 import { InlineEdit, NumberField, TabProps, TeamDot, teamLookup } from './ui';
 import { QrImage, useJoinUrl } from '../screen/QrImage';
-import { goClass, recommendedKey } from './YourMove';
+import { RejoinList, recommendedKey } from './YourMove';
 import s from './host.module.css';
 
 export type SetupTab = 'roster' | 'teams' | 'questions' | 'settings' | 'rules' | 'join' | 'publish';
@@ -579,7 +579,6 @@ export function JoinTab({ view, act }: TabProps) {
   const url = useJoinUrl(view.session.joinCode);
   const team = teamLookup(view);
   const pending = view.joinRequests.filter((r) => r.status === 'pending');
-  const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'Unknown';
   const players = view.players.filter((p) => p.status !== 'removed');
   const joined = players.filter((p) => p.joinedAt != null).length;
   return (
@@ -606,15 +605,7 @@ export function JoinTab({ view, act }: TabProps) {
         {pending.length > 0 && (
           <>
             <h3 className={s.h3} style={{ marginTop: 16 }}>Waiting for approval</h3>
-            {pending.map((r) => (
-              <div key={r.id} className={s.msgAction} style={{ marginBottom: 6 }}>
-                <span className={s.msgText}>
-                  A phone wants to join as <strong>{name(r.playerId)}</strong> ({fmtDateTime(r.createdAt)})
-                </span>
-                <button className={`${s.btnPrimary} ${goClass(view, `approve:${r.id}`)}`} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
-                <button className={s.btnSmall} onClick={() => act({ type: 'reject_rejoin', requestId: r.id })}>Reject</button>
-              </div>
-            ))}
+            <RejoinList view={view} act={act} />
           </>
         )}
       </div>

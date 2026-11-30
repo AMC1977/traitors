@@ -203,8 +203,11 @@ export class Poller<T extends { rev: number; serverNow: number }> {
           patch.error = null;
           if (c.kind === 'moved') patch.moved = true;
           else if (c.kind === 'view') {
-            this.rev = c.view.rev;
-            patch.data = c.view;
+            // rev only moves forward; an older view (e.g. overtaken by a POST) is ignored.
+            if (!this.snap.data || c.view.rev >= this.snap.data.rev) {
+              this.rev = c.view.rev;
+              patch.data = c.view;
+            }
             patch.moved = false;
           } else {
             patch.moved = false;

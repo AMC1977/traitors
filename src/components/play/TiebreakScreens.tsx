@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { PlayerScreen } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import { Centre } from './Simple';
@@ -11,13 +11,14 @@ type TQ = Extract<PlayerScreen, { type: 'tiebreakQuestion' }>;
 type TR = Extract<PlayerScreen, { type: 'tiebreakReveal' }>;
 
 function withUnit(n: number, unit: string | null): string {
-  return unit ? `${formatNumber(n)} ${unit}` : formatNumber(n);
+  return unit ? `${formatNumber(n, unit)} ${unit}` : formatNumber(n, unit);
 }
 
 /** TIEBREAK_QUESTION. Tied parties type a number; everyone else watches. */
 export function TiebreakQuestionScreen({ t, act }: { t: TQ; act: Act }) {
-  const [text, setText] = useState(t.myGuess != null ? formatNumber(t.myGuess) : '');
+  const [text, setText] = useState(t.myGuess != null ? formatNumber(t.myGuess, t.unit) : '');
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(0);
   const value = parseGuess(text);
 
   if (!t.inParty) {
@@ -31,10 +32,11 @@ export function TiebreakQuestionScreen({ t, act }: { t: TQ; act: Act }) {
   }
 
   const submit = async () => {
-    if (value == null || !t.canGuess || sending) return;
+    if (value == null || !t.canGuess) return;
+    inFlight.current++;
     setSending(true);
     await act({ type: 'tiebreak_guess', value });
-    setSending(false);
+    if (--inFlight.current === 0) setSending(false);
   };
 
   let status: string;
@@ -67,7 +69,7 @@ export function TiebreakQuestionScreen({ t, act }: { t: TQ; act: Act }) {
         disabled={!t.canGuess}
         onChange={(e) => setText(e.target.value.slice(0, 24))}
       />
-      <button className={styles.primary} type="submit" disabled={!t.canGuess || value == null || sending || value === t.myGuess}>
+      <button className={styles.primary} type="submit" disabled={!t.canGuess || value == null || (!sending && value === t.myGuess)}>
         {t.myGuess != null && value !== t.myGuess ? 'Change my guess' : 'Lock in'}
       </button>
       <p className={styles.status} aria-live="polite">
@@ -113,7 +115,7 @@ export function TiebreakRevealScreen({ t }: { t: TR }) {
                 {p.distance != null && (
                   <>
                     <br />
-                    <span className={`${styles.muted} ${styles.small}`}>off by {formatNumber(p.distance)}</span>
+                    <span className={`${styles.muted} ${styles.small}`}>off by {formatNumber(p.distance, t.unit, false)}</span>
                   </>
                 )}
               </span>

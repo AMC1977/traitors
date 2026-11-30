@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostAction, HostView, SessionStatus } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
-import { errorText, HostApiError, postHostAction, STATUS_LABEL } from './api';
+import { errorText, HostApiError, postHostAction, STATUS_LABEL, type StepGuard } from './api';
 import { Login } from './HostHome';
 import { SetupTabs, type SetupTab } from './SetupTabs';
 import { YourMove } from './YourMove';
@@ -11,6 +11,8 @@ import { RunConsole } from './RunConsole';
 import { ResultsView } from './ResultsView';
 import { RolesHiddenContext, useHideRolesPref } from './ui';
 import s from './host.module.css';
+
+const GUARDED = new Set(['start', 'next', 'end_now']);
 
 type MainTab = 'setup' | 'run' | 'results';
 
@@ -24,9 +26,11 @@ function defaultTab(status: SessionStatus): MainTab {
 export function useHostSession(sessionId: string) {
   const [loginNeeded, setLoginNeeded] = useState(false);
   const url = loginNeeded ? null : `/api/host/sessions/${encodeURIComponent(sessionId)}`;
-  const poll = usePoll<HostView>(url, { since: false, intervalMs: 1000 });
+  const poll = usePoll<HostView>(url, { since: true, intervalMs: 1000 });
   const [toast, setToast] = useState<string | null>(null);
   const { replace, refresh } = poll;
+  const viewRef = useRef<HostView | null>(null);
+  viewRef.current = poll.data;
 
   useEffect(() => {
     if (poll.error?.error === 'unauthorized') setLoginNeeded(true);
@@ -40,15 +44,20 @@ export function useHostSession(sessionId: string) {
 
   const act = useCallback(
     async (action: HostAction): Promise<boolean> => {
+      // Guard stepping actions with the step we are showing (a stale press is ignored by the server).
+      const ph = viewRef.current?.phase;
+      const guard: StepGuard | undefined =
+        GUARDED.has(action.type) && ph ? { expectSeq: ph.seq, ...(ph.beatIndex != null ? { expectBeat: ph.beatIndex } : {}) } : undefined;
       try {
-        const v = await postHostAction(sessionId, action);
+        const { view: v, stale } = await postHostAction(sessionId, action, guard);
         replace(v);
+        if (stale) refresh();
         return true;
       } catch (e) {
         if (e instanceof HostApiError && e.code === 'confirm_required' && (action.type === 'start' || action.type === 'next')) {
           if (window.confirm(`${e.message}\n\nStart without them?`)) {
             try {
-              const v = await postHostAction(sessionId, { type: 'start', force: true });
+              const { view: v } = await postHostAction(sessionId, { type: 'start', force: true }, guard);
               replace(v);
               return true;
             } catch (e2) {

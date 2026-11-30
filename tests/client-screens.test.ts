@@ -201,7 +201,8 @@ describe('phone screens', () => {
     expect(parseGuess('abc')).toBeNull();
     expect(parseGuess('')).toBeNull();
     expect(parseGuess('1e20')).toBeNull();
-    expect(formatNumber(1200)).toBe('1,200');
+    expect(formatNumber(1200)).toBe('1200');
+    expect(formatNumber(1200, 'metres')).toBe('1,200');
     expect(inferCorrect({ A: 0, B: 3, C: 0, D: 1, none: 0 }, 3)).toBe(1);
     expect(inferCorrect({ A: 2, B: 2, C: 0, D: 0, none: 0 }, 2)).toBeNull();
     expect(inferCorrect({ A: 2, B: 0, C: 0, D: 0, none: 2 }, 0)).toBeNull();
@@ -260,5 +261,12 @@ describe('phone screens', () => {
     expect(rh).not.toMatch(/Bo</);
     expect(rh).toMatch(/stealer takes the lot/);
     expect(rh).toMatch(/You now hold/);
+  });
+
+  it('removed players see no pot in the header', () => {
+    const html = renderToStaticMarkup(
+      createElement(Header, { view: view({ type: 'removed' }, { me: { id: 'p_1', name: 'Sam', teamId: 't_1', status: 'removed' } }), onHelp: () => {} }),
+    );
+    expect(html).not.toMatch(/Team pot/);
   });
 });

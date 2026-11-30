@@ -844,8 +844,11 @@ function ScreenSpread({ spread, correctIndex }: { spread: AnswerSpread | null | 
   );
 }
 
-function num(n: number | null | undefined): string {
-  return n == null ? '' : n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
+/** Tie-break numbers. Years (no unit, 1000 to 2999) get no thousands separator, as on the phone. */
+function num(n: number | null | undefined, unit?: string | null): string {
+  if (n == null) return '';
+  if (!unit && Number.isInteger(n) && n >= 1000 && n <= 2999) return String(n);
+  return n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
 }
 
 function TiebreakQuestionStage({ st }: { st: Stage<'tiebreakQuestion'> }) {
@@ -888,7 +891,7 @@ function TiebreakRevealStage({ st }: { st: Stage<'tiebreakReveal'> }) {
       <h1 className={s.qTextSmall}>{st.text}</h1>
       {st.answer != null && (
         <div className={`${s.tbAnswer} ${s.enter}`}>
-          {num(st.answer)}
+          {num(st.answer, st.unit)}
           {unit}
         </div>
       )}
@@ -897,6 +900,9 @@ function TiebreakRevealStage({ st }: { st: Stage<'tiebreakReveal'> }) {
         <h2 className={`${s.titleGold} ${s.enter}`} style={{ fontSize: '4.4em', margin: '0.3em 0 0' }}>
           {andList(winners)} {winners.length > 1 ? 'win' : 'wins'}!
         </h2>
+      )}
+      {st.crownPassedTo && st.crownPassedTo.length > 0 && (
+        <div className={`${s.ssCrown} ${s.enter}`}>Nobody guessed. The crown passes to {andList(st.crownPassedTo)}.</div>
       )}
       <div className={s.tableGrid}>
         {st.parties.map((p) => {
@@ -914,8 +920,8 @@ function TiebreakRevealStage({ st }: { st: Stage<'tiebreakReveal'> }) {
               </h3>
               {p.shown ? (
                 <div className={s.enter}>
-                  <div className={s.tbGuess}>{p.guess == null ? 'No guess' : `${num(p.guess)}${unit}`}</div>
-                  {p.distance != null && <div className={s.sub} style={{ fontSize: '2em', marginTop: '0.2em' }}>off by {num(p.distance)}</div>}
+                  <div className={s.tbGuess}>{p.guess == null ? 'No guess' : `${num(p.guess, st.unit)}${unit}`}</div>
+                  {p.distance != null && <div className={s.sub} style={{ fontSize: '2em', marginTop: '0.2em' }}>off by {num(p.distance, st.unit)}</div>}
                 </div>
               ) : (
                 <div className={current ? s.suspense : s.sitsOut}>{current ? 'Their guess…' : 'Waiting'}</div>

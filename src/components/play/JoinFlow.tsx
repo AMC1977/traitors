@@ -12,8 +12,11 @@ type Step =
   | { kind: 'code'; message: string | null }
   | { kind: 'loading'; code: string }
   | { kind: 'pick'; code: string; info: JoinInfoResponse }
-  | { kind: 'waiting'; code: string; name: string; requestId: string; secret: string }
-  | { kind: 'rejected'; code: string; name: string };
+  | { kind: 'waiting'; code: string; name: string; playerId: string; requestId: string; secret: string }
+  | { kind: 'rejected'; code: string; name: string }
+  | { kind: 'expired'; code: string; name: string; playerId: string };
+
+const TOO_MANY = 'Too many tries. Wait a minute.';
 
 const CODE_RE = /^[A-Z]{5}$/;
 
@@ -36,6 +39,7 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
     setStep({ kind: 'loading', code: c });
     const res = await getJson<JoinInfoResponse>(`/api/join/${c}`);
     if (res.ok) setStep({ kind: 'pick', code: c, info: res.data });
+    else if (res.status === 429) setStep({ kind: 'code', message: TOO_MANY });
     else if (res.error?.error === 'not_found') setStep({ kind: 'code', message: 'No game has that code. Check the big screen.' });
     else setStep({ kind: 'code', message: 'Could not reach the game. Check your signal and try again.' });
   }, []);
@@ -67,7 +71,7 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
   // Waiting for approval: poll every 2 s.
   useEffect(() => {
     if (step.kind !== 'waiting') return;
-    const { code, requestId, secret, name } = step;
+    const { code, requestId, secret, name, playerId } = step;
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const check = async () => {
@@ -84,7 +88,11 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
         setStep({ kind: 'rejected', code, name });
         return;
       }
-      timer = setTimeout(check, 2000);
+      if (res.ok && res.data.status === 'expired') {
+        setStep({ kind: 'expired', code, name, playerId });
+        return;
+      }
+      timer = setTimeout(check, !res.ok && res.status === 429 ? 10000 : 2000);
     };
     timer = setTimeout(check, 2000);
     return () => {
@@ -98,7 +106,9 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
     const res = await postJson<JoinRequestCreated>(`/api/join/${code}`, { playerId, deviceId: getDeviceId() });
     setSending(false);
     if (res.ok) {
-      setStep({ kind: 'waiting', code, name, requestId: res.data.requestId, secret: res.data.requestSecret });
+      setStep({ kind: 'waiting', code, name, playerId, requestId: res.data.requestId, secret: res.data.requestSecret });
+    } else if (res.status === 429) {
+      setStep({ kind: 'code', message: TOO_MANY });
     } else if (res.error?.error === 'wrong_status') {
       setStep({ kind: 'code', message: 'This game is not open for joining right now.' });
     } else {
@@ -194,6 +204,19 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
           >
             <button className={styles.secondary} onClick={() => void loadCode(step.code)}>
               That is not me
+            </button>
+          </MessageScreen>
+        </div>
+      );
+    case 'expired':
+      return (
+        <div className={styles.app}>
+          <MessageScreen kicker="Not approved yet" title="That request expired. Try again." lines={[`Ask again to join as ${step.name}.`]}>
+            <button className={styles.primary} disabled={sending} onClick={() => void requestJoin(step.code, step.playerId, step.name)}>
+              Ask again
+            </button>
+            <button className={styles.secondary} style={{ marginTop: 12 }} onClick={() => void loadCode(step.code)}>
+              Pick a different name
             </button>
           </MessageScreen>
         </div>

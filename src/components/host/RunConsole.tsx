@@ -8,7 +8,7 @@ import { CoachPanel } from './CoachPanel';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { fmtDateTime } from './api';
 import { InlineEdit, PHASE_LABEL, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
-import { goClass } from './YourMove';
+import { goClass, RejoinList } from './YourMove';
 import s from './host.module.css';
 
 export function RunConsole({ view, act, serverOffsetMs }: TabProps & { serverOffsetMs: number }) {
@@ -143,6 +143,7 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
             </button>
             <button
               className={s.btn}
+              title={view.undoBlockedReason ?? 'Step back to the previous phase'}
               disabled={busy || !view.canUndo}
               onClick={() => {
                 if (window.confirm('Step back to the previous phase? It comes back paused.')) void run(() => act({ type: 'undo' }));
@@ -150,6 +151,7 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
             >
               Undo
             </button>
+            {!view.canUndo && view.undoBlockedReason && <span className={`${s.muted} ${s.small}`}>Undo: {view.undoBlockedReason}</span>}
             <div className={s.spacer} />
             <button
               className={view.settings.soundOn ? s.btn : s.btnDanger}
@@ -329,19 +331,7 @@ function PlayersPanel({ view, act }: TabProps) {
         <div className={s.spacer} />
         {control}
       </div>
-      {pending.length > 0 && (
-        <div className={s.stack} style={{ marginTop: 10 }}>
-          {pending.map((r) => (
-            <div key={r.id} className={s.msgAction}>
-              <span className={s.msgText}>
-                Rejoin: a phone wants to be <strong>{nameOf(r.playerId)}</strong>
-              </span>
-              <button className={`${s.btnPrimary} ${goClass(view, `approve:${r.id}`)}`} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>Approve</button>
-              <button className={s.btnSmall} onClick={() => act({ type: 'reject_rejoin', requestId: r.id })}>Reject</button>
-            </div>
-          ))}
-        </div>
-      )}
+      <RejoinList view={view} act={act} />
       <div className={s.tableScroll}>
         <table className={s.table} style={{ marginTop: 10 }}>
           <tbody>

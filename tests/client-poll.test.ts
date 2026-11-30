@@ -219,4 +219,15 @@ describe('Poller', () => {
     expect(last().serverOffsetMs).toBe(5000);
     poller.stop();
   });
+
+  it('ignores a polled view older than the one shown', async () => {
+    let n = 0;
+    const { poller, last } = setup(async () => jsonResponse({ rev: 3, serverNow: Date.now(), label: `poll${++n}` }));
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    poller.replace({ rev: 7, serverNow: Date.now(), label: 'posted' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(last().data?.label).toBe('posted');
+    poller.stop();
+  });
 });

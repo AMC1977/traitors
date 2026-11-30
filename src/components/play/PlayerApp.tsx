@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClaimResponse, PlayerAction, PlayerActionResponse, PlayerView } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
-import { getDeviceId, playerHeaders, setStoredToken } from '@/lib/client/device';
-import { actionErrorMessage, postJson } from './api';
+import { getDeviceId, nextActionSeq, playerHeaders, setStoredToken } from '@/lib/client/device';
+import { ActionQueue } from '@/lib/client/actionQueue';
+import { actionErrorMessage, claimRetryDelayMs, claimShouldRetry, postJson } from './api';
 import { useWakeLock } from './useWakeLock';
 import { Header, TimerStrip } from './Chrome';
 import { RulesOverlay } from './RulesOverlay';
@@ -40,10 +41,14 @@ export function PlayerApp({ token }: { token: string }) {
     toastTimer.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
+  // Claim this device. Retries network, conflict and 5xx failures with backoff until it lands.
+  const claimGen = useRef(0);
   const doClaim = useCallback(async (): Promise<void> => {
     if (!deviceId) return;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    const gen = ++claimGen.current;
+    for (let attempt = 0; ; attempt++) {
       const res = await postJson<ClaimResponse>('/api/play/claim', { deviceId }, playerHeaders(token, deviceId));
+      if (gen !== claimGen.current) return;
       if (res.ok) {
         replace(res.data.view);
         setClaim('done');
@@ -53,30 +58,42 @@ export function PlayerApp({ token }: { token: string }) {
         setClaim('invalid');
         return;
       }
-      if (res.error) break; // a real server answer: polling will carry on
-      await new Promise((r) => setTimeout(r, attempt === 0 ? 1000 : 2000));
+      if (!claimShouldRetry(res.error, res.status)) {
+        setClaim('done'); // a definite answer: polling carries on
+        return;
+      }
+      await new Promise((r) => setTimeout(r, claimRetryDelayMs(attempt)));
+      if (gen !== claimGen.current) return;
     }
-    setClaim('done');
   }, [deviceId, token, replace]);
 
   useEffect(() => {
     void doClaim();
+    return () => {
+      claimGen.current++; // stop a retry loop on unmount or change
+    };
   }, [doClaim]);
 
-  const act: Act = useCallback(
-    async (action) => {
-      if (!headers) return false;
-      const res = await postJson<PlayerActionResponse>('/api/play/action', { action }, headers);
-      if (res.ok) {
-        replace(res.data.view);
-        return true;
-      }
-      showToast(actionErrorMessage(res.error));
-      if (res.error?.error === 'moved') refresh();
-      return false;
-    },
-    [headers, replace, refresh, showToast],
+  // Latest tap wins: one request per slot in flight, newest choice queued, increasing seq.
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+  const queue = useMemo(
+    () =>
+      new ActionQueue(async (action) => {
+        const h = headersRef.current;
+        if (!h) return false;
+        const res = await postJson<PlayerActionResponse>('/api/play/action', { action }, h);
+        if (res.ok) {
+          replace(res.data.view);
+          return true;
+        }
+        showToast(actionErrorMessage(res.error, res.status));
+        if (res.error?.error === 'moved') refresh();
+        return false;
+      }, nextActionSeq),
+    [replace, refresh, showToast],
   );
+  const act: Act = useCallback((action) => queue.submit(action), [queue]);
 
   const view = poll.data;
   useWakeLock(view != null && (view.status === 'in_game' || view.status === 'lobby'));
@@ -125,7 +142,7 @@ export function PlayerApp({ token }: { token: string }) {
     <div className={styles.app} style={{ ['--accent' as string]: accent } as React.CSSProperties}>
       {!poll.online && <div className={styles.banner}>Reconnecting…</div>}
       <Header view={view} onHelp={() => setRulesOpen(true)} />
-      <TimerStrip view={view} serverOffsetMs={poll.serverOffsetMs} />
+      {view.me.status !== 'removed' && view.screen.type !== 'removed' && <TimerStrip view={view} serverOffsetMs={poll.serverOffsetMs} />}
       {view.me.status === 'watcher' && (
         <p className={`${styles.status} ${styles.small}`} style={{ padding: '8px 16px 0' }}>
           You arrived after the game began, so you are watching this one.

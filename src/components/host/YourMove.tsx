@@ -1,12 +1,23 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import type { HostView } from '@/lib/types';
 import type { ChecklistItem, HostAction } from '@/lib/types';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { runCoachAction } from './CoachPanel';
 import type { SetupTab } from './SetupTabs';
 import type { TabProps } from './ui';
 import s from './host.module.css';
+
+const CHECK_HINT: Record<ChecklistItem['id'], string> = {
+  roster: 'Paste the guest list on the Roster tab.',
+  teams: 'Check the teams: two or three, at least 4 players each.',
+  questions: 'Fill all 11 slots on the Questions tab.',
+  mix: 'Give each round a mix of knowable and unknowable questions.',
+  rehearsal: 'Run a practice game with simulated players from the sessions list.',
+  publish: 'Publishing draws the roles and creates everyone\'s private link.',
+  links: 'Send each player their private link from the Publish tab.',
+};
 
 const CHECK_TAB: Record<ChecklistItem['id'], SetupTab | null> = {
   roster: 'roster',
@@ -32,6 +43,8 @@ interface Move {
   text: string;
   sub?: string;
   buttons: Btn[];
+  /** Further rows shown under the headline (e.g. other pending rejoin requests). */
+  extra?: React.ReactNode;
 }
 
 /**
@@ -65,9 +78,11 @@ export function YourMove({
   const cls = move.level === 'urgent' ? s.moveUrgent : move.level === 'steady' ? s.moveSteady : s.moveCalm;
   return (
     <section className={cls} aria-live="polite" aria-label="Your move">
-      <div className={s.moveText}>
+      <div className={s.moveText} style={move.buttons.length > 2 ? { flexBasis: '100%' } : undefined}>
         <div className={s.moveKicker}>{move.level === 'calm' ? 'Nothing to do' : 'Your move'}</div>
-        <div className={s.moveMain}>{move.text}</div>
+        <div className={s.moveMain} style={move.text.length > 90 ? { fontSize: 21 } : undefined}>
+          {move.text}
+        </div>
         {move.sub && <div className={s.moveSub}>{move.sub}</div>}
       </div>
       {move.level === 'calm' && timed && (
@@ -76,6 +91,7 @@ export function YourMove({
           {formatClock(remaining)}
         </span>
       )}
+      {move.extra && <div style={{ flexBasis: '100%', order: 10 }}>{move.extra}</div>}
       {move.buttons.map((b, i) => (
         <button key={i} className={b.primary === false ? s.btn : `${s.moveBtn} ${move.key ? s.go : ''}`} onClick={b.onClick}>
           {b.label}
@@ -89,19 +105,20 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
   const status = view.session.status;
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'a player';
 
-  // 1. Pending rejoin requests.
-  const pending = view.joinRequests.filter((r) => r.status === 'pending');
+  // 1. Pending rejoin requests (seen-before phones first, then newest).
+  const pending = pendingRequests(view);
   if (pending.length > 0) {
     const r = pending[0];
     return {
       key: `approve:${r.id}`,
       level: 'urgent',
       text: `Approve ${name(r.playerId)}'s rejoin`,
-      sub: `A phone is asking to play as ${name(r.playerId)}.${pending.length > 1 ? ` ${pending.length - 1} more waiting.` : ''}`,
+      sub: requestLine(view, r),
       buttons: [
         { label: 'Approve', onClick: () => void act({ type: 'approve_rejoin', requestId: r.id }) },
         { label: 'Reject', primary: false, onClick: () => void act({ type: 'reject_rejoin', requestId: r.id }) },
       ],
+      extra: pending.length > 1 ? <RejoinList view={view} act={act} skipFirst /> : undefined,
     };
   }
 
@@ -115,7 +132,8 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
         const action: HostAction = a.action;
         buttons.push({ label: a.label, primary: buttons.length === 0, onClick: () => runCoachAction(action, a.label, act) });
       }
-      return { key: `coach:${m.id}`, level: 'urgent', text: m.text, buttons };
+      const sub = m.id === 'missing-players' ? 'Or wait: do nothing until they arrive.' : undefined;
+      return { key: `coach:${m.id}`, level: 'urgent', text: m.text, sub, buttons };
     }
   }
 
@@ -161,7 +179,8 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
       const buttons: Btn[] = [];
       if (tab && onGoSetup) buttons.push({ label: 'Go there', onClick: () => onGoSetup(tab) });
       if (!tab) buttons.push({ label: 'Sessions list', onClick: () => (window.location.href = '/host') });
-      return { key: tab ? `setup:${tab}` : null, level: 'steady', text: item.label, sub: view.coach.next, buttons };
+      const hint = CHECK_HINT[item.id];
+      return { key: tab ? `setup:${tab}` : null, level: 'steady', text: item.label, sub: hint && hint !== item.label ? hint : undefined, buttons };
     }
     if (status === 'published') {
       return {
@@ -194,4 +213,55 @@ export function recommendedKey(view: TabProps['view']): string | null {
 /** Class to add to a button when it is the recommended next press. */
 export function goClass(view: TabProps['view'], key: string): string {
   return recommendedKey(view) === key ? s.go : '';
+}
+
+type Req = HostView['joinRequests'][number];
+
+/** Pending rejoin requests, phones that have played before first, then newest. Expired ones are hidden. */
+export function pendingRequests(view: HostView): Req[] {
+  return view.joinRequests
+    .filter((r) => r.status === 'pending')
+    .sort((a, b) => Number(!!b.seenBefore) - Number(!!a.seenBefore) || b.createdAt - a.createdAt);
+}
+
+function ago(ms: number): string {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 45) return 'just now';
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min ago`;
+  return `${Math.round(min / 60)} h ago`;
+}
+
+function requestLine(view: HostView, r: Req): string {
+  const parts = [r.deviceLabel || 'Unknown phone', ago(view.serverNow - r.createdAt)];
+  if (r.seenBefore) parts.push('this phone has played before');
+  return parts.join(' · ');
+}
+
+/** Pending rejoin requests with device, age and a seen-before badge, each with Approve/Reject. */
+export function RejoinList({ view, act, skipFirst }: TabProps & { skipFirst?: boolean }) {
+  const list = pendingRequests(view).slice(skipFirst ? 1 : 0);
+  if (list.length === 0) return null;
+  const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'a player';
+  return (
+    <div className={s.stack} style={{ marginTop: 8 }}>
+      {list.map((r) => (
+        <div key={r.id} className={s.msgAction}>
+          <span className={s.msgText}>
+            Rejoin as <strong>{name(r.playerId)}</strong>{' '}
+            <span className={s.muted}>
+              {r.deviceLabel || 'Unknown phone'} · {ago(view.serverNow - r.createdAt)}
+            </span>{' '}
+            {r.seenBefore && <span className={s.badgeOk}>this phone has played before</span>}
+          </span>
+          <button className={`${s.btnPrimary} ${goClass(view, `approve:${r.id}`)}`} onClick={() => act({ type: 'approve_rejoin', requestId: r.id })}>
+            Approve
+          </button>
+          <button className={s.btnSmall} onClick={() => act({ type: 'reject_rejoin', requestId: r.id })}>
+            Reject
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }

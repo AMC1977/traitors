@@ -77,9 +77,9 @@ export function ResultsView({ view }: TabProps) {
                 <span className={s.rank}>{e.rank}</span>
                 <TeamDot colour={e.colour} />
                 <span style={{ flex: 1 }}>
-                  <strong>{e.label}</strong>{' '}
+                  <strong>{e.label}</strong>
                   <span className={s.muted}>
-                    {e.kind === 'traitor' ? `(traitor in ${team(e.teamId)?.name ?? ''})` : `: ${e.memberIds.map(name).join(', ')}`}
+                    {e.kind === 'traitor' ? ` (traitor in ${team(e.teamId)?.name ?? ''})` : `: ${e.memberIds.map(name).join(', ')}`}
                   </span>
                 </span>
                 <strong>{e.display}</strong>
@@ -309,12 +309,20 @@ export function ResultsView({ view }: TabProps) {
 
       <div className={s.card}>
         <h2 className={s.h2}>Jury picks</h2>
-        {view.juryPicks.length === 0 && <p className={s.muted}>No jury picks.</p>}
-        {view.juryPicks.map((j) => (
-          <div key={j.juryPlayerId} className={s.small}>
-            <strong>{name(j.juryPlayerId)}</strong>: {j.suspectIds.length ? j.suspectIds.map(name).join(', ') : 'no picks'}
-          </div>
-        ))}
+        {(() => {
+          const jurors = view.players.filter((p) => p.status === 'banished' || view.juryPicks.some((j) => j.juryPlayerId === p.id));
+          if (jurors.length === 0) return <p className={s.muted}>Nobody was banished, so there is no jury.</p>;
+          return jurors.map((p) => {
+            const j = view.juryPicks.find((x) => x.juryPlayerId === p.id);
+            return (
+              <div key={p.id} className={s.small}>
+                <strong>{p.name}</strong>
+                {p.banishedAtTable ? <span className={s.muted}> (table {p.banishedAtTable})</span> : null}:{' '}
+                {j && j.suspectIds.length ? j.suspectIds.map(name).join(', ') : <span className={s.muted}>no picks</span>}
+              </div>
+            );
+          });
+        })()}
       </div>
     </>
   );

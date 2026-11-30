@@ -2,6 +2,9 @@
 
 const DEVICE_KEY = 'traitors.deviceId';
 const TOKEN_KEY = 'traitors.token';
+const SEQ_KEY = 'traitors.seq';
+
+let lastSeq = 0;
 
 let memoryDeviceId: string | null = null;
 
@@ -72,4 +75,23 @@ export function clearStoredToken(): void {
 /** Headers for authenticated player requests. */
 export function playerHeaders(token: string, deviceId: string): Record<string, string> {
   return { 'x-player-token': token, 'x-device-id': deviceId };
+}
+
+/**
+ * Strictly increasing action sequence number for this device (persisted in
+ * localStorage so it survives reloads; falls back to the clock when storage fails).
+ */
+export function nextActionSeq(): number {
+  let next: number;
+  try {
+    const s = storage();
+    if (!s) throw new Error('no storage');
+    const stored = Number(s.getItem(SEQ_KEY) ?? '0');
+    next = Math.max(Number.isFinite(stored) ? stored : 0, lastSeq) + 1;
+    s.setItem(SEQ_KEY, String(next));
+  } catch {
+    next = Math.max(Date.now(), lastSeq + 1);
+  }
+  lastSeq = next;
+  return next;
 }

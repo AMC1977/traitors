@@ -43,12 +43,22 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   return body as T;
 }
 
-export async function postHostAction(sessionId: string, action: HostAction): Promise<HostView> {
-  const res = await api<HostActionResponse>(`/api/host/sessions/${encodeURIComponent(sessionId)}/action`, {
+/** Step actions carry the phase seq/beat the console was showing, so a double press is harmless. */
+export interface StepGuard {
+  expectSeq?: number;
+  expectBeat?: number;
+}
+
+export async function postHostAction(
+  sessionId: string,
+  action: HostAction,
+  guard?: StepGuard,
+): Promise<{ view: HostView; stale: boolean }> {
+  const res = await api<HostActionResponse & { stale?: boolean }>(`/api/host/sessions/${encodeURIComponent(sessionId)}/action`, {
     method: 'POST',
-    body: { action },
+    body: { action, ...(guard ?? {}) },
   });
-  return res.view;
+  return { view: res.view, stale: !!res.stale };
 }
 
 export function errorText(e: unknown): string {
