@@ -1,4 +1,4 @@
-import type { ApiError } from '@/lib/types';
+import type { ApiError, HostPhoneAction, HostPhoneRequest, PlayerActionResponse } from '@/lib/types';
 
 /** ok, a server error body, or `network` (no response). */
 export type PostResult<T> = { ok: true; data: T } | { ok: false; error: ApiError | null; status?: number };
@@ -65,4 +65,19 @@ export function claimShouldRetry(error: ApiError | null, status?: number): boole
   if (!error) return true;
   if (error.error === 'conflict' || error.error === 'server_error' || error.error === 'config') return true;
   return status != null && (status >= 500 || status === 429);
+}
+
+/** House host's phone: POST /api/play/host with the player headers. */
+export function postHostAction(action: HostPhoneAction, headers: Record<string, string>): Promise<PostResult<PlayerActionResponse>> {
+  const body: HostPhoneRequest = { action };
+  return postJson<PlayerActionResponse>('/api/play/host', body, headers);
+}
+
+/** Message for a failed host control: the server's own words where it gave some. */
+export function hostErrorMessage(error: ApiError | null, status?: number): string {
+  if (status === 429 || !error) return actionErrorMessage(error, status);
+  if (error.error === 'conflict' || error.error === 'server_error' || error.error === 'moved' || error.error === 'unauthorized') {
+    return actionErrorMessage(error, status);
+  }
+  return error.message && !/^HTTP \d+$/.test(error.message) ? error.message : actionErrorMessage(error, status);
 }

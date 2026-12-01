@@ -11,7 +11,8 @@ import { QrImage, useJoinUrl } from '../screen/QrImage';
 import { RejoinList, recommendedKey } from './YourMove';
 import s from './host.module.css';
 
-export type SetupTab = 'roster' | 'teams' | 'questions' | 'settings' | 'rules' | 'join' | 'publish';
+/** 'party' and 'players' are house-party tabs (HouseSetup). */
+export type SetupTab = 'roster' | 'teams' | 'questions' | 'settings' | 'rules' | 'join' | 'publish' | 'party' | 'players';
 const TABS: { id: SetupTab; label: string }[] = [
   { id: 'roster', label: 'Roster' },
   { id: 'teams', label: 'Teams' },
@@ -403,7 +404,7 @@ function SettingsTab({ view, act }: TabProps) {
               <tr key={t.key}>
                 <td>{t.label}</td>
                 <td>
-                  <NumberField value={st[t.key]} min={t.min} max={t.max} disabled={ended} onCommit={(v) => patch({ [t.key]: v })} />
+                  <NumberField value={st[t.key] ?? 0} min={t.min} max={t.max} disabled={ended} onCommit={(v) => patch({ [t.key]: v })} />
                 </td>
               </tr>
             ))}
@@ -468,7 +469,7 @@ function normRules(t: RulesTemplate): string {
   );
 }
 
-function RulesTab({ view, act }: TabProps) {
+export function RulesTab({ view, act, placeholders = PLACEHOLDERS }: TabProps & { placeholders?: string[] }) {
   const original = useMemo(() => normRules(view.rulesTemplate), [view.rulesTemplate]);
   const [draft, setDraft] = useState<RulesSection[]>(() => view.rulesTemplate.sections.map((x) => ({ title: x.title, items: [...x.items] })));
   const [texts, setTexts] = useState<string[]>(() => view.rulesTemplate.sections.map((x) => x.items.join('\n')));
@@ -503,7 +504,7 @@ function RulesTab({ view, act }: TabProps) {
       </div>
       <p className={`${s.muted} ${s.small}`}>
         One rule per line. Numbers fill in from the settings with these placeholders:{' '}
-        {PLACEHOLDERS.map((p) => (
+        {placeholders.map((p) => (
           <code key={p} className={s.mono} style={{ marginRight: 6 }}>{`{${p}}`}</code>
         ))}
       </p>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   CreateSessionRequest,
   CreateSessionResponse,
+  GameMode,
   HostMeResponse,
   OkResponse,
   QuestionSetsListResponse,
@@ -13,6 +14,32 @@ import type {
 } from '@/lib/types';
 import { api, errorText, fmtDateTime, STATUS_LABEL } from './api';
 import s from './host.module.css';
+
+/** The longest party name a house session takes (TECH_SPEC 17.1). */
+const HOUSE_NAME_MAX = 40;
+
+export const MODE_LABEL: Record<GameMode, string> = { teams: 'Team party', house: 'House party' };
+
+/** First choice when creating a game: Team party or House party. */
+function ModeChoice({ value, onChange }: { value: GameMode; onChange: (m: GameMode) => void }) {
+  return (
+    <div className={s.modeChoice} role="radiogroup" aria-label="Kind of party">
+      {(['teams', 'house'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={value === m}
+          className={value === m ? s.modeOptionActive : s.modeOption}
+          onClick={() => onChange(m)}
+        >
+          <strong>{MODE_LABEL[m]}</strong>
+          <span className={s.small}>{m === 'teams' ? '8 to 24 in teams. You run the console.' : '5 to 8 at one table. You play too.'}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function HostHome() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -97,6 +124,10 @@ function Sessions() {
   const [name, setName] = useState('Christmas party');
   const [setId, setSetId] = useState<string>('starter');
   const [botCount, setBotCount] = useState(8);
+  const [mode, setMode] = useState<GameMode>('teams');
+  const [partyName, setPartyName] = useState('House party');
+  const [rehearsalMode, setRehearsalMode] = useState<GameMode>('teams');
+  const [houseBots, setHouseBots] = useState(7);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -156,60 +187,127 @@ function Sessions() {
       <div className={s.grid2}>
         <div className={s.card}>
           <h2 className={s.h2}>New game</h2>
-          <div className={s.stack}>
-            <label className={s.label}>
-              Session name
-              <input className={s.inputWide} value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <label className={s.label}>
-              Start with questions from
-              <select className={s.select} value={setId} onChange={(e) => setSetId(e.target.value)}>
-                <option value="">No questions yet</option>
-                {sets.length === 0 && <option value="starter">Starter bank</option>}
-                {sets.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {q.name} ({q.count})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className={s.row}>
-              <button
-                className={s.btnPrimary}
-                disabled={busy || !name.trim()}
-                onClick={() => create({ name: name.trim(), questionSetId: setId || null })}
-              >
-                Create session
-              </button>
+          <ModeChoice value={mode} onChange={setMode} />
+          {mode === 'teams' ? (
+            <div className={s.stack}>
+              <label className={s.label}>
+                Session name
+                <input className={s.inputWide} value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label className={s.label}>
+                Start with questions from
+                <select className={s.select} value={setId} onChange={(e) => setSetId(e.target.value)}>
+                  <option value="">No questions yet</option>
+                  {sets.length === 0 && <option value="starter">Starter bank</option>}
+                  {sets.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.name} ({q.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className={s.row}>
+                <button
+                  className={s.btnPrimary}
+                  disabled={busy || !name.trim()}
+                  onClick={() => create({ name: name.trim(), questionSetId: setId || null })}
+                >
+                  Create session
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <form
+              className={s.stack}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const n = partyName.trim() || 'House party';
+                void create({ name: n, mode: 'house' });
+              }}
+            >
+              <p className={`${s.muted} ${s.small}`}>
+                One table of 5 to 8 friends or family. You play too, and run the game from your own phone. The questions come
+                from a blind draw or a sealed set, so you never see them.
+              </p>
+              <label className={s.label}>
+                Party name
+                <input
+                  className={s.inputWide}
+                  value={partyName}
+                  maxLength={HOUSE_NAME_MAX}
+                  placeholder="Sam's house party"
+                  onChange={(e) => setPartyName(e.target.value)}
+                />
+              </label>
+              <span className={`${s.muted} ${s.small}`}>
+                Up to {HOUSE_NAME_MAX} characters. It shows on the big screen, every phone and the rules page.
+              </span>
+              <div className={s.row}>
+                <button className={s.btnPrimary} disabled={busy}>
+                  Create house party
+                </button>
+              </div>
+            </form>
+          )}
         </div>
         <div className={s.card}>
           <h2 className={s.h2}>Rehearsal</h2>
-          <p className={s.muted}>
-            A test game with simulated players. The briefings are published and the lobby is open, so you only press
-            Start and watch every phase run, with the big screen open beside you.
-          </p>
-          <div className={s.row}>
-            <label className={s.label}>
-              Simulated players
-              <input
-                className={s.inputNum}
-                type="number"
-                min={8}
-                max={24}
-                value={botCount}
-                onChange={(e) => setBotCount(Math.max(8, Math.min(24, Number(e.target.value) || 8)))}
-              />
-            </label>
-            <button
-              className={s.btn}
-              disabled={busy}
-              onClick={() => create({ name: 'Rehearsal', rehearsal: { players: botCount } })}
-            >
-              New rehearsal
-            </button>
-          </div>
+          <ModeChoice value={rehearsalMode} onChange={setRehearsalMode} />
+          {rehearsalMode === 'teams' ? (
+            <>
+              <p className={s.muted}>
+                A test game with simulated players. The briefings are published and the lobby is open, so you only press
+                Start and watch every phase run, with the big screen open beside you.
+              </p>
+              <div className={s.row}>
+                <label className={s.label}>
+                  Simulated players
+                  <input
+                    className={s.inputNum}
+                    type="number"
+                    min={8}
+                    max={24}
+                    value={botCount}
+                    onChange={(e) => setBotCount(Math.max(8, Math.min(24, Number(e.target.value) || 8)))}
+                  />
+                </label>
+                <button
+                  className={s.btn}
+                  disabled={busy}
+                  onClick={() => create({ name: 'Rehearsal', rehearsal: { players: botCount } })}
+                >
+                  New rehearsal
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className={s.muted}>
+                A house party with simulated players at one table. The first of them is the host, so you can see the host&apos;s
+                phone controls. The lobby is open and the game uses demo questions only, never the real ones.
+              </p>
+              <div className={s.row}>
+                <label className={s.label}>
+                  Simulated players
+                  <input
+                    className={s.inputNum}
+                    type="number"
+                    min={5}
+                    max={8}
+                    value={houseBots}
+                    onChange={(e) => setHouseBots(Math.max(5, Math.min(8, Number(e.target.value) || 7)))}
+                  />
+                </label>
+                <button
+                  className={s.btn}
+                  disabled={busy}
+                  onClick={() => create({ name: 'Rehearsal (house party)', mode: 'house', rehearsal: { players: houseBots } })}
+                >
+                  New rehearsal
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -227,6 +325,7 @@ function Sessions() {
             <a className={s.sessionName} href={`/host/${encodeURIComponent(x.id)}`}>
               {x.name}
             </a>
+            <span className={x.mode === 'house' ? s.modeBadgeHouse : s.modeBadge}>{MODE_LABEL[x.mode ?? 'teams']}</span>
             {x.isRehearsal && <span className={s.badgeGold}>Rehearsal</span>}
             <span className={x.status === 'ended' ? s.badge : x.status === 'in_game' ? s.badgeOk : s.badgeWarn}>
               {STATUS_LABEL[x.status] ?? x.status}

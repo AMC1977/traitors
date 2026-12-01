@@ -1,17 +1,20 @@
 # Project status and handover
 
-Last updated 1 Dec 2026. This file is the starting point for any new session. Read it first, then `docs/SPEC.md` (the original product spec) and `docs/TECH_SPEC.md` (the build contract). Where this file records a later decision, this file wins.
+Last updated 1 Dec 2026 (house party mode added). This file is the starting point for any new session. Read it first, then `docs/SPEC.md` (the original product spec) and `docs/TECH_SPEC.md` (the build contract). Where this file records a later decision, this file wins.
 
 ## What this is
 
-**The Traitors Quiz**: a 30-minute party quiz for 8 to 24 people. Players use their own phones, the games master runs a console on a laptop, and a big screen shows the room. A few hidden traitors know every answer in advance and steal their team's pot if they survive to the end.
+**The Traitors Quiz**: a 30-minute party quiz played on phones with a big screen for the room. There are two kinds of game, chosen when a session is created:
+
+- **Team party** (`mode: 'teams'`, the original): 8 to 24 people in 2 or 3 teams, a games master on a laptop console who does not play. A few hidden traitors know every answer in advance and steal their team's pot if they survive to the end.
+- **House party** (`mode: 'house'`, added 1 Dec): one table of 5 to 8 friends or family, a host who plays and runs the game from their own phone, 1 or 2 traitors drawn at start who learn each round's answers during a 45-second "eyes down", and a shared pot that must reach a target (700) for anyone to win. See SPEC §9 and TECH_SPEC §17.
 
 ## Where it lives
 
 - **Code:** GitHub `AMC1977/traitors`, branch `claude/great-mccarthy-6ek5l0`, draft pull request #1 (not yet merged to `main`).
 - **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Merging to `main` gives the public production address guests will use.
 - **Database:** Supabase, connected through the Vercel integration. All Supabase variables are set for Production and Preview. `HOST_PASSCODE` is set in Vercel (sensitive; only the owner knows it).
-- **Database schema:** `supabase/schema.sql`. Run in Supabase as of 1 Dec: everything up to and including the `player_inputs` table, `sync_player_tokens`, `submit_player_input`, `delete_player_inputs`, `sessions.inputs_max_at` and `submit_player_input_ordered`. The last block, `submit_player_input_capped`, was handed to the owner on 1 Dec; check with them that it has been run. The code falls back safely (to `_ordered`, then plain arrival times) if it hasn't. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
+- **Database schema:** `supabase/schema.sql`. **New for house party (1 Dec, not yet run):** the last block adds `question_sets.meta` and the `question_usage` table. Until it is run, blind draws ignore history and sealed sets fail with a clear message; everything else works. Run in Supabase as of 1 Dec: everything up to and including the `player_inputs` table, `sync_player_tokens`, `submit_player_input`, `delete_player_inputs`, `sessions.inputs_max_at` and `submit_player_input_ordered`. The last block, `submit_player_input_capped`, was handed to the owner on 1 Dec; check with them that it has been run. The code falls back safely (to `_ordered`, then plain arrival times) if it hasn't. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
 
 ## Routes
 
@@ -23,13 +26,14 @@ Last updated 1 Dec 2026. This file is the starting point for any new session. Re
 | `/screen/[token]` | Big screen for the TV |
 | `/play/[token]` | Player phone (personal link: briefing before the lobby opens, then the game) |
 | `/play?code=XXXXX` | QR rejoin: pick your name, wait for the games master to approve |
-| `/rules`, `/rules/[code]` | Public rules page |
+| `/rules`, `/rules/[code]` | Public rules page (`/rules?mode=house` for the generic house rules) |
+| `/author`, `/author/[code]?key=` | Public page where someone who is not playing writes a sealed house-party question set and gets a code |
 
 ## Architecture in one paragraph
 
 Next.js 15 App Router and TypeScript. One JSON document of game state per session, written with compare-and-swap. A **pure engine** in `src/lib/engine/` owns every rule (`tick` advances timers lazily, because Vercel has no background clock, so every request first ticks). The **only** way data leaves the server is the view functions in `src/lib/engine/views/`, which are built field by field so answers, roles and other players' inputs can't leak. Player inputs (answers, votes, picks, guesses) are validated on arrival and stored in their own `player_inputs` rows, then folded into the state with `applyInputs` (`src/lib/engine/inputs.ts`), so a last-second tap is never lost to a write conflict. Clients poll every second with a cheap "unchanged" fast path (`rev`, `inputs_rev`, `wake_at` columns). Storage is in `src/lib/store/` (Supabase, plus a file store for local runs and tests, used when Supabase variables are absent).
 
-Key folders: `src/lib/engine` (rules, views, coach, bots), `src/lib/server` and `src/app/api` (HTTP), `src/lib/store` (storage), `src/components/play` (phone), `src/components/host` (console and table view), `src/components/screen` (big screen), `src/lib/questions` (starter and tie-break banks), `tests/` (vitest).
+Key folders: `src/lib/engine` (rules, views, coach, bots), `src/lib/server` and `src/app/api` (HTTP), `src/lib/store` (storage), `src/components/play` (phone), `src/components/host` (console and table view), `src/components/screen` (big screen), `src/lib/engine/house.ts` (house party rules: start draw, blind draw, joining, finale), `src/lib/questions` (starter, demo and tie-break banks), `src/components/author` (sealed-set author page), `tests/` (vitest).
 
 ## Features built beyond the original spec
 
@@ -50,6 +54,18 @@ All agreed with the owner during the build:
 - **Rejoin requests** show phone type, age and a "played before" badge. They are rate limited.
 - **Guides:** `docs/GAMES_MASTER_GUIDE.md` and `docs/PLAYER_GUIDE.md`.
 
+## House party mode (added 1 Dec 2026)
+
+Built to SPEC §9 as written by the owner; the build contract is TECH_SPEC §17. Owner decisions taken during the build:
+
+- Sealed sets are written on a separate public **author page** (`/author`), not in the console. The author gets a 6-letter code for the host and a private edit link (only a hash of the edit key is stored).
+- The host becomes the host on their phone by tapping **"I'm the host"** on the join screen and entering the console passcode. The same passcode takes the host back on a new phone.
+- House rehearsals have **7 bots, one of them the host**, on a fixed demo set (`src/lib/questions/demo.ts`) that real draws never use. They are driven from the console and table view and are not redacted.
+
+Build decisions (mine, recorded in TECH_SPEC §17): eyes down doubles as the round card (no NEXT_UP before rounds); no BRIEFING phase (lobby straight to roles); a table votes only with 5 or more living; a sealed set is exactly 11 questions in play order; a blind draw takes 1 knowable + 3 unknowable in rounds 1 and 2 and 3 unknowable in round 3, least recently used first; pre-added names nobody claims are dropped by "start without them"; undo back to the lobby is refused once roles are drawn; the results CSV is locked until a real house game ends; the host may still skip eyes down (the "full 45 seconds" rule only stops it ending early when everyone is done).
+
+The 700 target is untested with real people. In bot rehearsals pots landed between about 360 and 750, so it does produce all three outcomes; tune it after a real rehearsal.
+
 ## Decisions on record
 
 - Teams: minimum 4 players, no maximum (24 players in 3 teams can't fit the spec's "four to six").
@@ -59,7 +75,7 @@ All agreed with the owner during the build:
 
 ## Testing
 
-- `npm test` runs 309 vitest tests: engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
+- `npm test` runs 339 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
 - An overnight deep test (rules fuzzing, security, browsers, load and a fact-check) found issues that were all fixed in commits `5e824a4` to `27b0a55`. The testers' scripts are in the session scratchpad and will not survive into a new session; the important cases were adopted into `tests/engine-fixes.test.ts`.
 - **Final retest (1 Dec):** 400 fuzzed games with no endless tie-breaks, 0 lost acknowledged taps out of about 120,000, a monotonic poll cursor (equal cursors always gave identical views across about 7,400 responses), 27 of 27 targeted cases and 0 leaks. It found two last issues, both fixed in the commit after `3c515f4`: an on-time tap could get a false 409 because the store re-timed inputs past the deadline (now capped at deadline − 1 ms, first input per slot only), and an identical resend of a vote or decision returned a false "Too late" (now 200).
 - **Input timing in one line:** each input is stored with `at = max(arrival, last stored + 1)` but never past its window's deadline, so the fold order is deterministic and an acknowledged on-time tap always counts. The view cursor is `inputs_rev × 1,000,000 + rev`.

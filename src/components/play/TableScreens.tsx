@@ -19,6 +19,7 @@ function tableTitle(table: TableNo): string {
 
 /** Why this viewer does not act at a table. */
 function sitOutLine(view: PlayerView, skipReason: TableSkipReason | null): string | null {
+  if (view.mode === 'house') return houseSitOutLine(view, skipReason);
   if (view.me.status === 'banished') return 'You are on the jury, so you do not vote.';
   if (view.me.status === 'watcher') return 'You are watching, so you do not vote.';
   if (view.me.status === 'removed') return 'You are out of this game.';
@@ -27,15 +28,31 @@ function sitOutLine(view: PlayerView, skipReason: TableSkipReason | null): strin
   return null;
 }
 
+function houseSitOutLine(view: PlayerView, skipReason: TableSkipReason | null): string | null {
+  if (view.me.status === 'banished') return 'You are on the jury, so you do not vote.';
+  if (view.me.status === 'watcher') return 'You are watching, so you do not vote.';
+  if (view.me.status === 'removed') return 'You are out of this game.';
+  if (skipReason === 'too_few' || skipReason === 'two_left') return 'Too few players are left for a vote.';
+  if (skipReason === 'chose_end') return 'The table chose to end the game. Sit back and watch.';
+  return null;
+}
+
+/** "Your team" in teams mode, "The table" in a house party. */
+function group(view: PlayerView, capital = true): string {
+  if (view.mode === 'house') return capital ? 'The table' : 'the table';
+  return capital ? 'Your team' : 'your team';
+}
+
 export function TableDiscussScreen({ view, d }: { view: PlayerView; d: TableDiscussData }) {
-  const out = d.eligible ? null : sitOutLine(view, d.skipReason) ?? 'Your team sits out this one.';
+  const house = view.mode === 'house';
+  const out = d.eligible ? null : sitOutLine(view, d.skipReason) ?? (house ? 'There is no vote this time.' : 'Your team sits out this one.');
   const juryLine = d.eligible && view.me.status !== 'active' ? sitOutLine(view, null) : null;
   return (
     <>
       <div className={styles.center} style={{ flex: 'none', padding: '8px 0' }}>
         <p className={styles.kicker}>{tableTitle(d.table)}</p>
         <h1 className={styles.big}>
-          {out ? 'Your team sits out' : d.table === 3 ? 'End the game or banish again?' : 'Who is the traitor?'}
+          {out ? (house ? 'No vote this time' : 'Your team sits out') : d.table === 3 ? 'End the game or banish again?' : 'Who is the traitor?'}
         </h1>
         <p className={styles.muted}>
           {out ?? juryLine ?? (d.table === 3 ? 'Talk it over. You decide in a moment.' : 'Talk it over. Voting opens soon.')}
@@ -44,7 +61,7 @@ export function TableDiscussScreen({ view, d }: { view: PlayerView; d: TableDisc
       {d.history.length > 0 && (
         <div>
           <p className={styles.kicker} style={{ marginBottom: 8 }}>
-            Your team, question by question
+            {group(view)}, question by question
           </p>
           <ul className={styles.list}>
             {d.history.map((h) => (
@@ -73,7 +90,11 @@ export function VoteScreen({ view, v, act }: { view: PlayerView; v: VoteData; ac
   if (!v.voting) {
     const line =
       sitOutLine(view, v.skipReason) ??
-      (v.stage === 'revote' ? 'Your team is not tied. Wait while the tied teams vote again.' : 'Your team does not vote this time.');
+      (view.mode === 'house'
+        ? 'You do not vote this time.'
+        : v.stage === 'revote'
+          ? 'Your team is not tied. Wait while the tied teams vote again.'
+          : 'Your team does not vote this time.');
     return <Centre kicker={`${tableTitle(v.table)} · ${title}`} title="Not voting" lines={[line]} />;
   }
 
@@ -128,7 +149,13 @@ export function FinalDecisionScreen({ view, d, act }: { view: PlayerView; d: Fin
   const [choice, setChoice] = useState<FinalChoice | null>(null);
   const [sending, setSending] = useState(false);
   if (!d.eligible || view.me.status !== 'active') {
-    return <Centre kicker="The final vote" title="Not deciding" lines={[sitOutLine(view, d.skipReason) ?? 'Your team sits out this one.']} />;
+    return (
+      <Centre
+        kicker="The final vote"
+        title="Not deciding"
+        lines={[sitOutLine(view, d.skipReason) ?? (view.mode === 'house' ? 'You do not decide this time.' : 'Your team sits out this one.')]}
+      />
+    );
   }
   if (d.myChoice) {
     return (
@@ -144,7 +171,7 @@ export function FinalDecisionScreen({ view, d, act }: { view: PlayerView; d: Fin
     <>
       <p className={styles.kicker}>The final vote</p>
       <h1 className={styles.big}>End the game, or banish again?</h1>
-      <p className={styles.muted}>If more than half your team says banish, you vote once more. Tap, then confirm.</p>
+      <p className={styles.muted}>If more than half {group(view, false)} says banish, you vote once more. Tap, then confirm.</p>
       <div className={styles.options}>
         {(['end', 'banish'] as const).map((c) => (
           <button
@@ -176,6 +203,12 @@ export function FinalDecisionScreen({ view, d, act }: { view: PlayerView; d: Fin
 
 export function FinalDecisionRevealScreen({ view, r }: { view: PlayerView; r: FinalRevealData }) {
   const words = { end: 'ends the game', banish: 'banishes once more', sits_out: 'sits out' } as const;
+  if (view.mode === 'house') {
+    const outcome = r.teams[0]?.outcome ?? 'sits_out';
+    const line =
+      outcome === 'end' ? 'The table chose to end the game.' : outcome === 'banish' ? 'The table chose to banish once more.' : 'There was no vote.';
+    return <Centre kicker="The final vote" title="Look at the big screen" lines={[line]} />;
+  }
   return (
     <>
       <div className={styles.center} style={{ flex: 'none' }}>
@@ -197,12 +230,18 @@ export function FinalDecisionRevealScreen({ view, r }: { view: PlayerView; r: Fi
   );
 }
 
-export function VerdictScreen({ v }: { v: VerdictData }) {
+export function VerdictScreen({ v, house = false }: { v: VerdictData; house?: boolean }) {
   if (!v.voting) {
-    return <Centre kicker={tableTitle(v.table)} title="Look at the big screen" lines={['Your team did not vote at this table.']} />;
+    return (
+      <Centre
+        kicker={tableTitle(v.table)}
+        title="Look at the big screen"
+        lines={[house ? 'There was no vote at this table.' : 'Your team did not vote at this table.']}
+      />
+    );
   }
   if (!v.result) {
-    return <Centre kicker={tableTitle(v.table)} title="Look at the big screen" lines={['Your team’s result is coming up.']} />;
+    return <Centre kicker={tableTitle(v.table)} title="Look at the big screen" lines={[house ? 'The result is coming up.' : 'Your team’s result is coming up.']} />;
   }
   const res = v.result;
   return (
@@ -217,7 +256,7 @@ export function VerdictScreen({ v }: { v: VerdictData }) {
         ) : res.banishedName ? (
           <h1 className={styles.big}>{res.banishedName} is banished</h1>
         ) : (
-          <h1 className={styles.big}>Your team banished nobody</h1>
+          <h1 className={styles.big}>{house ? 'The table banished nobody' : 'Your team banished nobody'}</h1>
         )}
         {res.banishedName && (
           <p className={styles.text} style={{ fontSize: 22 }}>

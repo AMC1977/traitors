@@ -10,6 +10,7 @@ import { EndedScreen, FinaleScreen } from './EndScreens';
 import { TiebreakQuestionScreen, TiebreakRevealScreen } from './TiebreakScreens';
 import { SplitStealChooseScreen, SplitStealRevealScreen, SplitStealTalkScreen } from './SplitStealScreens';
 import { ListenScreen, LobbyScreen, NextUpScreen, RemovedScreen, WithdrawnScreen } from './Simple';
+import { EyesDownScreen, EyesDownWaitScreen } from './EyesDownScreens';
 
 /** Remount a screen (dropping local selections) when its step changes. */
 export function screenKey(view: PlayerView): string {
@@ -23,6 +24,9 @@ export function screenKey(view: PlayerView): string {
     case 'tableDiscuss':
     case 'verdict':
       return `${s.type}:${s.table}`;
+    case 'eyesDown':
+    case 'eyesDownWait':
+      return `${s.type}:${s.round}`;
     default:
       return s.type;
   }
@@ -31,9 +35,10 @@ export function screenKey(view: PlayerView): string {
 /** One screen per PlayerView.screen.type. Driven only by the view. */
 export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
   const s = view.screen;
+  const house = view.mode === 'house';
   switch (s.type) {
     case 'withdrawn':
-      return <WithdrawnScreen />;
+      return <WithdrawnScreen house={house} partyName={view.house?.partyName ?? view.sessionName} />;
     case 'briefing':
       return <BriefingScreen view={view} b={s} />;
     case 'lobby':
@@ -43,11 +48,11 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
     case 'role':
       return <RoleScreen role={s.role} howToWin={s.howToWin} confirmed={s.confirmed} replacementBriefing={s.replacementBriefing} act={act} />;
     case 'nextUp':
-      return <NextUpScreen target={s.target} label={s.label} />;
+      return <NextUpScreen target={s.target} label={s.label} house={house} />;
     case 'question':
       return <QuestionScreen q={s} act={act} />;
     case 'questionResult':
-      return <QuestionResultScreen r={s} />;
+      return <QuestionResultScreen r={s} house={view.house ?? null} />;
     case 'tableDiscuss':
       return <TableDiscussScreen view={view} d={s} />;
     case 'vote':
@@ -57,9 +62,9 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
     case 'finalDecisionReveal':
       return <FinalDecisionRevealScreen view={view} r={s} />;
     case 'verdict':
-      return <VerdictScreen v={s} />;
+      return <VerdictScreen v={s} house={house} />;
     case 'finale':
-      return <FinaleScreen myResult={s.myResult} />;
+      return <FinaleScreen myResult={s.myResult} house={house} />;
     case 'ended':
       return <EndedScreen view={view} e={s} />;
     case 'tiebreakQuestion':
@@ -72,8 +77,12 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
       return <SplitStealChooseScreen c={s} act={act} />;
     case 'splitStealReveal':
       return <SplitStealRevealScreen r={s} />;
+    case 'eyesDown':
+      return <EyesDownScreen e={s} />;
+    case 'eyesDownWait':
+      return <EyesDownWaitScreen round={s.round} />;
     case 'removed':
-      return <RemovedScreen />;
+      return <RemovedScreen house={house} />;
     default: {
       const never: never = s;
       return never;

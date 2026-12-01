@@ -61,9 +61,11 @@ export function TableView({ sessionId }: { sessionId: string }) {
   const z = zoom ?? autoZoom;
   const team = teamLookup(view);
   const order = new Map(view.teams.map((t, i) => [t.id, i]));
+  const house = view.mode === 'house';
+  // House: one table; the host's phone (with the host controls) comes first.
   const players = view.players
     .filter((p) => p.personalPath && p.status !== 'removed')
-    .sort((a, b) => (order.get(a.teamId) ?? 0) - (order.get(b.teamId) ?? 0));
+    .sort((a, b) => (house ? Number(!!b.isHost) - Number(!!a.isHost) : (order.get(a.teamId) ?? 0) - (order.get(b.teamId) ?? 0)));
   const status = view.session.status;
   const ph = view.phase;
   const timed = !!view.timer && view.timer.endsAt != null;
@@ -78,8 +80,14 @@ export function TableView({ sessionId }: { sessionId: string }) {
         <strong>{view.session.name}</strong>
         <span className={s.phaseName} style={{ fontSize: 17 }}>
           {ph ? PHASE_LABEL[ph.phase] : status === 'published' ? 'Briefings published' : 'Setting up'}
+          {ph?.phase === 'EYES_DOWN' && ph.round != null && ` · round ${ph.round}`}
           {ph?.questionIndex != null && ` · Q${ph.questionIndex + 1}`}
         </span>
+        {house && (
+          <span className={s.muted}>
+            Pot {view.teams[0]?.potDisplay ?? 0} of {view.settings.potTarget ?? 700}
+          </span>
+        )}
         <span className={s.clockSmall}>{timed ? formatClock(remaining) : ''}</span>
         {view.timer?.paused && <span className={s.badgeWarn}>Paused</span>}
         {view.timer?.waitingForHost && <span className={s.badgeWarn}>Waiting for you</span>}
@@ -130,12 +138,13 @@ export function TableView({ sessionId }: { sessionId: string }) {
       </div>
       <div className={s.tableGrid}>
         {players.map((p) => {
-          const t = team(p.teamId);
+          const t = house ? undefined : team(p.teamId);
           return (
             <div key={p.id} className={s.phoneCard} style={{ width: PHONE_W * z }}>
               <div className={s.phoneMeta}>
                 {t && <TeamDot colour={t.colour} />}
                 <span className={s.phoneName}>{p.name}</span>
+                {p.isHost && <span className={s.badgeGold} title="This phone has the host controls">Host</span>}
                 {p.role === 'traitor' ? <span className={s.traitorBadge}>Traitor</span> : p.role ? <span className={s.badge}>Faithful</span> : null}
                 {p.status !== 'active' && <span className={s.badgeWarn}>{p.status}</span>}
                 {p.isBot && (

@@ -1,22 +1,26 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ClaimResponse, PlayerAction, PlayerActionResponse, PlayerView } from '@/lib/types';
+import type { ClaimResponse, HostPhoneAction, PlayerAction, PlayerActionResponse, PlayerView } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { getDeviceId, nextActionSeq, playerHeaders, setStoredToken } from '@/lib/client/device';
 import { ActionQueue } from '@/lib/client/actionQueue';
-import { actionErrorMessage, claimRetryDelayMs, claimShouldRetry, postJson } from './api';
+import { actionErrorMessage, claimRetryDelayMs, claimShouldRetry, postHostAction, postJson } from './api';
 import { useWakeLock } from './useWakeLock';
 import { Header, TimerStrip } from './Chrome';
 import { RulesOverlay } from './RulesOverlay';
 import { ScreenSwitch, screenKey } from './ScreenSwitch';
 import { JuryPanel } from './JuryPanel';
 import { MessageScreen } from './Simple';
+import { HostPanel } from './HostPanel';
+import type { HostAct } from './HostPanel';
 import styles from './play.module.css';
 
 export type Act = (action: PlayerAction) => Promise<boolean>;
 
 type ClaimState = 'pending' | 'done' | 'invalid';
+
+const HOUSE_ACCENT = '#c9a227';
 
 /** The personal-link app: claim this device, poll the view, render one screen. */
 export function PlayerApp({ token }: { token: string }) {
@@ -95,6 +99,19 @@ export function PlayerApp({ token }: { token: string }) {
   );
   const act: Act = useCallback((action) => queue.submit(action), [queue]);
 
+  // House host's control strip: one request per tap, the returned view replaces the cached one.
+  const hostAct: HostAct = useCallback(
+    async (action: HostPhoneAction) => {
+      const h = headersRef.current;
+      if (!h) return { ok: false, error: null };
+      const res = await postHostAction(action, h);
+      if (res.ok) replace(res.data.view);
+      else if (res.error?.error === 'moved') refresh();
+      return res;
+    },
+    [replace, refresh],
+  );
+
   const view = poll.data;
   useWakeLock(view != null && (view.status === 'in_game' || view.status === 'lobby'));
 
@@ -136,13 +153,16 @@ export function PlayerApp({ token }: { token: string }) {
     );
   }
 
-  const accent = view.screen.type === 'briefing' ? view.screen.teamColour : view.myTeam.colour;
+  const house = view.mode === 'house';
+  // House: the single "Table" team's colour means nothing, so a neutral gold accent.
+  const accent = house ? HOUSE_ACCENT : view.screen.type === 'briefing' ? view.screen.teamColour : view.myTeam.colour;
 
   return (
-    <div className={styles.app} style={{ ['--accent' as string]: accent } as React.CSSProperties}>
+    <div className={`${styles.app} ${house ? styles.house : ''}`} style={{ ['--accent' as string]: accent } as React.CSSProperties}>
       {!poll.online && <div className={styles.banner}>Reconnecting…</div>}
       <Header view={view} onHelp={() => setRulesOpen(true)} />
       {view.me.status !== 'removed' && view.screen.type !== 'removed' && <TimerStrip view={view} serverOffsetMs={poll.serverOffsetMs} />}
+      {house && view.hostPanel && <HostPanel panel={view.hostPanel} hostAct={hostAct} onError={showToast} />}
       {view.me.status === 'watcher' && (
         <p className={`${styles.status} ${styles.small}`} style={{ padding: '8px 16px 0' }}>
           You arrived after the game began, so you are watching this one.
@@ -151,7 +171,7 @@ export function PlayerApp({ token }: { token: string }) {
       <main className={styles.main}>
         <ScreenSwitch key={screenKey(view)} view={view} act={act} />
       </main>
-      {view.jury && <JuryPanel jury={view.jury} act={act} />}
+      {view.jury && <JuryPanel jury={view.jury} act={act} house={house} />}
       {rulesOpen && <RulesOverlay code={view.joinCode} onClose={() => setRulesOpen(false)} />}
       {toast && (
         <div className={styles.toast} role="status">

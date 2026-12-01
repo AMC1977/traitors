@@ -48,7 +48,10 @@ export function Centre({ kicker, title, lines = [], children }: { kicker?: strin
   );
 }
 
-export function WithdrawnScreen() {
+export function WithdrawnScreen({ house = false, partyName = '' }: { house?: boolean; partyName?: string }) {
+  if (house) {
+    return <Centre kicker={partyName} title="The host hasn't opened the lobby yet" lines={['Keep this page open. It updates by itself.']} />;
+  }
   return (
     <Centre
       kicker="Not ready yet"
@@ -58,31 +61,39 @@ export function WithdrawnScreen() {
   );
 }
 
-export function RemovedScreen() {
+export function RemovedScreen({ house = false }: { house?: boolean }) {
+  if (house) return <Centre kicker="Game over for you" title="You have left this game" lines={['The host has taken you out of this game. Thanks for playing.']} />;
   return <Centre kicker="Game over for you" title="You have left this game" lines={['The games master has taken you out of this game. Thanks for playing.']} />;
 }
 
 export function LobbyScreen({ view, teammates }: { view: PlayerView; teammates: string[] }) {
   const rules = useRules(view.joinCode);
+  const house = view.mode === 'house';
   return (
     <>
       <div className={styles.center} style={{ flex: 'none' }}>
-        <p className={styles.kicker}>{view.sessionName}</p>
+        <p className={styles.kicker}>{house ? view.house?.partyName ?? view.sessionName : view.sessionName}</p>
         <h1 className={styles.big}>You&apos;re in</h1>
-        <p className={styles.text}>
-          You are on <strong>{view.myTeam.name}</strong>
-          {teammates.length > 0 ? ' with:' : '.'}
-        </p>
-        {teammates.length > 0 && (
-          <div className={styles.chips}>
-            {teammates.map((n) => (
-              <span key={n} className={styles.chip}>
-                {n}
-              </span>
-            ))}
-          </div>
+        {house ? (
+          <HouseLobbyLines teammates={teammates} isHost={view.house?.isHost === true} />
+        ) : (
+          <>
+            <p className={styles.text}>
+              You are on <strong>{view.myTeam.name}</strong>
+              {teammates.length > 0 ? ' with:' : '.'}
+            </p>
+            {teammates.length > 0 && (
+              <div className={styles.chips}>
+                {teammates.map((n) => (
+                  <span key={n} className={styles.chip}>
+                    {n}
+                  </span>
+                ))}
+              </div>
+            )}
+            <p className={styles.muted}>Wait here. The game starts when the games master presses start.</p>
+          </>
         )}
-        <p className={styles.muted}>Wait here. The game starts when the games master presses start.</p>
       </div>
       <div className={styles.card}>
         <h2 className={styles.kicker} style={{ marginBottom: 4 }}>
@@ -90,6 +101,28 @@ export function LobbyScreen({ view, teammates }: { view: PlayerView; teammates: 
         </h2>
         {rules.status === 'ready' ? <RulesView rules={rules.rules.rules} headingLevel={3} /> : <p className={styles.muted}>Loading the rules…</p>}
       </div>
+    </>
+  );
+}
+
+function HouseLobbyLines({ teammates, isHost }: { teammates: string[]; isHost: boolean }) {
+  return (
+    <>
+      <p className={styles.text}>{teammates.length > 0 ? 'At the table so far:' : 'You are the first one here.'}</p>
+      {teammates.length > 0 && (
+        <div className={styles.chips}>
+          {teammates.map((n) => (
+            <span key={n} className={styles.chip}>
+              {n}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className={styles.muted}>
+        {isHost
+          ? 'You are the host. When everyone is in, press Start in the host controls.'
+          : 'Wait here. The game starts when the host presses start.'}
+      </p>
     </>
   );
 }
@@ -104,9 +137,13 @@ export function ListenScreen({ traitorCount }: { traitorCount: number }) {
   );
 }
 
-export function NextUpScreen({ target, label }: { target: NextUpTarget; label: string }) {
+export function NextUpScreen({ target, label, house = false }: { target: NextUpTarget; label: string; house?: boolean }) {
   const hint =
-    target.kind === 'round'
+    house && target.kind === 'table'
+      ? target.table === 3
+        ? 'The table decides: end the game, or banish once more.'
+        : 'The table decides who, if anyone, to banish.'
+      : target.kind === 'round'
       ? 'Get ready to talk it over.'
       : target.kind === 'table'
         ? target.table === 3

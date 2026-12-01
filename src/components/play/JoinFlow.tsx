@@ -5,6 +5,7 @@ import type { JoinInfoResponse, JoinRequestCreated, JoinRequestStatusResponse, P
 import { getDeviceId, getStoredToken, playerHeaders, setStoredToken } from '@/lib/client/device';
 import { getJson, postJson } from './api';
 import { MessageScreen } from './Simple';
+import { HouseJoin, houseAppStyle } from './HouseJoin';
 import styles from './play.module.css';
 
 type Step =
@@ -12,9 +13,9 @@ type Step =
   | { kind: 'code'; message: string | null }
   | { kind: 'loading'; code: string }
   | { kind: 'pick'; code: string; info: JoinInfoResponse }
-  | { kind: 'waiting'; code: string; name: string; playerId: string; requestId: string; secret: string }
-  | { kind: 'rejected'; code: string; name: string }
-  | { kind: 'expired'; code: string; name: string; playerId: string };
+  | { kind: 'waiting'; code: string; name: string; playerId: string; requestId: string; secret: string; house?: boolean }
+  | { kind: 'rejected'; code: string; name: string; house?: boolean }
+  | { kind: 'expired'; code: string; name: string; playerId: string; house?: boolean };
 
 const TOO_MANY = 'Too many tries. Wait a minute.';
 
@@ -71,7 +72,7 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
   // Waiting for approval: poll every 2 s.
   useEffect(() => {
     if (step.kind !== 'waiting') return;
-    const { code, requestId, secret, name, playerId } = step;
+    const { code, requestId, secret, name, playerId, house } = step;
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const check = async () => {
@@ -85,11 +86,11 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
         return;
       }
       if (res.ok ? res.data.status === 'rejected' : res.error?.error === 'not_found') {
-        setStep({ kind: 'rejected', code, name });
+        setStep({ kind: 'rejected', code, name, house });
         return;
       }
       if (res.ok && res.data.status === 'expired') {
-        setStep({ kind: 'expired', code, name, playerId });
+        setStep({ kind: 'expired', code, name, playerId, house });
         return;
       }
       timer = setTimeout(check, !res.ok && res.status === 429 ? 10000 : 2000);
@@ -101,16 +102,16 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
     };
   }, [step]);
 
-  const requestJoin = async (code: string, playerId: string, name: string) => {
+  const requestJoin = async (code: string, playerId: string, name: string, house = false) => {
     setSending(true);
     const res = await postJson<JoinRequestCreated>(`/api/join/${code}`, { playerId, deviceId: getDeviceId() });
     setSending(false);
     if (res.ok) {
-      setStep({ kind: 'waiting', code, name, playerId, requestId: res.data.requestId, secret: res.data.requestSecret });
+      setStep({ kind: 'waiting', code, name, playerId, requestId: res.data.requestId, secret: res.data.requestSecret, house });
     } else if (res.status === 429) {
       setStep({ kind: 'code', message: TOO_MANY });
     } else if (res.error?.error === 'wrong_status') {
-      setStep({ kind: 'code', message: 'This game is not open for joining right now.' });
+      setStep({ kind: 'code', message: house ? 'The host hasn\'t opened the lobby yet.' : 'This game is not open for joining right now.' });
     } else {
       setStep({ kind: 'code', message: res.error ? 'That did not work. Try again.' : 'Could not reach the game. Check your signal and try again.' });
     }
@@ -163,6 +164,20 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
       );
     case 'pick': {
       const { info, code } = step;
+      if (info.mode === 'house') {
+        return (
+          <HouseJoin
+            code={code}
+            info={info}
+            onToken={(token) => {
+              setStoredToken(token);
+              goToGame(token);
+            }}
+            onNeedsApproval={(playerId, name) => void requestJoin(code, playerId, name, true)}
+            onReload={() => void loadCode(code)}
+          />
+        );
+      }
       if (!info.open) {
         return (
           <div className={styles.app}>
@@ -195,6 +210,24 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
       );
     }
     case 'waiting':
+      if (step.house) {
+        return (
+          <div className={`${styles.app} ${styles.house}`} style={houseAppStyle}>
+            <MessageScreen
+              kicker="Nearly there"
+              title="Waiting for the host"
+              lines={[
+                `${step.name} is already playing on another phone. Ask the host to approve this phone.`,
+                'Keep this page open until they do.',
+              ]}
+            >
+              <button className={styles.secondary} onClick={() => void loadCode(step.code)}>
+                That is not me
+              </button>
+            </MessageScreen>
+          </div>
+        );
+      }
       return (
         <div className={styles.app}>
           <MessageScreen
@@ -209,6 +242,20 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
         </div>
       );
     case 'expired':
+      if (step.house) {
+        return (
+          <div className={`${styles.app} ${styles.house}`} style={houseAppStyle}>
+            <MessageScreen kicker="Not approved yet" title="That request expired. Try again." lines={[`Ask the host again to approve this phone for ${step.name}.`]}>
+              <button className={styles.primary} disabled={sending} onClick={() => void requestJoin(step.code, step.playerId, step.name, true)}>
+                Ask again
+              </button>
+              <button className={styles.secondary} style={{ marginTop: 12 }} onClick={() => void loadCode(step.code)}>
+                Use a different name
+              </button>
+            </MessageScreen>
+          </div>
+        );
+      }
       return (
         <div className={styles.app}>
           <MessageScreen kicker="Not approved yet" title="That request expired. Try again." lines={[`Ask again to join as ${step.name}.`]}>
@@ -222,6 +269,17 @@ export function JoinFlow({ initialCode }: { initialCode: string }) {
         </div>
       );
     case 'rejected':
+      if (step.house) {
+        return (
+          <div className={`${styles.app} ${styles.house}`} style={houseAppStyle}>
+            <MessageScreen kicker="Not approved" title="The host said no" lines={[`The host did not approve this phone for ${step.name}. Speak to the host.`]}>
+              <button className={styles.primary} onClick={() => void loadCode(step.code)}>
+                Try again
+              </button>
+            </MessageScreen>
+          </div>
+        );
+      }
       return (
         <div className={styles.app}>
           <MessageScreen kicker="Not approved" title="The games master said no" lines={[`Your request to join as ${step.name} was not approved. Speak to the games master.`]}>

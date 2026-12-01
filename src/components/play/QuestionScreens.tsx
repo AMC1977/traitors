@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { OptionIndex, PlayerScreen } from '@/lib/types';
+import type { OptionIndex, PlayerScreen, PlayerView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import { useHold } from './useHold';
@@ -69,7 +69,7 @@ export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
 }
 
 /** QUESTION_REVEAL. */
-export function QuestionResultScreen({ r }: { r: ResultData }) {
+export function QuestionResultScreen({ r, house = null }: { r: ResultData; house?: PlayerView['house'] }) {
   let mine: string | null = null;
   if (!r.readOnly) {
     if (r.myAnswer == null) mine = 'You did not answer in time.';
@@ -101,9 +101,15 @@ export function QuestionResultScreen({ r }: { r: ResultData }) {
       </div>
       {mine && <p className={styles.big} style={{ fontSize: 24, textAlign: 'center' }}>{mine}</p>}
       <div className={`${styles.card} ${styles.cardAccent}`} style={{ textAlign: 'center' }}>
-        <p className={styles.text}>
-          Your team: <strong>{r.teamCorrect} of {r.teamLiving}</strong> right
-        </p>
+        {house ? (
+          <p className={styles.text}>
+            The table: <strong>{r.teamCorrect} of {r.teamLiving}</strong> right
+          </p>
+        ) : (
+          <p className={styles.text}>
+            Your team: <strong>{r.teamCorrect} of {r.teamLiving}</strong> right
+          </p>
+        )}
         {r.teamSpread && (
           <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0' }}>
             <SpreadLine spread={r.teamSpread} correctIndex={r.correctIndex} />
@@ -111,6 +117,7 @@ export function QuestionResultScreen({ r }: { r: ResultData }) {
         )}
         <p className={styles.text}>
           +{plural(r.gainedDisplay, 'point', 'points')} · pot <strong>{r.potDisplay}</strong>
+          {house ? ` of ${house.potTarget}` : ''}
         </p>
       </div>
       {r.funFact && <p className={styles.muted}>{r.funFact}</p>}

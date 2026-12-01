@@ -135,6 +135,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   BRIEFING: 'Briefing',
   ROLES: 'Role check',
   NEXT_UP: 'Next up',
+  EYES_DOWN: 'Eyes down',
   QUESTION_DISCUSS: 'Question: discuss',
   QUESTION_ANSWER: 'Question: answers open',
   QUESTION_REVEAL: 'Question: reveal',

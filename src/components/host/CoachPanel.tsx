@@ -66,10 +66,10 @@ export function CoachPanel({ view, act }: TabProps) {
         </div>
       </div>
       <div>
-        <div className={s.coachLabel}>For your eyes only</div>
+        <div className={s.coachLabel}>{view.redacted ? 'Still to act' : 'For your eyes only'}</div>
         <div className={s.eyes}>
           {c.forYourEyes.length === 0 ? (
-            <span className={s.muted}>Nothing private to note.</span>
+            <span className={s.muted}>{view.redacted ? 'Nobody to wait for.' : 'Nothing private to note.'}</span>
           ) : (
             <ul>
               {c.forYourEyes.map((x, i) => (

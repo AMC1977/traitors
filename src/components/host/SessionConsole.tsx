@@ -9,6 +9,9 @@ import { SetupTabs, type SetupTab } from './SetupTabs';
 import { YourMove } from './YourMove';
 import { RunConsole } from './RunConsole';
 import { ResultsView } from './ResultsView';
+import { HOUSE_TABS, HouseSetup } from './HouseSetup';
+import { HouseRun } from './HouseRun';
+import { HouseResults } from './HouseResults';
 import { RolesHiddenContext, useHideRolesPref } from './ui';
 import s from './host.module.css';
 
@@ -129,12 +132,17 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
   }
 
   const current = tab ?? defaultTab(view.session.status);
+  const house = view.mode === 'house';
+  // Team party and house party have different setup tabs; fall back to each mode's first tab.
+  const houseTab = HOUSE_TABS.some((t) => t.id === setupTab) ? setupTab : 'party';
+  const teamsTab: SetupTab = setupTab === 'party' || setupTab === 'players' ? 'roster' : setupTab;
 
   return (
     <div className={s.page}>
       <header className={s.topbar}>
         <a href="/host" className={s.brand} title="All sessions">The Traitors Quiz</a>
         <strong>{view.session.name}</strong>
+        {house && <span className={s.modeBadgeHouse}>House party</span>}
         {view.session.isRehearsal && <span className={s.badgeGold}>Rehearsal</span>}
         <span className={view.session.status === 'in_game' ? s.badgeOk : s.badge}>
           {STATUS_LABEL[view.session.status] ?? view.session.status}
@@ -150,9 +158,11 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
             </button>
           ))}
         </nav>
-        <button className={rolesHidden ? s.btnGhost : s.btn} onClick={() => setRolesHidden(!rolesHidden)} title="Hidden roles show only while you hold a button">
-          {rolesHidden ? 'Show roles' : 'Hide roles'}
-        </button>
+        {!view.redacted && (
+          <button className={rolesHidden ? s.btnGhost : s.btn} onClick={() => setRolesHidden(!rolesHidden)} title="Hidden roles show only while you hold a button">
+            {rolesHidden ? 'Show roles' : 'Hide roles'}
+          </button>
+        )}
         {view.session.isRehearsal && (
           <a className={s.btn} href={`/host/${encodeURIComponent(view.session.id)}/table`} target="_blank" rel="noopener">
             Table view
@@ -176,9 +186,19 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
             }}
           />
         )}
-        {current === 'setup' && <SetupTabs view={view} act={act} tab={setupTab} setTab={setSetupTab} />}
-        {current === 'run' && <RunConsole view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
-        {current === 'results' && <ResultsView view={view} act={act} />}
+        {house ? (
+          <>
+            {current === 'setup' && <HouseSetup view={view} act={act} tab={houseTab} setTab={setSetupTab} />}
+            {current === 'run' && <HouseRun view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
+            {current === 'results' && <HouseResults view={view} act={act} />}
+          </>
+        ) : (
+          <>
+            {current === 'setup' && <SetupTabs view={view} act={act} tab={teamsTab} setTab={setSetupTab} />}
+            {current === 'run' && <RunConsole view={view} act={act} serverOffsetMs={poll.serverOffsetMs} />}
+            {current === 'results' && <ResultsView view={view} act={act} />}
+          </>
+        )}
       </div>
       </RolesHiddenContext.Provider>
       {toast && (

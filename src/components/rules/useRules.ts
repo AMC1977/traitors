@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { RulesResponse } from '@/lib/types';
+import type { GameMode, RulesResponse } from '@/lib/types';
 
 export type RulesState =
   | { status: 'loading' }
@@ -9,21 +9,26 @@ export type RulesState =
   | { status: 'error' };
 
 const cache = new Map<string, RulesResponse>();
+/** Cache key of the generic house party rules (never a join code). */
+const HOUSE_KEY = '?mode=house';
 
-async function fetchRules(code: string | null): Promise<RulesResponse> {
-  const url = code ? `/api/rules/${encodeURIComponent(code.toUpperCase())}` : '/api/rules';
+async function fetchRules(code: string | null, mode: GameMode | null = null): Promise<RulesResponse> {
+  const url = code ? `/api/rules/${encodeURIComponent(code.toUpperCase())}` : mode === 'house' ? '/api/rules?mode=house' : '/api/rules';
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
     // Unknown code: fall back to the generic rules.
-    if (code && res.status === 404) return fetchRules(null);
+    if (code && res.status === 404) return fetchRules(null, mode);
     throw new Error(`HTTP ${res.status}`);
   }
   return (await res.json()) as RulesResponse;
 }
 
-/** Fetch the rendered rules once (per code) from the API. `enabled` false = do not fetch yet. */
-export function useRules(code: string | null, enabled = true): RulesState {
-  const key = code ? code.toUpperCase() : '';
+/**
+ * Fetch the rendered rules once (per code) from the API. `enabled` false = do not fetch yet.
+ * `mode` picks the generic page's wording when there is no code (`'house'` = house party).
+ */
+export function useRules(code: string | null, enabled = true, mode: GameMode | null = null): RulesState {
+  const key = code ? code.toUpperCase() : mode === 'house' ? HOUSE_KEY : '';
   const [state, setState] = useState<RulesState>(() => {
     const hit = cache.get(key);
     return hit ? { status: 'ready', rules: hit } : { status: 'loading' };
@@ -39,7 +44,7 @@ export function useRules(code: string | null, enabled = true): RulesState {
     let attempt = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const run = () => {
-      fetchRules(key || null)
+      fetchRules(key === HOUSE_KEY ? null : key || null, key === HOUSE_KEY ? 'house' : null)
         .then((rules) => {
           cache.set(key, rules);
           if (!cancelled) setState({ status: 'ready', rules });

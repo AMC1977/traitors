@@ -6,6 +6,7 @@ import styles from './play.module.css';
 
 /** Header: name, team, pot and the rules button. Never the role. */
 export function Header({ view, onHelp }: { view: PlayerView; onHelp: () => void }) {
+  if (view.mode === 'house' && view.house) return <HouseHeader view={view} house={view.house} onHelp={onHelp} />;
   const teamName = view.screen.type === 'briefing' ? view.screen.teamName : view.myTeam.name;
   return (
     <header className={styles.header}>
@@ -29,10 +30,38 @@ export function Header({ view, onHelp }: { view: PlayerView; onHelp: () => void 
   );
 }
 
+/** House header: name, party name and the pot against the target. Never the role. */
+function HouseHeader({ view, house, onHelp }: { view: PlayerView; house: NonNullable<PlayerView['house']>; onHelp: () => void }) {
+  return (
+    <header className={styles.header}>
+      <div className={styles.who}>
+        <div className={styles.name}>{view.me.name}</div>
+        <div className={styles.team}>
+          <span className={styles.dot} aria-hidden="true" />
+          <span className={styles.ellipsis}>{house.partyName}</span>
+        </div>
+      </div>
+      {view.me.status !== 'removed' && (
+        <div className={styles.pot} aria-label={`Pot ${house.potDisplay} of a ${house.potTarget} target`}>
+          <div className={styles.potValue}>
+            {house.potDisplay}
+            <span className={styles.potTarget}> / {house.potTarget}</span>
+          </div>
+          <div className={styles.potLabel}>Pot / target</div>
+        </div>
+      )}
+      <button className={styles.help} onClick={onHelp} aria-label="Rules">
+        ?
+      </button>
+    </header>
+  );
+}
+
 const TIMER_LABELS: Partial<Record<Phase, string>> = {
   BRIEFING: 'Briefing',
   ROLES: 'Role check',
   NEXT_UP: 'Starting in',
+  EYES_DOWN: 'Eyes down',
   QUESTION_DISCUSS: 'Discuss',
   QUESTION_ANSWER: 'Answer now',
   QUESTION_REVEAL: 'Next in',

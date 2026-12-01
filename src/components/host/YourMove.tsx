@@ -17,6 +17,15 @@ const CHECK_HINT: Record<ChecklistItem['id'], string> = {
   rehearsal: 'Run a practice game with simulated players from the sessions list.',
   publish: 'Publishing draws the roles and creates everyone\'s private link.',
   links: 'Send each player their private link from the Publish tab.',
+  source: 'Pick a blind draw, or load a sealed set by its code, on the Questions tab.',
+  lobby: 'Open the lobby on the Join tab and put the big screen on the TV.',
+  host: "On your own phone, scan the code, tap I'm the host and enter the console passcode.",
+};
+
+/** House checklist hints where they differ from the team party wording. */
+const HOUSE_HINT: Partial<Record<ChecklistItem['id'], string>> = {
+  roster: 'Everyone scans the QR code on their own phone and enters their name.',
+  rehearsal: 'Run a house party rehearsal from the sessions list. It uses demo questions only.',
 };
 
 const CHECK_TAB: Record<ChecklistItem['id'], SetupTab | null> = {
@@ -27,6 +36,16 @@ const CHECK_TAB: Record<ChecklistItem['id'], SetupTab | null> = {
   rehearsal: null,
   publish: 'publish',
   links: 'publish',
+  source: 'questions',
+  lobby: 'join',
+  host: 'join',
+};
+
+/** House setup tabs for each checklist item. */
+const HOUSE_TAB: Record<ChecklistItem['id'], SetupTab | null> = {
+  ...CHECK_TAB,
+  roster: 'players',
+  rehearsal: null,
 };
 
 interface Btn {
@@ -168,6 +187,9 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
         buttons: [{ label: view.nextLabel, onClick: () => void act({ type: 'next' }) }],
       };
     }
+    if (view.mode === 'house' && !view.session.isRehearsal) {
+      return { key: null, level: 'calm', text: 'Nothing to do here. The game runs itself, and your phone has the controls.', sub: `Next: ${view.coach.next}`, buttons: [] };
+    }
     return { key: null, level: 'calm', text: 'Nothing to do. The game runs itself.', sub: `Next: ${view.coach.next}`, buttons: [] };
   }
 
@@ -175,11 +197,12 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
   if (status === 'setup' || status === 'published') {
     const item = view.coach.checklist?.find((c) => c.current) ?? view.coach.checklist?.find((c) => !c.done);
     if (item) {
-      const tab = CHECK_TAB[item.id];
+      const house = view.mode === 'house';
+      const tab = (house ? HOUSE_TAB : CHECK_TAB)[item.id];
       const buttons: Btn[] = [];
       if (tab && onGoSetup) buttons.push({ label: 'Go there', onClick: () => onGoSetup(tab) });
       if (!tab) buttons.push({ label: 'Sessions list', onClick: () => (window.location.href = '/host') });
-      const hint = CHECK_HINT[item.id];
+      const hint = (house ? HOUSE_HINT[item.id] : undefined) ?? CHECK_HINT[item.id];
       return { key: tab ? `setup:${tab}` : null, level: 'steady', text: item.label, sub: hint && hint !== item.label ? hint : undefined, buttons };
     }
     if (status === 'published') {
