@@ -1,5 +1,6 @@
 import type {
   GameState,
+  HostPanel,
   JuryPanel,
   Ms,
   Player,
@@ -15,6 +16,9 @@ import { splitStealPending } from '../splitsteal';
 import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
 import { windowOpen } from '../playerActions';
+import { hostPhoneCoach, safeNextLabel } from '../coach';
+import { houseStartCheck } from '../house';
+import { isConnected } from '../util';
 import {
   aidIndex,
   beatIndexOf,
@@ -36,6 +40,11 @@ import {
   revealedCorrectIndex,
   teamHistory,
   timerOf,
+  eyesDownMarks,
+  eyesDownQuestions,
+  houseHeader,
+  isHouseState,
+  publicHouseResult,
 } from './common';
 import { voteLabel } from './screen';
 
@@ -44,7 +53,31 @@ export const HOW_TO_WIN: Record<Role, string> = {
   traitor: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours.",
 };
 
+export const HOUSE_HOW_TO_WIN: Record<Role, string> = {
+  faithful: 'You are faithful. Use what the traitors know, get the pot to the target, then find them before the end.',
+  traitor: 'You are a traitor. You will see the answers before each round. Get the pot to the target, survive to the end, and it is yours.',
+};
+
+function houseResult(state: GameState, me: Player, role: Role): PlayerResultPublic {
+  const fr = state.finalResults;
+  const h = fr?.house;
+  const r = fr?.players.find((x) => x.playerId === me.id);
+  const holds = r ? r.display : 0;
+  const won = r?.won ?? false;
+  const detectiveWinner = fr?.detective.awarded === true && fr.detective.winnerId === me.id;
+  let line: string;
+  if (me.status === 'watcher') line = 'You watched this game.';
+  else if (!h) line = '';
+  else if (h.outcome === 'short') line = `The pot reached ${h.potDisplay}, short of the ${h.target} target. Nobody wins.`;
+  else if (won && role === 'traitor') line = h.winnerIds.length > 1 ? `You survived and split the pot. You hold ${holds}. You won!` : `You survived and took the pot. You hold ${holds}. You won!`;
+  else if (won) line = `Every traitor was caught. The faithful share the pot of ${holds}. You won!`;
+  else if (role === 'traitor') line = 'You were banished, so you hold nothing.';
+  else line = 'The pot reached the target, but a traitor survived and took it.';
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
+}
+
 function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic {
+  if (isHouseState(state)) return houseResult(state, me, role);
   const fr = state.finalResults;
   const r = fr?.players.find((x) => x.playerId === me.id);
   const holds = r ? r.display : 0;
@@ -101,12 +134,21 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       return {
         type: 'role',
         role,
-        howToWin: HOW_TO_WIN[role],
+        howToWin: (isHouseState(state) ? HOUSE_HOW_TO_WIN : HOW_TO_WIN)[role],
         confirmed: me.roleConfirmedAt != null,
         replacementBriefing: me.replacementTraitor && role === 'traitor' ? briefingQuestions(state) : null,
       };
     case 'NEXT_UP':
       return { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+    case 'EYES_DOWN': {
+      const ed = eyesDownQuestions(state);
+      const round = ed?.round ?? 1;
+      if (readOnly || !ed) return { type: 'eyesDownWait', round };
+      const out: Extract<PlayerScreen, { type: 'eyesDown' }> = { type: 'eyesDown', round, value: ed.value, questions: ed.questions };
+      const marks = eyesDownMarks(state, me.id);
+      if (marks !== undefined) out.marks = marks;
+      return out;
+    }
     case 'QUESTION_DISCUSS':
     case 'QUESTION_ANSWER': {
       const i = ph.questionIndex!;
@@ -220,7 +262,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
     }
     case 'FINALE': {
       const beats = ph.finaleBeats ?? [];
-      const shown = reached(ph.beatIndex, beatIndexOf(beats, 'LEADERBOARD', null));
+      const shown = reached(ph.beatIndex, beatIndexOf(beats, isHouseState(state) ? 'WINNER' : 'LEADERBOARD', null));
       return { type: 'finale', myResult: shown ? myResult(state, me, role) : null };
     }
     case 'TIEBREAK_QUESTION': {
@@ -297,6 +339,9 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       };
     }
     case 'ENDED':
+      if (isHouseState(state)) {
+        return { type: 'ended', myResult: myResult(state, me, role), leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state) };
+      }
       return {
         type: 'ended',
         myResult: myResult(state, me, role),
@@ -331,6 +376,45 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
   };
 }
 
+/** House host's control strip and coach (TECH_SPEC 17.5): public data plus who has not acted. */
+function hostPanel(state: GameState, me: Player, now: Ms): HostPanel | null {
+  if (!isHouseState(state) || !me.isHost || me.status === 'removed') return null;
+  const ph = state.phase;
+  const inGame = state.status === 'in_game' && ph != null && ph.phase !== 'ENDED';
+  const timed = inGame && ph!.endsAt != null;
+  const paused = inGame && ph!.pausedAt != null;
+  const notJoined = state.players.filter((p) => p.status === 'active' && p.joinedAt == null && !p.isBot).map((p) => p.name);
+  // Judged as if the unjoined names were dropped, which is what "start anyway" does.
+  const startProblems = state.status === 'lobby' ? houseStartCheck(state, true).problems : [];
+  return {
+    status: state.status,
+    phase: ph ? ph.phase : null,
+    nextLabel: state.status === 'lobby' || inGame ? safeNextLabel(state) : null,
+    canStart: state.status === 'lobby' && startProblems.length === 0,
+    canNext: inGame,
+    canPause: timed && !paused && !ph!.waitingForHost,
+    canResume: paused,
+    canAddTime: timed,
+    canSkip: timed,
+    startProblems,
+    notJoined,
+    coach: hostPhoneCoach(state, now),
+    joinRequests: state.joinRequests
+      .filter((j) => j.status === 'pending')
+      .map((j) => ({
+        id: j.id,
+        playerName: state.players.find((p) => p.id === j.playerId)?.name ?? '',
+        deviceLabel: j.deviceLabel ?? null,
+        seenBefore: j.seenBefore === true,
+        createdAt: j.createdAt,
+      })),
+    players: state.players
+      .filter((p) => p.status !== 'removed')
+      .map((p) => ({ id: p.id, name: p.name, status: p.status, connected: isConnected(p, now) || (p.isBot && p.activeDeviceId == null), isHost: p.isHost === true })),
+    screenPath: `/screen/${state.screenToken}`,
+  };
+}
+
 export function playerView(state: GameState, playerId: string, now: Ms): PlayerView {
   const me = state.players.find((p) => p.id === playerId);
   if (!me) throw new Error('playerView: unknown player');
@@ -360,5 +444,8 @@ export function playerView(state: GameState, playerId: string, now: Ms): PlayerV
     teams,
     screen: screenFor(state, me, now),
     jury: juryPanel(state, me),
+    mode: state.settings.mode ?? 'teams',
+    house: isHouseState(state) ? { ...houseHeader(state)!, isHost: me.isHost === true } : null,
+    hostPanel: hostPanel(state, me, now),
   };
 }

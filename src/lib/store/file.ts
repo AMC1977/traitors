@@ -4,6 +4,7 @@ import type { GameState, Ms, PendingInput, QuestionSet, SessionSummary, StoredSe
 import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
+  SEALED_ID_PREFIX,
   inputId,
   orderedAt,
   summaryOf,
@@ -349,6 +350,35 @@ export class FileStore implements ServerStore {
       .map((v) => ({ playerId: v.playerId, deviceId: v.deviceId ?? null, lastSeenAt: v.lastSeenAt ?? null }));
   }
 
+  async getSealedSet(code: string): Promise<QuestionSet | null> {
+    const id = SEALED_ID_PREFIX + code.toUpperCase();
+    if (!safeId(id)) return null;
+    const s = await this.readJson<QuestionSet>(this.setPath(id));
+    return s && s.sealed ? { ...s, readOnly: true } : null;
+  }
+
+  async saveSealedSet(set: QuestionSet): Promise<void> {
+    if (!safeId(set.id) || !set.id.startsWith(SEALED_ID_PREFIX) || !set.sealed) throw new Error('Invalid sealed set');
+    await this.mutex.run(`set:${set.id}`, () => this.writeJson(this.setPath(set.id), { ...set, readOnly: false }));
+  }
+
+  private usagePath(): string {
+    return path.join(this.dir, 'question-usage.json');
+  }
+
+  async getQuestionUsage(): Promise<Record<string, Ms>> {
+    return (await this.readJson<Record<string, Ms>>(this.usagePath())) ?? {};
+  }
+
+  async recordQuestionUsage(ids: string[], at: Ms): Promise<void> {
+    if (ids.length === 0) return;
+    await this.mutex.run('question-usage', async () => {
+      const cur = (await this.readJson<Record<string, Ms>>(this.usagePath())) ?? {};
+      for (const id of ids) cur[id] = Math.max(cur[id] ?? 0, at);
+      await this.writeJson(this.usagePath(), cur);
+    });
+  }
+
   async listQuestionSets(): Promise<QuestionSet[]> {
     let names: string[] = [];
     try {
@@ -359,7 +389,7 @@ export class FileStore implements ServerStore {
     const out: QuestionSet[] = [];
     for (const n of names) {
       const s = await this.readJson<QuestionSet>(path.join(this.setsDir(), n));
-      if (s) out.push({ ...s, readOnly: false });
+      if (s && !s.sealed && !s.id.startsWith(SEALED_ID_PREFIX)) out.push({ ...s, readOnly: false });
     }
     return out;
   }
@@ -367,6 +397,7 @@ export class FileStore implements ServerStore {
   async getQuestionSet(id: string): Promise<QuestionSet | null> {
     if (!safeId(id)) return null;
     const s = await this.readJson<QuestionSet>(this.setPath(id));
+    if (s?.sealed || id.startsWith(SEALED_ID_PREFIX)) return null;
     return s ? { ...s, readOnly: false } : null;
   }
 

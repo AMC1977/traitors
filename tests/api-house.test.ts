@@ -1,0 +1,226 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { AuthorSaveResponse, AuthorSetResponse, HostAction, HostView, HouseEnterResponse, JoinInfoResponse, PlayerView } from '@/lib/types';
+
+import * as login from '@/app/api/host/login/route';
+import * as sessions from '@/app/api/host/sessions/route';
+import * as sessionById from '@/app/api/host/sessions/[id]/route';
+import * as hostActionRoute from '@/app/api/host/sessions/[id]/action/route';
+import * as qsetById from '@/app/api/host/question-sets/[id]/route';
+import * as qsets from '@/app/api/host/question-sets/route';
+import * as join from '@/app/api/join/[code]/route';
+import * as enter from '@/app/api/join/[code]/enter/route';
+import * as playHost from '@/app/api/play/host/route';
+import * as playView from '@/app/api/play/view/route';
+import * as authorSets from '@/app/api/author/sets/route';
+import * as authorSet from '@/app/api/author/sets/[code]/route';
+import * as rules from '@/app/api/rules/route';
+import * as rulesByCode from '@/app/api/rules/[code]/route';
+import { getStore } from '@/lib/store';
+import { loginLimitConfig, resetLoginLimits } from '@/lib/server/loginLimit';
+import { resetJoinLimits } from '@/lib/server/joinLimit';
+
+const BASE = 'http://localhost';
+const PASS = 'correct-horse';
+let dataDir = '';
+const saved = { dir: process.env.TRAITORS_DATA_DIR, pass: process.env.HOST_PASSCODE };
+
+beforeAll(() => {
+  dataDir = mkdtempSync(path.join(tmpdir(), 'traitors-house-'));
+  process.env.TRAITORS_DATA_DIR = dataDir;
+  process.env.HOST_PASSCODE = PASS;
+  loginLimitConfig.delayMs = 0;
+});
+afterAll(() => {
+  process.env.TRAITORS_DATA_DIR = saved.dir;
+  process.env.HOST_PASSCODE = saved.pass;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+afterEach(() => {
+  resetLoginLimits();
+  resetJoinLimits();
+});
+
+const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
+function req(url: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }): Request {
+  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
+  if (init?.body !== undefined) headers['content-type'] = 'application/json';
+  return new Request(BASE + url, {
+    method: init?.method ?? (init?.body !== undefined ? 'POST' : 'GET'),
+    headers,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+}
+async function body<T>(res: Response): Promise<{ status: number; json: T; text: string }> {
+  const text = await res.text();
+  return { status: res.status, text, json: JSON.parse(text) as T };
+}
+async function cookie(): Promise<string> {
+  const res = await login.POST(req('/api/host/login', { body: { passcode: PASS } }));
+  return res.headers.get('set-cookie')!.split(';')[0];
+}
+async function hostAct(c: string, id: string, action: HostAction) {
+  return body<{ view: HostView; error?: string; message?: string }>(
+    await hostActionRoute.POST(req(`/api/host/sessions/${id}/action`, { body: { action }, headers: { cookie: c } }), params({ id })),
+  );
+}
+async function enterAs(code: string, name: string, deviceId: string, hostPasscode?: string) {
+  return body<HouseEnterResponse & { error?: string }>(
+    await enter.POST(req(`/api/join/${code}/enter`, { body: { name, deviceId, ...(hostPasscode ? { hostPasscode } : {}) } }), params({ code })),
+  );
+}
+async function hostPhone(token: string, device: string, action: HostAction) {
+  return body<{ view: PlayerView; error?: string; message?: string }>(
+    await playHost.POST(req('/api/play/host', { body: { action }, headers: { 'x-player-token': token, 'x-device-id': device } })),
+  );
+}
+const QUESTION = (i: number) => ({
+  text: `Sealed question number ${i + 1}?`,
+  options: [`One ${i}`, `Two ${i}`, `Three ${i}`, `Four ${i}`],
+  correctIndex: i % 4,
+  tag: i % 4 === 0 ? 'knowable' : 'unknowable',
+  funFact: null,
+});
+
+async function newHouse(c: string, name = "Sam's house party"): Promise<{ id: string; code: string }> {
+  const created = await body<{ sessionId: string }>(await sessions.POST(req('/api/host/sessions', { body: { name, mode: 'house' }, headers: { cookie: c } })));
+  expect(created.status).toBe(200);
+  const id = created.json.sessionId;
+  const opened = await hostAct(c, id, { type: 'open_lobby' });
+  expect(opened.status).toBe(200);
+  return { id, code: opened.json.view.session.joinCode };
+}
+
+describe('house party over HTTP', () => {
+  it('runs from creation to the first eyes down with the host on a phone, and keeps the console redacted', async () => {
+    const c = await cookie();
+    const { id, code } = await newHouse(c);
+
+    const info = await body<JoinInfoResponse>(await join.GET(req(`/api/join/${code}`), params({ code })));
+    expect(info.json.mode).toBe('house');
+    expect(info.json.partyName).toBe("Sam's house party");
+    expect(info.json.hasHost).toBe(false);
+
+    expect((await enterAs(code, 'Sam', 'dev-sam', 'wrong')).status).toBe(401);
+    const hostEntry = await enterAs(code, 'Sam', 'dev-sam', PASS);
+    expect(hostEntry.status).toBe(200);
+    const hostToken = (hostEntry.json as { token: string }).token;
+    const tokens: Record<string, string> = {};
+    for (const n of ['Ann', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay']) {
+      const r = await enterAs(code, n, `dev-${n}`);
+      expect(r.status).toBe(200);
+      tokens[n] = (r.json as { token: string }).token;
+    }
+    // A claimed name from another phone needs approval.
+    const again = await enterAs(code, 'Ann', 'dev-intruder');
+    expect(again.json).toMatchObject({ needsApproval: true });
+
+    // A non-host cannot use the host controls.
+    expect((await hostPhone(tokens.Ann, 'dev-Ann', { type: 'start' })).status).toBe(403);
+
+    const view = await playView.GET(req('/api/play/view', { headers: { 'x-player-token': hostToken, 'x-device-id': 'dev-sam' } }));
+    const pv = (await body<PlayerView>(view)).json;
+    expect(pv.mode).toBe('house');
+    expect(pv.house?.partyName).toBe("Sam's house party");
+    expect(pv.hostPanel?.canStart).toBe(true);
+    expect((await body<PlayerView>(await playView.GET(req('/api/play/view', { headers: { 'x-player-token': tokens.Ann, 'x-device-id': 'dev-Ann' } })))).json.hostPanel).toBeNull();
+
+    const started = await hostPhone(hostToken, 'dev-sam', { type: 'start' });
+    expect(started.status).toBe(200);
+    expect(started.json.view.phase).toBe('ROLES');
+    expect(started.json.view.hostPanel?.canPause).toBe(true);
+    expect((await hostPhone(hostToken, 'dev-sam', { type: 'pause' })).status).toBe(200);
+    expect((await hostPhone(hostToken, 'dev-sam', { type: 'resume' })).status).toBe(200);
+    expect((await hostPhone(hostToken, 'dev-sam', { type: 'add_time', seconds: 15 })).status).toBe(200);
+    expect((await hostPhone(hostToken, 'dev-sam', { type: 'end_now' })).json.view.phase).toBe('EYES_DOWN');
+    // The host cannot do console-only things from the phone.
+    expect((await hostPhone(hostToken, 'dev-sam', { type: 'update_settings', patch: { potTarget: 100 } } as unknown as HostAction)).status).toBe(403);
+
+    const hv = (await body<HostView>(await sessionById.GET(req(`/api/host/sessions/${id}`, { headers: { cookie: c } }), params({ id })))).json;
+    expect(hv.redacted).toBe(true);
+    expect(hv.players.every((p) => p.role === null)).toBe(true);
+    expect(hv.playQuestions).toBeNull();
+
+    const rulesRes = (await body<{ sessionName: string; mode: string; rules: { sections: { items: string[] }[] } }>(await rulesByCode.GET(req(`/api/rules/${code}`), params({ code })))).json;
+    expect(rulesRes.mode).toBe('house');
+    expect(rulesRes.sessionName).toBe("Sam's house party");
+    expect(JSON.stringify(rulesRes.rules)).toContain('700');
+    const generic = (await body<{ mode?: string }>(await rules.GET(req('/api/rules?mode=house')))).json;
+    expect(generic.mode).toBe('house');
+  });
+
+  it('a blind draw is remembered so the next party gets different questions', async () => {
+    const c = await cookie();
+    const ids: string[][] = [];
+    for (const party of ['Party one', 'Party two']) {
+      const { id, code } = await newHouse(c, party);
+      const hostToken = ((await enterAs(code, 'Host', 'dev-h', PASS)).json as { token: string }).token;
+      for (const n of ['A1', 'B2', 'C3', 'D4']) await enterAs(code, n, `dev-${party}-${n}`);
+      expect((await hostPhone(hostToken, 'dev-h', { type: 'start' })).status).toBe(200);
+      const stored = await getStore().getSession(id);
+      ids.push(stored!.state.playQuestions!.map((q) => q.questionId));
+    }
+    expect(ids[0]).toHaveLength(11);
+    expect(ids[1].some((x) => ids[0].includes(x))).toBe(false);
+  });
+
+  it('a sealed set is written on the author page, loaded by code, and never readable through the console', async () => {
+    const created = await body<AuthorSaveResponse>(await authorSets.POST(req('/api/author/sets', { body: { name: 'Granny’s set', questions: [QUESTION(0)] } })));
+    expect(created.status).toBe(200);
+    const { code, editKey } = created.json;
+    expect(code).toMatch(/^[A-Z]{6}$/);
+    expect(created.json.problems.length).toBeGreaterThan(0);
+
+    // Author edits need the key.
+    expect((await authorSet.GET(req(`/api/author/sets/${code}?key=nope`), params({ code }))).status).toBe(404);
+    const put = await body<AuthorSaveResponse>(
+      await authorSet.PUT(
+        req(`/api/author/sets/${code}?key=${editKey}`, { method: 'PUT', body: { name: 'Granny’s set', questions: Array.from({ length: 11 }, (_, i) => QUESTION(i)) } }),
+        params({ code }),
+      ),
+    );
+    expect(put.json.problems).toEqual([]);
+    const got = await body<AuthorSetResponse>(await authorSet.GET(req(`/api/author/sets/${code}?key=${editKey}`), params({ code })));
+    expect(got.json.questions).toHaveLength(11);
+
+    const c = await cookie();
+    // Not listed and not readable through the console's question-set API.
+    const list = await body<{ sets: { id: string }[] }>(await qsets.GET(req('/api/host/question-sets', { headers: { cookie: c } })));
+    expect(list.json.sets.some((s) => s.id.startsWith('sealed_'))).toBe(false);
+    expect((await qsetById.GET(req(`/api/host/question-sets/sealed_${code}`, { headers: { cookie: c } }), params({ id: `sealed_${code}` }))).status).toBe(404);
+
+    const { id, code: joinCode } = await newHouse(c, 'Sealed party');
+    const loaded = await hostAct(c, id, { type: 'set_house_source', kind: 'sealed', code: code.toLowerCase() });
+    expect(loaded.status).toBe(200);
+    expect(loaded.json.view.houseSource?.sealed).toMatchObject({ code, name: 'Granny’s set', count: 11, problems: [] });
+    expect(loaded.text).not.toContain('Sealed question number');
+    expect((await hostAct(c, id, { type: 'set_house_source', kind: 'sealed', code: 'ZZZZZZ' })).status).toBe(404);
+
+    const hostToken = ((await enterAs(joinCode, 'Host', 'dev-h2', PASS)).json as { token: string }).token;
+    for (const n of ['A1', 'B2', 'C3', 'D4']) await enterAs(joinCode, n, `dev-s-${n}`);
+    const started = await hostPhone(hostToken, 'dev-h2', { type: 'start' });
+    expect(started.status).toBe(200);
+    expect(started.text).not.toContain('Sealed question number');
+    const stored = await getStore().getSession(id);
+    expect(stored!.state.playQuestions!.map((q) => q.text)).toEqual(Array.from({ length: 11 }, (_, i) => QUESTION(i).text));
+    const hv = await body<HostView>(await sessionById.GET(req(`/api/host/sessions/${id}`, { headers: { cookie: c } }), params({ id })));
+    expect(hv.text).not.toContain('Sealed question number');
+  });
+
+  it('creates a house rehearsal with 5 to 8 bots', async () => {
+    const c = await cookie();
+    const bad = await sessions.POST(req('/api/host/sessions', { body: { name: 'x', mode: 'house', rehearsal: { players: 9 } }, headers: { cookie: c } }));
+    expect(bad.status).toBe(422);
+    const ok = await body<{ sessionId: string }>(
+      await sessions.POST(req('/api/host/sessions', { body: { name: 'x', mode: 'house', rehearsal: { players: 7 } }, headers: { cookie: c } })),
+    );
+    const hv = (await body<HostView>(await sessionById.GET(req(`/api/host/sessions/${ok.json.sessionId}`, { headers: { cookie: c } }), params({ id: ok.json.sessionId })))).json;
+    expect(hv.mode).toBe('house');
+    expect(hv.session.isRehearsal).toBe(true);
+    expect(hv.players).toHaveLength(7);
+    expect(hv.players.filter((p) => p.isHost)).toHaveLength(1);
+    expect(hv.houseSource?.kind).toBe('demo');
+  });
+});

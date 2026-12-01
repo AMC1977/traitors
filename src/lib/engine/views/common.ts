@@ -16,7 +16,9 @@ import type {
   PublicDetective,
   PublicTeam,
   RevealedRole,
+  PublicHouseResult,
   Role,
+  RoundNo,
 } from '@/lib/types';
 import { display } from '../fraction';
 
@@ -64,6 +66,18 @@ export function aidIndex(state: GameState, playerId: string): OptionIndex | unde
   const p = state.players.find((x) => x.id === playerId);
   if (!p || p.status !== 'active' || p.role !== 'traitor') return undefined;
   return state.playQuestions?.[ph.questionIndex!]?.correctIndex;
+}
+
+/**
+ * House eyes down: the correct option of each of the coming round's questions, for an ACTIVE
+ * TRAITOR during EYES_DOWN only (TECH_SPEC 17.5). undefined for everyone else.
+ */
+export function eyesDownMarks(state: GameState, playerId: string): OptionIndex[] | undefined {
+  const ph = state.phase;
+  if (state.settings.mode !== 'house' || state.status !== 'in_game' || !ph || ph.phase !== 'EYES_DOWN') return undefined;
+  const p = state.players.find((x) => x.id === playerId);
+  if (!p || p.status !== 'active' || p.role !== 'traitor') return undefined;
+  return (state.playQuestions ?? []).filter((q) => q.round === (ph.round ?? 1)).map((q) => q.correctIndex);
 }
 
 // ---------------------------------------------------------------------------
@@ -294,4 +308,48 @@ export function splitStealWinnerLabels(state: GameState): string[] | null {
   const ss = state.splitSteal;
   if (!ss || !splitStealOutcomeShown(state) || ss.winnerKeys == null) return null;
   return (state.finalResults?.leaderboard ?? []).filter((e) => e.winner).map((e) => e.label);
+}
+
+// ---------------------------------------------------------------------------
+// House party (public data only)
+// ---------------------------------------------------------------------------
+
+export function isHouseState(state: GameState): boolean {
+  return state.settings.mode === 'house';
+}
+
+/** Header/bar data: party name and the pot against the target. */
+export function houseHeader(state: GameState): { partyName: string; potDisplay: number; potTarget: number } | null {
+  if (!isHouseState(state)) return null;
+  const team = state.teams[0];
+  return { partyName: state.name, potDisplay: team ? display(team.pot) : 0, potTarget: state.settings.potTarget ?? 700 };
+}
+
+/** The coming round's questions during EYES_DOWN (no answers): what every active phone lists. */
+export function eyesDownQuestions(state: GameState): { round: RoundNo; value: number; questions: { number: number; text: string; options: [string, string, string, string] }[] } | null {
+  const ph = state.phase;
+  if (!ph || ph.phase !== 'EYES_DOWN') return null;
+  const round = (ph.round ?? 1) as RoundNo;
+  const qs = (state.playQuestions ?? []).filter((q) => q.round === round);
+  return {
+    round,
+    value: qs[0]?.value ?? state.settings.baseQuestionValue,
+    questions: qs.map((q) => ({ number: q.index + 1, text: q.text, options: [q.options[0], q.options[1], q.options[2], q.options[3]] })),
+  };
+}
+
+/** House result once the game has ENDED (every non-removed role is public then). */
+export function publicHouseResult(state: GameState): PublicHouseResult | null {
+  const h = state.finalResults?.house;
+  if (!h || state.status !== 'ended') return null;
+  return {
+    target: h.target,
+    potDisplay: h.potDisplay,
+    reached: h.reached,
+    outcome: h.outcome,
+    winnerNames: h.winnerIds.map((id) => state.players.find((p) => p.id === id)?.name ?? '').filter(Boolean),
+    roles: state.players
+      .filter((p) => p.status !== 'removed' && p.status !== 'watcher' && p.role != null)
+      .map((p) => ({ name: p.name, role: p.role as Role, status: p.status })),
+  };
 }

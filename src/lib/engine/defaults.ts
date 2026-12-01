@@ -30,6 +30,29 @@ export const DEFAULT_SETTINGS: Settings = {
   targetRunMinutes: 31,
 };
 
+/** House party defaults, applied over DEFAULT_SETTINGS at creation (TECH_SPEC 17.1). */
+export const HOUSE_SETTINGS: Partial<Settings> = {
+  mode: 'house',
+  discussSeconds: 60,
+  tableDiscussSeconds: 120,
+  finalDiscussSeconds: 60,
+  eyesDownSeconds: 45,
+  potTarget: 700,
+  familySafeOnly: true,
+  lobbyBudgetSeconds: 120,
+  targetRunMinutes: 32,
+};
+
+export const HOUSE_TEAM = { name: 'Table', colour: '#c9a227' } as const;
+export const HOUSE_MIN_PLAYERS = 5;
+export const HOUSE_MAX_PLAYERS = 8;
+export const HOUSE_NAME_MAX = 40;
+
+/** Traitors at a house table: 1 for 5 players, 2 for 6 to 8. */
+export function houseTraitorCount(players: number): number {
+  return players <= 5 ? 1 : 2;
+}
+
 /** Short timers for a quick rehearsal run-through (about 9 minutes from START). */
 export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
   briefingSeconds: 15,
@@ -49,10 +72,11 @@ export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
   splitStealTalkSeconds: 20,
   splitStealChooseSeconds: 10,
   tiebreakSeconds: 15,
+  eyesDownSeconds: 10,
 };
 
-export function defaultSettings(): Settings {
-  return { ...DEFAULT_SETTINGS };
+export function defaultSettings(mode: 'teams' | 'house' = 'teams'): Settings {
+  return mode === 'house' ? { ...DEFAULT_SETTINGS, ...HOUSE_SETTINGS } : { ...DEFAULT_SETTINGS };
 }
 
 export const TEAM_DEFAULTS: readonly { name: string; colour: string }[] = [

@@ -1,23 +1,17 @@
 import type { HostAction, HostActionResponse, QuestionSet } from '@/lib/types';
-import { applyHostAction } from '@/lib/engine';
-import { STARTER_SET } from '@/lib/questions/starter';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { requireHost } from '@/lib/server/auth';
-import { makeCtx, runSession, withViewRev } from '@/lib/server/session';
-import { STEP_ACTIONS, checkHostActionSizes } from '@/lib/server/hostInput';
-import { buildHostView, questionSetsMap } from '@/lib/server/host';
+import { withViewRev } from '@/lib/server/session';
+import { checkHostActionSizes } from '@/lib/server/hostInput';
+import { buildHostView } from '@/lib/server/host';
+import { executeHostAction } from '@/lib/server/hostActions';
 import { STARTER_ID } from '@/lib/server/questions';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 type Ctx = { params: Promise<{ id: string }> };
-
-/** After a deadline, how long a host step waits for taps that arrived before it to be saved. */
-const HOST_DEADLINE_SETTLE_MS = 1500;
-/** Short settle before a host step during a timed step. */
-const HOST_STEP_SETTLE_MS = 250;
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
@@ -46,39 +40,13 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
         if (!extraSet) throw new ApiFailure('not_found', 'Question set not found.');
       }
     }
-    const questionSets = questionSetsMap(STARTER_SET, extraSet);
-
-    // Let taps that arrived before this click land first, so they count rather than
-    // being refused by the post-save check. Two cases:
-    // - a deadline passed within the last moments: wait until every input that arrived
-    //   before it has had time to be saved;
-    // - a step action during play (next, end now, ...): a short settle.
-    if (STEP_ACTIONS.has(hostAction.type)) {
-      const meta = await store.getSessionMeta(id);
-      let waitMs = 0;
-      if (meta?.wakeAt && meta.wakeAt > 0 && meta.wakeAt <= arrivedAt && arrivedAt - meta.wakeAt < HOST_DEADLINE_SETTLE_MS) {
-        waitMs = HOST_DEADLINE_SETTLE_MS - (arrivedAt - meta.wakeAt);
-      }
-      if (meta?.wakeAt !== null && meta?.wakeAt !== undefined) waitMs = Math.max(waitMs, HOST_STEP_SETTLE_MS);
-      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
-    }
-
-    // The action takes effect when it runs (after any settle wait).
-    const effectiveAt = Math.max(arrivedAt, Date.now());
-    const { live, inputsRev, now, extra } = await runSession<boolean>(
-      id,
-      (s, t) => {
-        if (expectSeq !== null && STEP_ACTIONS.has(hostAction.type)) {
-          const seq = s.phase?.seq ?? null;
-          const beat = s.phase?.beatIndex ?? null;
-          if (seq !== expectSeq || (expectBeat !== null && beat !== expectBeat)) return { ok: true, state: s, extra: true };
-        }
-        const r = applyHostAction(s, hostAction, makeCtx(t, 'host'), { questionSets });
-        return r.ok ? { ok: true, state: r.state, extra: false } : r;
-      },
-      store,
-      { now: effectiveAt, forceSync: true, persistTo: 'now' },
-    );
+    const { live, inputsRev, now, stale: extra } = await executeHostAction(store, id, hostAction, {
+      actor: 'host',
+      arrivedAt,
+      expectSeq,
+      expectBeat,
+      extraSet,
+    });
     // `stale: true` = ignored because the game had already moved past `expectSeq`.
     const res: HostActionResponse & { stale?: true } = {
       ok: true,

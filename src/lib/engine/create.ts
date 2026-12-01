@@ -1,7 +1,8 @@
 import type { EngineCtx, GameState, Question } from '@/lib/types';
 import { SLOT_COUNT } from '@/lib/types';
 import { STARTER_QUESTIONS } from '@/lib/questions/starter';
-import { BOT_NAMES, defaultSettings, JOIN_CODE_ALPHABET } from './defaults';
+import type { GameMode } from '@/lib/types';
+import { BOT_NAMES, defaultSettings, HOUSE_MAX_PLAYERS, HOUSE_MIN_PLAYERS, HOUSE_NAME_MAX, JOIN_CODE_ALPHABET } from './defaults';
 import { openLobby, publish } from './publish';
 import { randInt } from './rng';
 import { autoFillSlots, effectiveTeamCount, ensureTeamCount, newPlayer, rebalance } from './setup';
@@ -13,8 +14,12 @@ export function newJoinCode(ctx: EngineCtx): string {
   return code;
 }
 
-export function createSession(input: { name: string; questions?: Question[] }, ctx: EngineCtx): GameState {
-  const name = (input.name ?? '').trim().slice(0, 60) || 'Party';
+export function createSession(input: { name: string; questions?: Question[]; mode?: GameMode }, ctx: EngineCtx): GameState {
+  const mode: GameMode = input.mode === 'house' ? 'house' : 'teams';
+  const name =
+    mode === 'house'
+      ? (input.name ?? '').trim().slice(0, HOUSE_NAME_MAX) || 'House party'
+      : (input.name ?? '').trim().slice(0, 60) || 'Party';
   const s: GameState = {
     schemaVersion: 1,
     id: ctx.newId('s'),
@@ -27,11 +32,11 @@ export function createSession(input: { name: string; questions?: Question[] }, c
     screenToken: ctx.newToken(),
     isRehearsal: false,
     status: 'setup',
-    settings: defaultSettings(),
+    settings: defaultSettings(mode),
     rulesTemplate: null,
     players: [],
     teams: [],
-    questionPool: clone(input.questions ?? []),
+    questionPool: mode === 'house' ? [] : clone(input.questions ?? []),
     slots: Array.from({ length: SLOT_COUNT }, () => null),
     playQuestions: null,
     publish: null,
@@ -57,9 +62,32 @@ export function createSession(input: { name: string; questions?: Question[] }, c
     botSeed: Math.floor(ctx.rng() * 2 ** 31),
     tiebreakQuestion: null,
     tiebreak: null,
+    ...(mode === 'house' ? { houseSource: { kind: 'blind' as const, sealed: null } } : {}),
   };
   ensureTeamCount(s, effectiveTeamCount(s), ctx);
-  addLog(s, ctx.now, 'create', ctx.actor, { name });
+  addLog(s, ctx.now, 'create', ctx.actor, { name, mode });
+  return s;
+}
+
+/** House rehearsal: 5-8 bots (default 7), the first is the host, demo questions, lobby open. */
+export function createHouseRehearsal(input: { players?: number }, ctx: EngineCtx): GameState {
+  const n = input?.players ?? 7;
+  if (!Number.isInteger(n) || n < HOUSE_MIN_PLAYERS || n > HOUSE_MAX_PLAYERS) {
+    throw new EngineError('validation', `A house rehearsal needs ${HOUSE_MIN_PLAYERS} to ${HOUSE_MAX_PLAYERS} players`);
+  }
+  const s = createSession({ name: 'Rehearsal (house party)', mode: 'house' }, ctx);
+  s.isRehearsal = true;
+  s.houseSource = { kind: 'demo', sealed: null };
+  s.players = BOT_NAMES.slice(0, n).map((name, i) => {
+    const p = newPlayer(ctx.newId('p'), name, s.teams[0].id);
+    p.isBot = true;
+    p.autoPlay = true;
+    p.joinedAt = ctx.now;
+    p.token = ctx.newToken();
+    if (i === 0) p.isHost = true;
+    return p;
+  });
+  openLobby(s, ctx);
   return s;
 }
 
@@ -90,8 +118,27 @@ export function createRehearsal(input: { players?: number }, ctx: EngineCtx): Ga
 
 /** Copy of a session's setup (roster, teams, questions, settings, rules) as a fresh setup session. */
 export function duplicateSession(src: GameState, input: { name?: string }, ctx: EngineCtx): GameState {
-  const s = createSession({ name: input?.name?.trim() || `${src.name} (copy)`, questions: src.questionPool }, ctx);
+  const house = src.settings.mode === 'house';
+  const s = createSession({ name: input?.name?.trim() || `${src.name} (copy)`, questions: house ? [] : src.questionPool, mode: src.settings.mode }, ctx);
   s.settings = clone(src.settings);
+  if (house) {
+    // A house copy keeps its settings and source choice (never the drawn questions or the host).
+    const src0 = src.houseSource;
+    s.houseSource = src0?.kind === 'sealed' ? clone(src0) : { kind: 'blind', sealed: null };
+    if (src0?.kind === 'sealed') {
+      s.questionPool = clone(src.questionPool);
+      s.slots = src.slots.slice();
+    }
+    s.players = src.players
+      .filter((p) => p.status !== 'removed' && !p.addedLate && !p.isBot)
+      .map((p) => {
+        const q = newPlayer(ctx.newId('p'), p.name, s.teams[0].id);
+        q.token = ctx.newToken();
+        return q;
+      });
+    addLog(s, ctx.now, 'duplicate', ctx.actor, { from: src.id });
+    return s;
+  }
   s.rulesTemplate = src.rulesTemplate ? clone(src.rulesTemplate) : null;
   s.slots = src.slots.slice();
   s.tiebreakQuestion = src.tiebreakQuestion ? clone(src.tiebreakQuestion) : null;

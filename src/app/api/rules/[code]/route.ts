@@ -1,5 +1,5 @@
 import type { RulesResponse } from '@/lib/types';
-import { DEFAULT_RULES_TEMPLATE, renderRules, rulesNumbers } from '@/lib/rules';
+import { defaultRulesFor, renderRules, rulesNumbers } from '@/lib/rules';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json } from '@/lib/server/http';
 import { sessionIdForJoinCode } from '@/lib/server/join';
@@ -20,8 +20,9 @@ export async function GET(_req: Request, ctx: Ctx): Promise<Response> {
     const numbers = rulesNumbers(state);
     const body: RulesResponse = {
       sessionName: state.name,
+      mode: state.settings.mode ?? 'teams',
       numbers,
-      rules: renderRules(state.rulesTemplate ?? DEFAULT_RULES_TEMPLATE, numbers),
+      rules: renderRules(state.rulesTemplate ?? defaultRulesFor(state), numbers),
     };
     return json(body);
   });

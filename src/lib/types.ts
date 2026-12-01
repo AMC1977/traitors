@@ -49,6 +49,8 @@ export type Phase =
   | 'BRIEFING'
   | 'ROLES'
   | 'NEXT_UP'
+  /** House only: everyone studies the coming round; traitors' phones mark the answers while held. */
+  | 'EYES_DOWN'
   | 'QUESTION_DISCUSS'
   | 'QUESTION_ANSWER'
   | 'QUESTION_REVEAL'
@@ -72,6 +74,10 @@ export type Phase =
   | 'ENDED';
 
 export type RoundNo = 1 | 2 | 3;
+/** 'teams' = the work-party game (SPEC 1-8). 'house' = one table of 5-8 with a playing host (SPEC 9). */
+export type GameMode = 'teams' | 'house';
+/** Theme label that marks a question suitable for a family table. */
+export const FAMILY_SAFE = 'family-safe';
 /** Round tables: 1 after round 1, 2 after round 2, 3 = the final vote after round 3. */
 export type TableNo = 1 | 2 | 3;
 export type OptionIndex = 0 | 1 | 2 | 3;
@@ -145,6 +151,15 @@ export interface Settings {
   lobbyBudgetSeconds: number; // 180
   /** Coach target for the whole run (lobby allowance + START..ENDED). */
   targetRunMinutes: number; // 30
+
+  /** Fixed at creation. Absent in older sessions = 'teams'. */
+  mode?: GameMode;
+  /** House: the pot must reach this to produce a winner. */
+  potTarget?: number; // 700
+  /** House: EYES_DOWN length. */
+  eyesDownSeconds?: number; // 45
+  /** House blind draw: family-safe questions only. */
+  familySafeOnly?: boolean; // true
 }
 
 /** Settings keys that are timers (seconds) and may be changed by a coach timing fix. */
@@ -161,7 +176,8 @@ export type TimerSettingKey =
   | 'revoteSeconds'
   | 'finalDecisionSeconds'
   | 'revealBeatSeconds'
-  | 'finaleBeatSeconds';
+  | 'finaleBeatSeconds'
+  | 'eyesDownSeconds';
 
 // ---------------------------------------------------------------------------
 // Questions
@@ -192,6 +208,16 @@ export interface QuestionSet {
   updatedAt: Ms;
   /** The built-in starter set (id 'starter') is read-only; duplicate it to edit. */
   readOnly: boolean;
+  /** House sealed set (id 'sealed_<code>'). Never listed or readable through the console. SERVER ONLY. */
+  sealed?: SealedMeta | null;
+}
+
+/** SERVER ONLY. */
+export interface SealedMeta {
+  code: string;
+  /** SHA-256 hex of the author's edit key. */
+  editKeyHash: string;
+  createdAt: Ms;
 }
 
 export interface QuestionSetSummary {
@@ -260,6 +286,8 @@ export interface Player {
   replacementTraitor: boolean;
   /** Rehearsal bot. A bot steps aside while a real device has claimed it in the last 30 s. */
   isBot: boolean;
+  /** House: the one player who hosts from their phone. */
+  isHost?: boolean;
   /**
    * Rehearsal only: the simulated player acts by itself in tick. Absent = true for bots.
    * Set false by `set_auto_play`, or automatically when the player's own phone acts.
@@ -370,7 +398,8 @@ export type TableOutcome =
   | { kind: 'banish'; playerId: string }
   | { kind: 'nobody'; reason: 'most_votes' | 'tie_after_revote' };
 
-export type TableSkipReason = 'two_left' | 'chose_end';
+/** too_few: house table with 4 or fewer living. */
+export type TableSkipReason = 'two_left' | 'chose_end' | 'too_few';
 
 export interface TeamTable {
   teamId: string;
@@ -457,8 +486,23 @@ export interface PlayerFinalResult {
 }
 
 /** Computed once at FINALE entry (jury picks lock at that moment). */
+/** House only. */
+export interface HouseResult {
+  target: number;
+  pot: Fraction;
+  potDisplay: number;
+  /** Exact comparison: pot >= target. */
+  reached: boolean;
+  outcome: 'short' | 'traitors' | 'faithful';
+  winnerIds: string[];
+  /** Living players in finale reveal order. */
+  revealOrder: string[];
+}
+
 export interface FinalResults {
   computedAt: Ms;
+  /** House sessions only. */
+  house?: HouseResult | null;
   teams: TeamFinale[];
   leaderboard: LeaderboardEntry[];
   detective: DetectiveResult;
@@ -612,11 +656,14 @@ export interface TableBeat {
   teamId: string | null;
 }
 
-export type FinaleBeatKind = 'INTRO' | 'ASK' | 'PAUSE' | 'VERDICT' | 'POT' | 'LEADERBOARD' | 'WINNER' | 'DETECTIVE';
+/** TARGET and PLAYER_ROLE are house only. */
+export type FinaleBeatKind = 'INTRO' | 'ASK' | 'PAUSE' | 'VERDICT' | 'POT' | 'LEADERBOARD' | 'WINNER' | 'DETECTIVE' | 'TARGET' | 'PLAYER_ROLE';
 export interface FinaleBeat {
   kind: FinaleBeatKind;
   /** Set for ASK/PAUSE/VERDICT/POT. */
   teamId: string | null;
+  /** House PLAYER_ROLE beats. */
+  playerId?: string | null;
   /** Length in units of finaleBeatSeconds (INTRO 2, LEADERBOARD 3, others 1). */
   units: number;
 }
@@ -653,6 +700,8 @@ export interface PhaseState {
   tiebreakBeats?: TiebreakBeat[] | null;
   /** For SPLITSTEAL_REVEAL. */
   splitStealBeats?: SplitStealBeat[] | null;
+  /** For EYES_DOWN (house). */
+  round?: RoundNo | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +776,10 @@ export interface RulesTemplate {
 }
 
 export interface RulesNumbers {
+  /** Absent = teams. */
+  mode?: GameMode;
+  potTarget?: number;
+  eyesDownSeconds?: number;
   traitors: number;
   teams: number;
   questions: number;
@@ -816,6 +869,14 @@ export interface GameState {
   splitSteal?: SplitStealState | null;
   /** Device ids that have been an active device for any player (for JoinRequest.seenBefore). */
   knownDeviceIds?: string[];
+  /** House: where the 11 questions come from. Absent = blind draw. */
+  houseSource?: HouseQuestionSource | null;
+}
+
+export interface HouseQuestionSource {
+  kind: 'blind' | 'sealed' | 'demo';
+  /** Sealed: what the host may see (never question content). */
+  sealed: { code: string; name: string; count: number; problems: string[] } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1084,7 +1145,7 @@ export type PlayerScreen =
   /** FINALE. myResult null until the LEADERBOARD beat. */
   | { type: 'finale'; myResult: PlayerResultPublic | null }
   /** ENDED. */
-  | { type: 'ended'; myResult: PlayerResultPublic; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective }
+  | { type: 'ended'; myResult: PlayerResultPublic; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective; house?: PublicHouseResult | null }
   /**
    * TIEBREAK_QUESTION. Everyone sees the question (never the answer). Members of a tied party
    * (inParty) enter a number; others "watch the big screen". myGuess is own only.
@@ -1151,8 +1212,54 @@ export type PlayerScreen =
       /** What the viewer now holds; null until OUTCOME. */
       myHolding: number | null;
     }
+  /**
+   * EYES_DOWN (house), active players. `marks[k]` is the correct option of questions[k]; present
+   * ONLY for an active traitor. Faithful and traitor screens are otherwise identical.
+   */
+  | {
+      type: 'eyesDown';
+      round: RoundNo;
+      value: number;
+      questions: { number: number; text: string; options: [string, string, string, string] }[];
+      marks?: OptionIndex[];
+    }
+  /** EYES_DOWN for banished players and watchers. */
+  | { type: 'eyesDownWait'; round: RoundNo }
   /** The host removed this player. */
   | { type: 'removed' };
+
+/** House result as the room may see it (once shown). */
+export interface PublicHouseResult {
+  target: number;
+  potDisplay: number;
+  reached: boolean;
+  outcome: 'short' | 'traitors' | 'faithful';
+  winnerNames: string[];
+  /** Every non-removed player's role (ENDED only). */
+  roles: { name: string; role: Role; status: PlayerStatus }[];
+}
+
+/** House: the host's control strip and coach, on their own phone. No hidden data. */
+export interface HostPanel {
+  status: SessionStatus;
+  phase: Phase | null;
+  nextLabel: string | null;
+  canStart: boolean;
+  canNext: boolean;
+  canPause: boolean;
+  canResume: boolean;
+  canAddTime: boolean;
+  canSkip: boolean;
+  /** Start blockers (empty when start is possible). */
+  startProblems: string[];
+  /** Pre-added names nobody has claimed (start then needs force). */
+  notJoined: string[];
+  coach: { now: string; next: string; sayThis: string[]; waiting: string[] };
+  joinRequests: { id: string; playerName: string; deviceLabel: string | null; seenBefore: boolean; createdAt: Ms }[];
+  players: { id: string; name: string; status: PlayerStatus; connected: boolean; isHost: boolean }[];
+  /** '/screen/<token>' so the host can open the big screen. */
+  screenPath: string;
+}
 
 export interface PlayerResultPublic {
   /** Own role (the game is over). */
@@ -1201,6 +1308,12 @@ export interface PlayerView {
   teams: PublicTeam[];
   screen: PlayerScreen;
   jury: JuryPanel | null;
+  /** Absent in older servers = 'teams'. */
+  mode?: GameMode;
+  /** House header: party name and the pot against the target. */
+  house?: { partyName: string; potDisplay: number; potTarget: number; isHost: boolean } | null;
+  /** House host only. */
+  hostPanel?: HostPanel | null;
 }
 
 export interface MovedResponse {
@@ -1308,7 +1421,24 @@ export type ScreenStage =
       showWinner: boolean;
       detective: PublicDetective | null;
     }
-  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective }
+  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective; house?: PublicHouseResult | null }
+  /** EYES_DOWN (house): "Eyes down. Study your phone." */
+  | { type: 'eyesDown'; round: RoundNo; label: string }
+  /**
+   * House FINALE. potDisplay/target always; `reached` from TARGET; each revealed living player's
+   * role from their PLAYER_ROLE beat; outcome and winners from WINNER; detective from DETECTIVE.
+   */
+  | {
+      type: 'houseFinale';
+      beat: FinaleBeatKind;
+      potDisplay: number;
+      target: number;
+      reached: boolean | null;
+      players: { name: string; role: Role | null; current: boolean }[];
+      outcome: 'short' | 'traitors' | 'faithful' | null;
+      winnerNames: string[] | null;
+      detective: PublicDetective | null;
+    }
   /** TIEBREAK_QUESTION: the question (no answer) and how many in each tied party have submitted. */
   | {
       type: 'tiebreakQuestion';
@@ -1383,6 +1513,10 @@ export interface ScreenView {
   /** Round number for headers (null outside rounds). */
   round: RoundNo | null;
   stage: ScreenStage;
+  /** Absent in older servers = 'teams'. */
+  mode?: GameMode;
+  /** House: party name and the pot-against-target bar (replaces the team strip). */
+  house?: { partyName: string; potDisplay: number; potTarget: number } | null;
 }
 
 export type ScreenPollResponse = ScreenView | UnchangedResponse;
@@ -1408,7 +1542,8 @@ export interface CoachMessage {
 }
 
 export interface ChecklistItem {
-  id: 'roster' | 'teams' | 'questions' | 'mix' | 'rehearsal' | 'publish' | 'links';
+  /** source, lobby, host: house only. */
+  id: 'roster' | 'teams' | 'questions' | 'mix' | 'rehearsal' | 'publish' | 'links' | 'source' | 'lobby' | 'host';
   label: string;
   done: boolean;
   /** The first not-done item. */
@@ -1478,6 +1613,8 @@ export interface HostPlayer {
   /** Rehearsal: true while this simulated player plays by itself (always false for real players). */
   autoPlay: boolean;
   banishedAtTable: TableNo | null;
+  /** House host. */
+  isHost?: boolean;
 }
 
 /** Who has / has not acted in the current input phase. */
@@ -1568,11 +1705,19 @@ export interface HostView {
   splitSteal: SplitStealState | null;
   /** Last 200 log entries, newest last. */
   log: LogEntry[];
+  /** Absent = 'teams'. */
+  mode?: GameMode;
+  /** House, not a rehearsal, before ENDED: hidden data stripped (TECH_SPEC 17.5). */
+  redacted?: boolean;
+  /** House question source (never question content). */
+  houseSource?: HouseQuestionSource | null;
 }
 
 export interface SessionSummary {
   id: string;
   name: string;
+  /** Absent = 'teams'. */
+  mode?: GameMode;
   status: SessionStatus;
   phase: Phase | null;
   playerCount: number;
@@ -1630,6 +1775,10 @@ export type HostAction =
   | { type: 'set_auto_play'; playerId?: string | null; on: boolean }
   /** Apply QUICK_REHEARSAL_SETTINGS (and a matching target) before START. */
   | { type: 'apply_quick_timings' }
+  // --- house party (house sessions only)
+  /** Setup or lobby. Sealed: the route resolves the code and passes the set via opts.questionSets. */
+  | { type: 'set_house_source'; kind: 'blind' }
+  | { type: 'set_house_source'; kind: 'sealed'; code: string }
   // --- tie-break question (setup only). null = clear (a bank question is drawn at publish).
   | { type: 'set_tiebreak_question'; question: { text: string; answer: number; unit?: string; funFact?: string } | null }
   /** Copy a bank question (by id), or a random one when questionId is absent/null. */
@@ -1730,6 +1879,8 @@ export interface SessionsListResponse {
 /** POST /api/host/sessions */
 export interface CreateSessionRequest {
   name: string;
+  /** Default 'teams'. House rehearsals have 5-8 players (default 7). */
+  mode?: GameMode;
   /** Copy this set into the pool (default: none; rehearsal always uses 'starter'). */
   questionSetId?: string | null;
   /** Create a rehearsal with simulated players (default 8, range 8-24). */
@@ -1781,7 +1932,61 @@ export interface JoinInfoResponse {
   sessionName: string;
   /** true when status is published, lobby or in_game. */
   open: boolean;
-  players: { id: string; name: string; teamName: string; teamColour: string }[];
+  players: { id: string; name: string; teamName: string; teamColour: string; claimed?: boolean }[];
+  /** Absent = 'teams'. */
+  mode?: GameMode;
+  /** House: the party name (same as sessionName). */
+  partyName?: string;
+  hasHost?: boolean;
+  /** House: a new name can join now. */
+  canJoinNew?: boolean;
+}
+
+/** POST /api/join/[code]/enter (house). */
+export interface HouseEnterRequest {
+  name: string;
+  deviceId: string;
+  deviceLabel?: string | null;
+  /** The console passcode: become the host, or take the host back on a new phone. */
+  hostPasscode?: string;
+}
+export type HouseEnterResponse = { token: string } | { needsApproval: true; playerId: string };
+
+/** POST /api/play/host (house host only). */
+export type HostPhoneAction = Extract<
+  HostAction,
+  { type: 'start' | 'next' | 'pause' | 'resume' | 'add_time' | 'end_now' | 'approve_rejoin' | 'reject_rejoin' | 'remove_player' }
+>;
+export interface HostPhoneRequest {
+  action: HostPhoneAction;
+}
+
+/** Public author page (sealed sets). */
+export interface AuthorQuestionInput {
+  text: string;
+  options: [string, string, string, string];
+  correctIndex: OptionIndex;
+  tag: QuestionTag;
+  funFact: string | null;
+}
+/** POST /api/author/sets and PUT /api/author/sets/[code]?key= */
+export interface AuthorSaveRequest {
+  name: string;
+  questions: AuthorQuestionInput[];
+}
+export interface AuthorSaveResponse {
+  code: string;
+  /** Only on create: the secret for the edit link. Never stored in clear. */
+  editKey?: string;
+  problems: string[];
+}
+/** GET /api/author/sets/[code]?key= */
+export interface AuthorSetResponse {
+  code: string;
+  name: string;
+  questions: AuthorQuestionInput[];
+  problems: string[];
+  updatedAt: Ms;
 }
 
 /** POST /api/join/[code] */
@@ -1805,6 +2010,8 @@ export interface JoinRequestStatusResponse {
 export interface RulesResponse {
   /** null for the generic page. */
   sessionName: string | null;
+  /** Absent = 'teams'. */
+  mode?: GameMode;
   numbers: RulesNumbers;
   /** Placeholders already substituted. */
   rules: RulesTemplate;
@@ -1838,4 +2045,7 @@ export interface Store {
   getQuestionSet(id: string): Promise<QuestionSet | null>;
   saveQuestionSet(set: QuestionSet): Promise<void>;
   deleteQuestionSet(id: string): Promise<void>;
+  /** House blind draw history: question id -> last used time. {} when unavailable. */
+  getQuestionUsage?(): Promise<Record<string, Ms>>;
+  recordQuestionUsage?(ids: string[], at: Ms): Promise<void>;
 }

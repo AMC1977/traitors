@@ -66,6 +66,21 @@ export function teamMembers(s: GameState, teamId: string): Player[] {
   return s.players.filter((p) => p.teamId === teamId);
 }
 
+/** A house-party session (SPEC 9). */
+export function isHouse(s: Pick<GameState, 'settings'>): boolean {
+  return s.settings.mode === 'house';
+}
+
+/** Living members a team needs to hold a vote: 3 in teams, 5 at a house table. */
+export function voteFloor(s: Pick<GameState, 'settings'>): number {
+  return isHouse(s) ? 5 : 3;
+}
+
+/** Skip reason for a team below the vote floor. */
+export function floorReason(s: Pick<GameState, 'settings'>): 'two_left' | 'too_few' {
+  return isHouse(s) ? 'too_few' : 'two_left';
+}
+
 export function livingMembers(s: GameState, teamId: string): Player[] {
   return s.players.filter((p) => p.teamId === teamId && p.status === 'active');
 }

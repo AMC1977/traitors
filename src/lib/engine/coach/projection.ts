@@ -1,6 +1,6 @@
 import type { GameState, Ms, NextUpTarget, Phase, Projection, RoundNo, Settings, TableNo, TimerSettingKey, TimingFix } from '@/lib/types';
 import { ROUND_END, ROUND_FIRST_Q } from '../defaults';
-import { listText } from '../util';
+import { isHouse, listText, voteFloor } from '../util';
 import { tableRecord } from '../votes';
 import { tiebreakBeatSeconds, tiebreakSeconds } from '../tiebreak';
 import { chooseSeconds, talkSeconds } from '../splitsteal';
@@ -12,10 +12,21 @@ interface Cursor {
   nextUp: NextUpTarget | null;
   /** FINALE resumed after a tie-break: only WINNER and DETECTIVE remain. */
   resume?: boolean;
+  /** EYES_DOWN (house). */
+  round?: RoundNo | null;
 }
 
+/** Teams at or above the vote floor (3 living in teams, 5 at a house table). */
 function teamsWithThree(s: GameState): number {
-  return s.teams.filter((t) => s.players.filter((p) => p.teamId === t.id && p.status === 'active').length >= 3).length;
+  const floor = voteFloor(s);
+  return s.teams.filter((t) => s.players.filter((p) => p.teamId === t.id && p.status === 'active').length >= floor).length;
+}
+
+/** The step that opens round r: eyes down (house) or the round card. */
+function roundCursor(s: GameState, round: RoundNo): Cursor {
+  return isHouse(s)
+    ? { phase: 'EYES_DOWN', q: null, table: null, nextUp: null, round }
+    : { phase: 'NEXT_UP', q: null, table: null, nextUp: { kind: 'round', round } };
 }
 
 /** Voting teams for a table: the record when it is decided, else the projection assumptions. */
@@ -41,6 +52,8 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
         return set.rolesSeconds;
       case 'NEXT_UP':
         return set.nextUpSeconds;
+      case 'EYES_DOWN':
+        return set.eyesDownSeconds ?? 45;
       case 'QUESTION_DISCUSS':
         return set.discussSeconds;
       case 'QUESTION_ANSWER':
@@ -60,6 +73,7 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'TABLE_REVEAL':
         return (1 + 4 * votingCount(s, c.table!)) * set.revealBeatSeconds;
       case 'FINALE':
+        if (isHouse(s)) return (2 + s.players.filter((p) => p.status === 'active').length + 2) * set.finaleBeatSeconds;
         return c.resume ? 2 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
       case 'TIEBREAK_QUESTION':
         return tiebreakSeconds(set);
@@ -80,11 +94,13 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
   const mk = (phase: Phase, extra: Partial<Cursor> = {}): Cursor => ({ phase, q: null, table: null, nextUp: null, ...extra });
   switch (c.phase) {
     case 'LOBBY':
-      return mk('BRIEFING');
+      return isHouse(s) ? mk('ROLES') : mk('BRIEFING');
     case 'BRIEFING':
       return mk('ROLES');
     case 'ROLES':
-      return mk('NEXT_UP', { nextUp: { kind: 'round', round: 1 } });
+      return roundCursor(s, 1);
+    case 'EYES_DOWN':
+      return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[c.round ?? 1] });
     case 'NEXT_UP': {
       const nu = c.nextUp!;
       if (nu.kind === 'round') return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
@@ -101,7 +117,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       const t = ROUND_END[c.q!];
       if (t === undefined) return mk('QUESTION_DISCUSS', { q: c.q! + 1 });
       if (teamsWithThree(s) > 0) return mk('NEXT_UP', { table: t, nextUp: { kind: 'table', table: t } });
-      if (t < 3) return mk('NEXT_UP', { nextUp: { kind: 'round', round: (t + 1) as RoundNo } });
+      if (t < 3) return roundCursor(s, (t + 1) as RoundNo);
       return mk('NEXT_UP', { nextUp: { kind: 'finale' } });
     }
     case 'TABLE_DISCUSS':
@@ -114,7 +130,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
     case 'TABLE_REVOTE':
       return mk('TABLE_REVEAL', { table: c.table });
     case 'TABLE_REVEAL':
-      return c.table! < 3 ? mk('NEXT_UP', { nextUp: { kind: 'round', round: (c.table! + 1) as RoundNo } }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+      return c.table! < 3 ? roundCursor(s, (c.table! + 1) as RoundNo) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
     case 'SPLITSTEAL_TALK':
       return mk('SPLITSTEAL_CHOOSE');
     case 'SPLITSTEAL_CHOOSE':
@@ -170,7 +186,7 @@ function remainingMs(s: GameState, now: Ms, set: Settings): number {
   if (ph.phase === 'TIEBREAK_REVEAL' && ph.tiebreakBeats && ph.beatIndex != null) {
     total += (ph.tiebreakBeats.length - 1 - ph.beatIndex) * tiebreakBeatSeconds(set) * 1000;
   }
-  let c: Cursor | null = nextCursor(s, { phase: ph.phase, q: ph.questionIndex, table: ph.table, nextUp: ph.nextUp });
+  let c: Cursor | null = nextCursor(s, { phase: ph.phase, q: ph.questionIndex, table: ph.table, nextUp: ph.nextUp, round: ph.round ?? null });
   let guard = 0;
   while (c && guard++ < 200) {
     total += stepMs(s, set, c);
@@ -213,6 +229,7 @@ const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'briefingSeconds', floor: 60, label: 'the briefing' },
   { key: 'revealBeatSeconds', floor: 4, label: 'vote-reveal beats' },
   { key: 'voteSeconds', floor: 20, label: 'voting' },
+  { key: 'eyesDownSeconds', floor: 30, label: 'eyes down' },
 ];
 
 /** The coach's timing fix when the run is projected late, else null. */
@@ -226,9 +243,10 @@ export function computeFix(state: GameState, now: Ms): TimingFix | null {
   let projected = base.projectedRunSeconds;
   for (const lever of LEVERS) {
     if (projected <= goal) break;
-    if (lever.key === 'briefingSeconds' && !briefingAhead) continue;
-    while (projected > goal && patched[lever.key] > lever.floor) {
-      patched[lever.key] = Math.max(lever.floor, patched[lever.key] - 5);
+    if (lever.key === 'briefingSeconds' && (!briefingAhead || isHouse(state))) continue;
+    if (lever.key === 'eyesDownSeconds' && !isHouse(state)) continue;
+    while (projected > goal && (patched[lever.key] ?? 0) > lever.floor) {
+      patched[lever.key] = Math.max(lever.floor, (patched[lever.key] ?? 0) - 5);
       changes[lever.key] = patched[lever.key];
       projected = projectRun(state, now, patched)!.projectedRunSeconds;
     }

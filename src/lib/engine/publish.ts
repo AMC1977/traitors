@@ -13,7 +13,7 @@ import {
   teamTraitors,
   traitorCap,
 } from './setup';
-import { addLog, bail, nonRemoved, playerById } from './util';
+import { addLog, bail, isHouse, nonRemoved, playerById } from './util';
 
 /**
  * Rejection sampling: choose k distinct roster players uniformly; accept if every
@@ -186,7 +186,11 @@ export function appointReplacement(s: GameState, playerId: string | undefined, c
 }
 
 export function openLobby(s: GameState, ctx: EngineCtx): void {
-  if (s.status !== 'published') bail('wrong_status', 'Publish the briefings before opening the lobby');
+  if (isHouse(s)) {
+    // No briefings in a house party: the lobby opens straight from setup.
+    if (s.status !== 'setup') bail('wrong_status', 'The lobby is already open');
+    if (s.teams.length === 0) bail('validation', 'The session has no table');
+  } else if (s.status !== 'published') bail('wrong_status', 'Publish the briefings before opening the lobby');
   s.status = 'lobby';
   s.lobbyOpenedAt = ctx.now;
   s.phase = {

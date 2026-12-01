@@ -1,7 +1,19 @@
 /** Public engine API (TECH_SPEC section 6). Pure: no I/O, no clock, no Math.random. */
 import type { GameState, SessionSummary } from '@/lib/types';
 
-export { createSession, createRehearsal, duplicateSession } from './create';
+export { createSession, createRehearsal, createHouseRehearsal, duplicateSession } from './create';
+export {
+  houseEnter,
+  houseStartCheck,
+  blindDraw,
+  sealedProblems,
+  sealedSetId,
+  normSealedCode,
+  SEALED_CODE_ALPHABET,
+  SEALED_CODE_LENGTH,
+} from './house';
+export type { HouseStartOpts, HouseEnterOutcome } from './house';
+export type { HostActionOpts } from './actions';
 export {
   applyHostAction,
   applyPlayerAction,
@@ -34,6 +46,7 @@ export function summarize(state: GameState): SessionSummary {
     name: state.name,
     status: state.status,
     phase: state.phase ? state.phase.phase : null,
+    mode: state.settings.mode ?? 'teams',
     playerCount: state.players.filter((p) => p.status !== 'removed').length,
     isRehearsal: state.isRehearsal,
     joinCode: state.joinCode,

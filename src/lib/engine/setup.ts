@@ -12,14 +12,14 @@ import type {
   Team,
 } from '@/lib/types';
 import { SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
-import { DEFAULT_SETTINGS, TEAM_DEFAULTS } from './defaults';
+import { DEFAULT_SETTINGS, HOUSE_MAX_PLAYERS, HOUSE_TEAM, houseTraitorCount, TEAM_DEFAULTS } from './defaults';
 import { ZERO } from './fraction';
 import { parseQuestionRows } from './questionsParse';
 import { isBeatStep, restartStepTimer } from './phases';
 import { recomputeAfterLeaver } from './splitsteal';
 import { bankQuestion, overlapsSession } from './tiebreak';
 import { shuffle } from './rng';
-import { addLog, bail, nonRemoved, normName, playerById, teamById, validName } from './util';
+import { addLog, bail, isHouse, nonRemoved, normName, playerById, teamById, validName } from './util';
 
 // ---------------------------------------------------------------------------
 // Counts
@@ -41,11 +41,17 @@ export function rosterPlayers(s: GameState): Player[] {
 }
 
 export function effectiveTeamCount(s: GameState): number {
+  if (isHouse(s)) return 1;
   return s.settings.teamCount ?? defaultTeamCount(rosterPlayers(s).length);
 }
 
 export function effectiveTraitorCount(s: GameState): number {
+  if (isHouse(s)) return houseTraitorCount(s.players.filter((p) => p.status === 'active').length);
   return s.settings.traitorCount ?? defaultTraitorCount(rosterPlayers(s).length);
+}
+
+function notInHouse(s: GameState, what: string): void {
+  if (isHouse(s)) bail('not_allowed', `${what} is not part of a house party`);
 }
 
 /** Per-team traitor cap: min(2, ceil(size/2) - 1). */
@@ -70,15 +76,15 @@ export function capsHold(s: GameState): boolean {
 // Teams
 // ---------------------------------------------------------------------------
 
-export function makeTeam(index: number, ctx: EngineCtx): Team {
-  const d = TEAM_DEFAULTS[index] ?? { name: `Team ${index + 1}`, colour: '#888888' };
+export function makeTeam(index: number, ctx: EngineCtx, house = false): Team {
+  const d = house ? HOUSE_TEAM : TEAM_DEFAULTS[index] ?? { name: `Team ${index + 1}`, colour: '#888888' };
   return { id: ctx.newId('t'), name: d.name, colour: d.colour, startingSize: null, pot: { ...ZERO } };
 }
 
 /** Keep the first `count` teams (creating defaults as needed). */
 export function ensureTeamCount(s: GameState, count: number, ctx: EngineCtx): void {
   const teams = s.teams.slice(0, count);
-  while (teams.length < count) teams.push(makeTeam(teams.length, ctx));
+  while (teams.length < count) teams.push(makeTeam(teams.length, ctx, isHouse(s)));
   s.teams = teams;
 }
 
@@ -146,7 +152,8 @@ export function setRoster(s: GameState, names: string[], ctx: EngineCtx): void {
   requireStatus(s, ['setup'], 'Replacing the roster');
   if (!Array.isArray(names)) bail('bad_request', 'names must be a list');
   const clean = names.map((n) => String(n).trim()).filter((n) => n.length > 0);
-  if (clean.length > 24) bail('validation', 'At most 24 players');
+  const max = isHouse(s) ? HOUSE_MAX_PLAYERS : 24;
+  if (clean.length > max) bail('validation', `At most ${max} players`);
   const seen = new Set<string>();
   for (const n of clean) {
     if (!validName(n)) bail('validation', `"${n}" is too long (24 characters at most)`);
@@ -166,12 +173,30 @@ export function setRoster(s: GameState, names: string[], ctx: EngineCtx): void {
   });
   ensureTeamCount(s, effectiveTeamCount(s), ctx);
   rebalance(s, ctx);
+  // House players claim their name from the QR join, so each needs a token from the start.
+  if (isHouse(s)) for (const p of s.players) p.token = p.token ?? ctx.newToken();
   addLog(s, ctx.now, 'set_roster', ctx.actor, { count: clean.length });
 }
 
 export function addPlayer(s: GameState, name: string, teamId: string | undefined, ctx: EngineCtx): Player {
   requireStatus(s, ['setup', 'published', 'lobby', 'in_game'], 'Adding a player');
   checkUniqueName(s, name, null);
+  if (isHouse(s)) {
+    if (s.status === 'ended') bail('wrong_status', 'The game is over');
+    if (rosterPlayers(s).length >= HOUSE_MAX_PLAYERS) bail('validation', `The table is full (${HOUSE_MAX_PLAYERS} players at most)`);
+    if (s.teams.length === 0) ensureTeamCount(s, 1, ctx);
+    const p = newPlayer(ctx.newId('p'), name, s.teams[0].id);
+    p.token = ctx.newToken();
+    if (s.status === 'in_game') {
+      // Late arrival: faithful until the first eyes down opens, then a watcher (SPEC 9).
+      p.role = 'faithful';
+      p.addedLate = true;
+      if (s.phase?.phase !== 'ROLES') p.status = 'watcher';
+    }
+    s.players.push(p);
+    addLog(s, ctx.now, 'add_player', ctx.actor, { playerId: p.id, name: p.name, late: p.addedLate, status: p.status });
+    return p;
+  }
   if (rosterPlayers(s).length >= 24) bail('validation', 'At most 24 players');
   if (s.teams.length === 0) ensureTeamCount(s, effectiveTeamCount(s), ctx);
   if (teamId != null && !teamById(s, teamId)) bail('not_found', 'No such team');
@@ -201,7 +226,8 @@ export function removePlayer(s: GameState, playerId: string, ctx: EngineCtx): vo
   requireStatus(s, ['setup', 'published', 'lobby', 'in_game'], 'Removing a player');
   const p = playerById(s, playerId);
   if (!p) bail('not_found', 'No such player');
-  if (s.status === 'setup') {
+  // Before roles are drawn the player simply goes (house: until START, so the traitor count follows the table).
+  if (s.status === 'setup' || (isHouse(s) && s.status === 'lobby')) {
     s.players = s.players.filter((x) => x.id !== playerId);
     s.joinRequests = s.joinRequests.filter((j) => j.playerId !== playerId);
   } else {
@@ -226,6 +252,7 @@ export function removePlayer(s: GameState, playerId: string, ctx: EngineCtx): vo
 }
 
 export function setTeamCount(s: GameState, teamCount: 2 | 3 | null, ctx: EngineCtx): void {
+  notInHouse(s, 'Changing the team count');
   requireStatus(s, ['setup'], 'Changing the team count');
   if (teamCount !== null && teamCount !== 2 && teamCount !== 3) bail('validation', 'Team count must be 2 or 3');
   s.settings.teamCount = teamCount;
@@ -235,6 +262,7 @@ export function setTeamCount(s: GameState, teamCount: 2 | 3 | null, ctx: EngineC
 }
 
 export function updateTeam(s: GameState, teamId: string, name: string | undefined, colour: string | undefined, ctx: EngineCtx): void {
+  notInHouse(s, 'Editing teams');
   requireStatus(s, ['setup', 'published', 'lobby', 'in_game'], 'Editing a team');
   const t = teamById(s, teamId);
   if (!t) bail('not_found', 'No such team');
@@ -251,6 +279,7 @@ export function updateTeam(s: GameState, teamId: string, name: string | undefine
 }
 
 export function shuffleTeams(s: GameState, ctx: EngineCtx): void {
+  notInHouse(s, 'Shuffling teams');
   requireStatus(s, ['setup'], 'Shuffling teams');
   // Roles from an earlier publish may no longer fit the limits; the next publish checks them.
   ensureTeamCount(s, effectiveTeamCount(s), ctx);
@@ -259,6 +288,7 @@ export function shuffleTeams(s: GameState, ctx: EngineCtx): void {
 }
 
 export function movePlayer(s: GameState, playerId: string, teamId: string, ctx: EngineCtx): void {
+  notInHouse(s, 'Moving players between teams');
   requireStatus(s, ['setup', 'published', 'lobby'], 'Moving a player');
   const p = playerById(s, playerId);
   if (!p) bail('not_found', 'No such player');
@@ -298,9 +328,13 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   splitStealTalkSeconds: [10, 600],
   splitStealChooseSeconds: [5, 120],
   lobbyBudgetSeconds: [0, 3600],
+  eyesDownSeconds: [5, 300],
+  potTarget: [50, 100000],
   targetRunMinutes: [5, 240],
 };
-const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn'];
+const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly'];
+/** Optional settings that are not in DEFAULT_SETTINGS (house party). */
+const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
 
 export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: EngineCtx): void {
@@ -310,7 +344,14 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
   const rec = next as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
     const k = key as keyof Settings;
-    if (!(k in DEFAULT_SETTINGS)) bail('validation', `Unknown setting ${key}`);
+    if (!(k in DEFAULT_SETTINGS) && !EXTRA_KEYS.includes(k)) bail('validation', `Unknown setting ${key}`);
+    if (k === 'mode') {
+      if ((value ?? 'teams') !== (s.settings.mode ?? 'teams')) bail('not_allowed', 'The party type is fixed when the session is created');
+      continue;
+    }
+    if (k === 'potTarget' && isHouse(s) && s.status !== 'setup' && s.status !== 'lobby' && value !== s.settings.potTarget) {
+      bail('wrong_status', 'The pot target is fixed once the game starts');
+    }
     if (SETUP_ONLY.includes(k) && s.status !== 'setup' && value !== s.settings[k]) {
       bail('wrong_status', `${key} can only change before publishing`);
     }
@@ -418,6 +459,8 @@ function addQuestionsToPool(s: GameState, qs: (Question | QuestionInput)[], mode
 }
 
 function requireSetup(s: GameState): void {
+  // A playing house host never edits questions; they come from a blind draw or a sealed set.
+  if (isHouse(s)) bail('not_allowed', 'A house party takes its questions from a blind draw or a sealed set');
   if (s.status !== 'setup') bail('wrong_status', 'Questions are locked once the briefings are published. Unpublish to edit.');
 }
 

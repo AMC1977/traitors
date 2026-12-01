@@ -1,6 +1,6 @@
 import type { GameState, TableNo, TableRecord, TallyEntry, TeamTable, VoteStage, VoteTarget } from '@/lib/types';
 import { NOBODY } from '@/lib/types';
-import { livingMembers } from './util';
+import { floorReason, livingMembers, voteFloor } from './util';
 
 export function tableRecord(s: GameState, t: TableNo): TableRecord | undefined {
   return s.tables.find((r) => r.table === t);
@@ -13,12 +13,12 @@ export function teamTable(s: GameState, t: TableNo, teamId: string): TeamTable |
 /** Build (or rebuild) the table record when the last question of a round closes. */
 export function buildTableRecord(s: GameState, t: TableNo): TableRecord {
   const teams: TeamTable[] = s.teams.map((team) => {
-    const eligible = livingMembers(s, team.id).length >= 3;
+    const eligible = livingMembers(s, team.id).length >= voteFloor(s);
     return {
       teamId: team.id,
       eligible,
       voting: t === 3 ? false : eligible,
-      skipReason: eligible ? null : 'two_left',
+      skipReason: eligible ? null : floorReason(s),
       finalChoice: null,
       finalBanishCount: null,
       finalLiving: null,
@@ -74,9 +74,9 @@ export function tally(s: GameState, t: TableNo, stage: VoteStage, tt: TeamTable)
 
 /** The two-living floor, rechecked whenever a vote opens or closes: such a team stops voting. */
 function dropBelowFloor(s: GameState, tt: TeamTable): boolean {
-  if (livingMembers(s, tt.teamId).length >= 3) return false;
+  if (livingMembers(s, tt.teamId).length >= voteFloor(s)) return false;
   tt.voting = false;
-  tt.skipReason = 'two_left';
+  tt.skipReason = floorReason(s);
   tt.revoteOptions = null;
   tt.outcome = null;
   return true;
@@ -143,9 +143,9 @@ export function resolveFinalDecisions(s: GameState): void {
   for (const tt of rec.teams) {
     if (!tt.eligible) continue;
     const living = livingMembers(s, tt.teamId);
-    if (living.length < 3) {
+    if (living.length < voteFloor(s)) {
       tt.voting = false;
-      tt.skipReason = 'two_left';
+      tt.skipReason = floorReason(s);
       tt.finalChoice = null;
       continue;
     }

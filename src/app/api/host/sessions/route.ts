@@ -1,5 +1,5 @@
 import type { CreateSessionResponse, GameState, Question, SessionsListResponse } from '@/lib/types';
-import { createRehearsal, createSession } from '@/lib/engine';
+import { createHouseRehearsal, createRehearsal, createSession } from '@/lib/engine';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject, requireString } from '@/lib/server/http';
 import { requireHost } from '@/lib/server/auth';
@@ -26,9 +26,21 @@ export async function POST(req: Request): Promise<Response> {
     const body = await readJsonObject(req);
     const ctx = makeCtx(Date.now(), 'host');
     let state: GameState;
+    const mode = body.mode === undefined || body.mode === null ? 'teams' : body.mode;
+    if (mode !== 'teams' && mode !== 'house') throw new ApiFailure('validation', 'mode must be "teams" or "house".');
 
     const rehearsal = body.rehearsal;
-    if (rehearsal && typeof rehearsal === 'object') {
+    if (mode === 'house' && rehearsal && typeof rehearsal === 'object') {
+      const players = (rehearsal as Record<string, unknown>).players;
+      if (players !== undefined && players !== null && (typeof players !== 'number' || !Number.isInteger(players) || players < 5 || players > 8)) {
+        throw new ApiFailure('validation', 'A house rehearsal needs 5 to 8 players.');
+      }
+      state = createHouseRehearsal(typeof players === 'number' ? { players } : {}, ctx);
+    } else if (mode === 'house') {
+      const raw = typeof body.name === 'string' ? body.name.trim() : '';
+      if (raw.length > 40) throw new ApiFailure('validation', 'Party names are 40 characters at most.');
+      state = createSession({ name: raw, mode: 'house' }, ctx);
+    } else if (rehearsal && typeof rehearsal === 'object') {
       const players = (rehearsal as Record<string, unknown>).players;
       let n: number | undefined;
       if (players !== undefined && players !== null) {

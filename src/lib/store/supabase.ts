@@ -1,8 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Question, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
+import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Question, QuestionSet, SealedMeta, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
+  SEALED_ID_PREFIX,
+  StoreConfigError,
   parseStoredInputKey,
   storedInputKey,
   summaryOf,
@@ -24,6 +26,13 @@ interface QuestionSetRow {
   name: string;
   questions: Question[];
   updated_at: string;
+  meta?: { sealed?: SealedMeta | null } | null;
+}
+
+/** Postgres/PostgREST "relation or column does not exist": the owner has not run the new SQL yet. */
+function isMissingSchema(error: PgError): boolean {
+  const code = error?.code ?? '';
+  return code === '42P01' || code === '42703' || code === 'PGRST204' || code === 'PGRST205' || /does not exist|schema cache/i.test(error?.message ?? '');
 }
 
 function fail(what: string, error: { message: string; code?: string } | null): never {
@@ -385,10 +394,57 @@ export class SupabaseStore implements ServerStore {
   async listQuestionSets(): Promise<QuestionSet[]> {
     const { data, error } = await readOnce(() => this.db.from('question_sets').select('id, name, questions, updated_at'));
     if (error) fail('listQuestionSets', error);
-    return ((data ?? []) as QuestionSetRow[]).map(toSet);
+    return ((data ?? []) as QuestionSetRow[]).filter((r) => !r.id.startsWith(SEALED_ID_PREFIX)).map(toSet);
+  }
+
+  async getSealedSet(code: string): Promise<QuestionSet | null> {
+    const id = SEALED_ID_PREFIX + code.toUpperCase();
+    const { data, error } = await readOnce(() =>
+      this.db.from('question_sets').select('id, name, questions, updated_at, meta').eq('id', id).maybeSingle<QuestionSetRow>(),
+    );
+    if (error && isMissingSchema(error)) throw new StoreConfigError('Sealed sets need the latest database update (supabase/schema.sql).');
+    if (error) fail('getSealedSet', error);
+    if (!data || !data.meta?.sealed) return null;
+    return { ...toSet(data), readOnly: true, sealed: data.meta.sealed };
+  }
+
+  async saveSealedSet(set: QuestionSet): Promise<void> {
+    if (!set.id.startsWith(SEALED_ID_PREFIX) || !set.sealed) throw new Error('Invalid sealed set');
+    const { error } = await this.db.from('question_sets').upsert(
+      {
+        id: set.id,
+        name: set.name,
+        questions: set.questions,
+        updated_at: new Date(set.updatedAt || Date.now()).toISOString(),
+        meta: { sealed: set.sealed },
+      },
+      { onConflict: 'id' },
+    );
+    if (error && isMissingSchema(error)) throw new StoreConfigError('Sealed sets need the latest database update (supabase/schema.sql).');
+    if (error) fail('saveSealedSet', error);
+  }
+
+  async getQuestionUsage(): Promise<Record<string, Ms>> {
+    const { data, error } = await readOnce(() => this.db.from('question_usage').select('question_id, last_used_at'));
+    if (error) {
+      if (isMissingSchema(error)) return {};
+      fail('getQuestionUsage', error);
+    }
+    const out: Record<string, Ms> = {};
+    for (const r of (data ?? []) as { question_id: string; last_used_at: number | string }[]) out[r.question_id] = Number(r.last_used_at);
+    return out;
+  }
+
+  async recordQuestionUsage(ids: string[], at: Ms): Promise<void> {
+    if (ids.length === 0) return;
+    const { error } = await this.db
+      .from('question_usage')
+      .upsert(ids.map((id) => ({ question_id: id, last_used_at: at })), { onConflict: 'question_id' });
+    if (error && !isMissingSchema(error)) fail('recordQuestionUsage', error);
   }
 
   async getQuestionSet(id: string): Promise<QuestionSet | null> {
+    if (id.startsWith(SEALED_ID_PREFIX)) return null;
     const { data, error } = await readOnce(() =>
       this.db.from('question_sets').select('id, name, questions, updated_at').eq('id', id).maybeSingle<QuestionSetRow>(),
     );

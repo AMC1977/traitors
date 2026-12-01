@@ -18,6 +18,7 @@ import { buildTiebreak, buildTiebreakBeats, resolveTiebreak, tiebreakBeatSeconds
 import { buildSplitSteal, buildSplitStealBeats, chooseSeconds, resolveSplitSteal, splitStealPending, talkSeconds } from './splitsteal';
 import { ROUND_END, ROUND_FIRST_Q, ROUND_QUESTION_COUNT } from './defaults';
 import { computeFinalResults } from './finale';
+import { buildHouseFinaleBeats, computeHouseResults } from './house';
 import { add, norm } from './fraction';
 import {
   buildTableRecord,
@@ -28,7 +29,7 @@ import {
   tableRecord,
   votingTeams,
 } from './votes';
-import { addLog, bail, clone, livingMembers, maxPicks, playerById, teamById } from './util';
+import { addLog, bail, clone, isHouse, livingMembers, maxPicks, playerById, teamById } from './util';
 
 export interface StepTarget {
   phase: Phase;
@@ -37,6 +38,8 @@ export interface StepTarget {
   questionIndex?: number | null;
   table?: TableNo | null;
   nextUp?: NextUpTarget | null;
+  /** EYES_DOWN only. */
+  round?: RoundNo | null;
 }
 
 export const BEAT_PHASES: Phase[] = ['TABLE_REVEAL', 'FINALE', 'FINAL_DECISION_REVEAL', 'TIEBREAK_REVEAL', 'SPLITSTEAL_REVEAL'];
@@ -75,6 +78,8 @@ export function phaseDurationMs(
       return s.rolesSeconds * 1000;
     case 'NEXT_UP':
       return s.nextUpSeconds * 1000;
+    case 'EYES_DOWN':
+      return (s.eyesDownSeconds ?? 45) * 1000;
     case 'QUESTION_DISCUSS':
       return s.discussSeconds * 1000;
     case 'QUESTION_ANSWER':
@@ -170,6 +175,7 @@ function buildTableBeats(s: GameState, t: TableNo): TableBeat[] {
 }
 
 function buildFinaleBeats(s: GameState): FinaleBeat[] {
+  if (isHouse(s)) return buildHouseFinaleBeats(s);
   const beats: FinaleBeat[] = [{ kind: 'INTRO', teamId: null, units: 2 }];
   for (const t of s.teams) {
     beats.push(
@@ -238,6 +244,10 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
     }
   } else if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) {
     const beat = ph.finaleBeats[ph.beatIndex];
+    if (beat.kind === 'PLAYER_ROLE' && beat.playerId) {
+      const p = playerById(s, beat.playerId);
+      if (p && p.status === 'active' && p.roleRevealedAt == null) p.roleRevealedAt = at;
+    }
     if (beat.kind === 'VERDICT' && beat.teamId) {
       const tf = s.finalResults?.teams.find((x) => x.teamId === beat.teamId);
       for (const id of tf?.livingTraitorIds ?? []) {
@@ -306,14 +316,16 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
     tableBeats: null,
     finaleBeats: null,
     beatIndex: null,
+    ...(target.phase === 'EYES_DOWN' ? { round: target.round ?? 1 } : {}),
   };
   const ph: PhaseState = s.phase;
+  // The game begins on BRIEFING (teams) or on ROLES straight from the lobby (house).
+  if (target.phase === 'BRIEFING' || (target.phase === 'ROLES' && s.status === 'lobby')) {
+    s.status = 'in_game';
+    s.startedAt = at;
+    s.publicTraitorCount = s.players.filter((p) => p.status !== 'removed' && p.role === 'traitor').length;
+  }
   switch (target.phase) {
-    case 'BRIEFING':
-      s.status = 'in_game';
-      s.startedAt = at;
-      s.publicTraitorCount = s.players.filter((p) => p.status !== 'removed' && p.role === 'traitor').length;
-      break;
     case 'QUESTION_DISCUSS':
       if (target.questionIndex === 0) {
         for (const t of s.teams) t.startingSize = livingMembers(s, t.id).length;
@@ -330,6 +342,14 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
       ph.tableBeats = buildTableBeats(s, table!);
       break;
     case 'FINALE':
+      if (isHouse(s)) {
+        // A house finale has no leaderboard, so never a tie for first.
+        if (target.resumeBeat == null) s.finalResults = computeHouseResults(s, at);
+        s.splitSteal = null;
+        s.tiebreak = null;
+        ph.finaleBeats = buildFinaleBeats(s);
+        break;
+      }
       ph.finaleBeats = buildFinaleBeats(s);
       if (target.resumeBeat == null) {
         s.finalResults = computeFinalResults(s, at);
@@ -382,11 +402,13 @@ function exitAndChoose(s: GameState): StepTarget {
   const t = ph.table;
   switch (ph.phase) {
     case 'LOBBY':
-      return { phase: 'BRIEFING' };
+      return isHouse(s) ? { phase: 'ROLES' } : { phase: 'BRIEFING' };
     case 'BRIEFING':
       return { phase: 'ROLES' };
     case 'ROLES':
-      return { phase: 'NEXT_UP', nextUp: { kind: 'round', round: 1 } };
+      return isHouse(s) ? { phase: 'EYES_DOWN', round: 1 } : { phase: 'NEXT_UP', nextUp: { kind: 'round', round: 1 } };
+    case 'EYES_DOWN':
+      return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[ph.round ?? 1] };
     case 'NEXT_UP': {
       const nu = ph.nextUp!;
       if (nu.kind === 'round') return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[nu.round] };
@@ -404,7 +426,7 @@ function exitAndChoose(s: GameState): StepTarget {
       if (tableNo === undefined) return { phase: 'QUESTION_DISCUSS', questionIndex: i! + 1 };
       const rec = buildTableRecord(s, tableNo);
       if (rec.held) return { phase: 'NEXT_UP', table: tableNo, nextUp: { kind: 'table', table: tableNo } };
-      if (tableNo < 3) return { phase: 'NEXT_UP', nextUp: { kind: 'round', round: (tableNo + 1) as RoundNo } };
+      if (tableNo < 3) return roundStart(s, (tableNo + 1) as RoundNo);
       return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
     }
     case 'TABLE_DISCUSS':
@@ -423,7 +445,7 @@ function exitAndChoose(s: GameState): StepTarget {
       resolveRevote(s, t!);
       return { phase: 'TABLE_REVEAL', table: t };
     case 'TABLE_REVEAL':
-      if (t! < 3) return { phase: 'NEXT_UP', nextUp: { kind: 'round', round: (t! + 1) as RoundNo } };
+      if (t! < 3) return roundStart(s, (t! + 1) as RoundNo);
       return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
     case 'FINALE':
       if (splitStealPending(s)) return { phase: 'NEXT_UP', nextUp: { kind: 'splitsteal' } };
@@ -451,6 +473,11 @@ function exitAndChoose(s: GameState): StepTarget {
     case 'ENDED':
       return bail('wrong_phase', 'The game is over');
   }
+}
+
+/** The step that opens a round: its next-up card (teams) or eyes down (house). */
+function roundStart(s: GameState, round: RoundNo): StepTarget {
+  return isHouse(s) ? { phase: 'EYES_DOWN', round } : { phase: 'NEXT_UP', nextUp: { kind: 'round', round } };
 }
 
 /** First place is tied and the tie-break has not been played yet. */
@@ -524,6 +551,10 @@ function describeStep(s: GameState, beatOnly: boolean): string {
     switch (b.kind) {
       case 'INTRO':
         return 'Start the finale';
+      case 'TARGET':
+        return 'Show the pot against the target';
+      case 'PLAYER_ROLE':
+        return `Reveal ${(b.playerId && playerById(s, b.playerId)?.name) || 'the next'}'s role`;
       case 'ASK':
         return `Ask ${teamName(s, b.teamId)}`;
       case 'PAUSE':
@@ -549,6 +580,8 @@ function describeStep(s: GameState, beatOnly: boolean): string {
       return 'Show roles on phones';
     case 'NEXT_UP':
       return `Show "${nextUpLabel(s, ph.nextUp!)}"`;
+    case 'EYES_DOWN':
+      return `Eyes down for round ${ph.round ?? 1}`;
     case 'QUESTION_DISCUSS':
       return `Show question ${ph.questionIndex! + 1}`;
     case 'QUESTION_ANSWER':

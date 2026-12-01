@@ -658,3 +658,113 @@ C (console): tabs Setup (Roster paste, Teams, Questions with set picker/paste/sl
 Tests drive time explicitly: `let now = 1_700_000_000_000; state = tick(state, now += 1000, mulberry32(seed))`. Engine tests use a deterministic `EngineCtx` (counter-based ids and tokens).
 
 `npx tsc --noEmit` and `npx vitest run` must pass for each agent's files before hand-off; C has no automated tests but must compile.
+
+---
+
+## 17. House party mode (build contract, added 1 Dec 2026)
+
+Product rules: SPEC §9. Where §9 is silent, this section decides; where this section and §1–16 differ, this section wins **for house sessions only**. Teams sessions must behave exactly as before (every existing test stays green). All type changes are additive; every new state field is optional so older saved sessions still load (absent = teams behaviour).
+
+### 17.1 Choosing the mode
+
+- The console's "New session" dialog asks first: **Team party** or **House party** (`CreateSessionRequest.mode`, default `'teams'`). The UI says "Team party" for `'teams'`.
+- `settings.mode` is fixed at creation (`update_settings` refuses a `mode` change; `duplicateSession` keeps it).
+- House defaults (`HOUSE_SETTINGS`, applied over the teams defaults at creation): `discussSeconds 60`, `tableDiscussSeconds 120`, `finalDiscussSeconds 60`, `eyesDownSeconds 45`, `potTarget 700`, `familySafeOnly true`, `lobbyBudgetSeconds 120`, `targetRunMinutes 32`. Other timers as teams.
+- Party name = `state.name`, 1 to 40 characters, default "House party". `rename_session` is allowed in house sessions until START only.
+- One team is created ("Table", colour `#c9a227`). Team count/colour/shuffle/move actions return `not_allowed` in house sessions.
+
+### 17.2 Lifecycle
+
+| status | phase | House meaning | Left by |
+|---|---|---|---|
+| setup | null | Settings, question source, optional pre-added names | `open_lobby` (allowed straight from setup in house; there is no publish) |
+| lobby | LOBBY | Phones join by QR + name | `start` |
+| in_game | ROLES … FINALE | as teams, plus EYES_DOWN | last FINALE beat |
+| ended | ENDED | results unlock | — |
+
+`publish`, `unpublish`, `redraw_roles`, `appoint_replacement_traitor`, tie-break and split-or-steal actions return `not_allowed` in house sessions. Every house player gets a token when created (no briefing links).
+
+**Start** (`start`, from the console or the host's phone): checks (a) status lobby; (b) 5 to 8 `active` players; (c) exactly one active host; (d) a valid question source (17.6). Active players with `joinedAt = null` (pre-added names nobody claimed) → `confirm_required`; with `force` they are deleted. Then, atomically: draw roles (k = 1 for 5 players, 2 for 6 to 8; uniform over all active players including the host), build the 11 play questions from the source (options shuffled once, here), `publicTraitorCount = k`, status in_game, `startedAt`, enter ROLES. Undo back to the lobby is refused in house sessions (roles have been shown).
+
+### 17.3 Phases
+
+New phase `EYES_DOWN` (`PhaseState.round` set; `questionIndex` null). Duration `eyesDownSeconds`; it never exits early and takes no input.
+
+House transitions (teams unchanged):
+
+| From | To |
+|---|---|
+| LOBBY | ROLES (no BRIEFING) |
+| ROLES | EYES_DOWN(round 1) |
+| EYES_DOWN(r) | QUESTION_DISCUSS(first question of r) |
+| QUESTION_REVEAL, last of round t, table not held | t < 3: EYES_DOWN(t+1); t = 3: NEXT_UP(finale) |
+| TABLE_REVEAL(t < 3) | EYES_DOWN(t+1) |
+
+Round tables keep their NEXT_UP cards; EYES_DOWN doubles as the round card. A team is **eligible to vote with 5 or more living** (teams: 3); otherwise `skipReason 'too_few'`. This applies to tables 1 to 3, the final decision, and the mid-vote floor.
+
+Late arrivals: a new name joining during LOBBY or ROLES is an active faithful; after the first EYES_DOWN is entered, a watcher. Removal before START deletes the player; after START it is `removed` as in teams. A table of 8 is full (new names refused).
+
+### 17.4 Finale and winning
+
+At FINALE entry `computeFinalResults` adds `house: HouseResult` and sets `leaderboard = []`; no tie-break or split-or-steal is ever built.
+
+- `reached = cmp(pot, potTarget) >= 0` (exact fraction; 699.6 displays as 700 but has not reached it).
+- not reached → outcome `short`, no winners, everyone holds 0.
+- reached, living traitors → `traitors`: each living traitor holds pot / n and wins.
+- reached, no living traitor → `faithful`: every faithful player who is active or banished holds the pot and wins (removed and watchers hold 0).
+- Best detective as §5.7.
+
+House finale beats: `TARGET`(2 units), one `PLAYER_ROLE`(1 unit, `playerId`) per living player in `revealOrder` (living players sorted by `hash32(botSeed + ':' + id)`), `WINNER`(1), `DETECTIVE`(1). Entering a PLAYER_ROLE beat sets that player's `roleRevealedAt`. At ENDED every non-removed player's role is public.
+
+### 17.5 Visibility (house)
+
+Everything in §8 still holds, and in a house session that is not a rehearsal:
+
+- **Eyes down:** `PlayerScreen 'eyesDown'` lists the coming round (number, text, options, value) for every active player. `marks` (correct option per listed question) is present **only** for an active traitor during EYES_DOWN, read through `eyesDownMarks(state, playerId)` in `views/common.ts`. Banished, removed and watchers get `'eyesDownWait'`. Faithful and traitor views differ only in `marks`.
+- **Console:** `hostView` is redacted until ENDED (`redacted: true`): no roles, question pool, slots, play questions, current question, answers, votes, decisions, jury picks, table records, final results, log, tie-break data, live correct counts or spreads; `live` keeps only who has and has not acted, without detail; coach `forYourEyes` keeps only waiting names. House rehearsals are not redacted (demo questions, bots).
+- **Host's phone:** `PlayerView.hostPanel` (host only) carries controls, join requests, the player list (name, status, connected, host flag; no roles), and a coach built only from the ScreenView plus the names of players who have not yet acted.
+- Leak tests extend the §8 invariance tests to a house rehearsal with `isRehearsal` forced false: screen view, every faithful player's view, the host's player view (when faithful), and the redacted host view are identical across the hidden-data twins.
+
+### 17.6 Question sources
+
+`state.houseSource = { kind: 'blind' | 'sealed' | 'demo', sealed: { code, name, count, problems } | null }`, default `{ kind: 'blind', sealed: null }`. Host action `set_house_source` (setup or lobby).
+
+- **Blind draw** (at START): candidates = starter bank (never the demo set), filtered to the `'family-safe'` theme when `familySafeOnly` (falls back to the whole bank if fewer than 11 qualify). Order candidates by last use (never-used first, then oldest), ties broken by rng. Take 2 knowable and 9 unknowable (top up from the other tag if short). Rounds 1 and 2 each get 1 knowable + 3 unknowable in random order; round 3 gets 3 unknowable. The route loads `store.getQuestionUsage()` and passes it in; after a successful start it calls `store.recordQuestionUsage(ids, now)`.
+- **Sealed set:** an author writes exactly 11 questions in play order (1–4 round 1, 5–8 round 2, 9–11 round 3) on the public `/author` page and receives a 6-letter code and a private edit link. The set is stored as a question set with id `sealed_<CODE>` and `sealed` metadata. It is never listed in, or readable through, the console's question-set API. `set_house_source { kind: 'sealed', code }` copies the set into the session (hidden by redaction) and records only name, count and validity problems; START re-reads the set so later author edits are picked up.
+- **Demo:** rehearsals only, `DEMO_QUESTIONS` in order.
+
+### 17.7 Joining and the host
+
+- `GET /api/join/[code]` adds `mode`, `partyName`, `hasHost`, and per player `claimed`.
+- `POST /api/join/[code]/enter` (house only) body `{ name, deviceId, deviceLabel?, hostPasscode? }`:
+  - with `hostPasscode` (checked like the console login, rate limited): no host yet → this name becomes (or is created as) the host, lobby only; a host exists → the device takes over the host's player (the rejoin rule in §9). Returns `{ token }`.
+  - existing name, never claimed, status lobby → claim it, `{ token }`.
+  - existing claimed name → `{ needsApproval: true, playerId }`; the phone then uses the normal join request, which the host approves on their phone.
+  - new name → add (17.3 late-arrival rules), `{ token }`.
+- `POST /api/play/host` (player token + device; the player must be the house host) body `{ action }` where action is one of `start {force?}`, `next`, `pause`, `resume`, `add_time`, `end_now`, `approve_rejoin`, `reject_rejoin`, `remove_player`. Response `PlayerActionResponse`.
+
+### 17.8 Coach and timings
+
+House checklist items: `source`, `rehearsal`, `lobby`, `host`, `roster`. Projection follows the house graph (eyes-down steps, eligibility 5, house finale units). Messages: `open-screen`, `rejoin:*`, `disconnected:*`, `late`, `after-game`; no traitor or briefing messages.
+
+House budget, 7 players, defaults: lobby 120 + roles 60 + eyes down 3 × 45 + questions 11 × 90 + tables 1 and 2 (5 + 120 + 30 + reveal 26) × 2 + final vote (5 + 60 + 20 + 12) + finale (5 + 11 units × 10) = **1879 s ≈ 31:19**. Worst plausible (ties at both tables, banish at the final vote, three fewer finale beats) ≈ 32:45.
+
+### 17.9 Storage
+
+New SQL in `supabase/schema.sql` (run by the owner before this code is pushed):
+
+```sql
+alter table public.question_sets add column if not exists meta jsonb;
+create table if not exists public.question_usage (
+  question_id  text primary key,
+  last_used_at bigint not null,
+  uses         integer not null default 1
+);
+alter table public.question_usage enable row level security;
+```
+
+Store additions: `getQuestionUsage(): Promise<Record<string, Ms>>`, `recordQuestionUsage(ids, at)`. `QuestionSet.sealed` is persisted in `meta`. If the `meta` column or usage table is missing, house sessions still work: sealed sets fail with a clear `config` error and blind draws ignore history.
+
+### 17.10 Author page
+
+`/author` (public, no passcode): name the set, write 11 questions (text, four options, correct letter, knowable/unknowable, fun fact), save → code + edit link `/author/<CODE>?key=<editKey>` (only a hash of the key is stored). `POST /api/author/sets`, `GET/PUT /api/author/sets/[code]?key=`. Limits: 11 questions, field lengths as §14, request body ≤ 32 KB, at most 10 saves per minute per IP (in memory).

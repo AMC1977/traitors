@@ -1,4 +1,4 @@
-import type { GameState, Ms, PendingInput, SessionSummary, Store } from '@/lib/types';
+import type { GameState, Ms, PendingInput, QuestionSet, SessionSummary, Store } from '@/lib/types';
 import { summarize } from '@/lib/engine';
 
 /** A player token row, including presence kept outside the state blob. */
@@ -75,7 +75,24 @@ export interface ServerStore extends Store {
   submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }>;
   /** Deletes exactly these inputs (by inputId); any other input, including a newer tap in the same slot, is kept. */
   deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void>;
+  /** House sealed sets (id 'sealed_<CODE>', with `sealed` metadata). Never part of listQuestionSets. */
+  getSealedSet(code: string): Promise<QuestionSet | null>;
+  /** Throws a StoreConfigError when the storage has not been migrated for sealed sets. */
+  saveSealedSet(set: QuestionSet): Promise<void>;
+  /** Blind-draw history: question id -> last used. {} when unavailable (never throws for a missing table). */
+  getQuestionUsage(): Promise<Record<string, Ms>>;
+  recordQuestionUsage(ids: string[], at: Ms): Promise<void>;
 }
+
+/** Storage is missing a table or column this feature needs (run the SQL in supabase/schema.sql). */
+export class StoreConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StoreConfigError';
+  }
+}
+
+export const SEALED_ID_PREFIX = 'sealed_';
 
 export const PRESENCE_WRITE_MS = 15_000;
 

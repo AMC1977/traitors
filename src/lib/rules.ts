@@ -41,6 +41,49 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
   ],
 };
 
+/** SPEC 9 house rules wording, with session numbers as placeholders. */
+export const DEFAULT_HOUSE_RULES_TEMPLATE: RulesTemplate = {
+  sections: [
+    {
+      title: 'How to play',
+      items: [
+        'Everyone plays at one table and builds one pot by answering questions on your phone.',
+        '{traitorsHouse} You will be told how many. They do not know each other.',
+        'Before each round there is a {eyesDownSeconds}-second "eyes down". Everyone studies the coming questions on their own phone. The traitors\' phones also show the answers.',
+        'For each question the table has {discussSeconds} seconds to talk it over, then {answerSeconds} seconds to answer in secret. Your answer is your own.',
+        'After each question the screen shows how many of you got it right. It never shows who.',
+        'After rounds 1 and 2 the table votes. Banish one player or vote for nobody. A banished player\'s role is revealed.',
+        'Banished players stop answering, so every banishment makes the target harder to reach.',
+        'After round 3 the table chooses: end the game, or banish one more.',
+      ],
+    },
+    {
+      title: 'How to win',
+      items: [
+        'The pot must reach {potTarget}. If it falls short, everybody loses, traitors included.',
+        'If the pot reaches {potTarget} and a traitor is still at the table, the traitors take it all.',
+        'If the pot reaches {potTarget} and every traitor has been banished, the faithful share it.',
+        'If you are faithful: use what the traitors know, then find them before the end.',
+        'If you are a traitor: help the pot reach the target, and do not get caught.',
+        'If you are banished: turn detective. Name the traitors correctly and you win best detective.',
+      ],
+    },
+    {
+      title: 'House rules',
+      items: [
+        'During eyes down, keep your eyes on your own phone.',
+        'Lying about your answers is allowed. Showing your screen as proof is not.',
+        'The host is playing too and knows nothing you do not.',
+      ],
+    },
+  ],
+};
+
+/** The default template for a session's mode. */
+export function defaultRulesFor(state: GameState | null): RulesTemplate {
+  return state?.settings.mode === 'house' ? DEFAULT_HOUSE_RULES_TEMPLATE : DEFAULT_RULES_TEMPLATE;
+}
+
 /** Numbers for the rules text. null = generic page (defaults, traitors 0 = "2 to 4"). */
 export function rulesNumbers(state: GameState | null): RulesNumbers {
   const s = state?.settings ?? DEFAULT_SETTINGS;
@@ -56,12 +99,15 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     revoteSeconds: s.revoteSeconds,
     finalDecisionSeconds: s.finalDecisionSeconds,
     round3Multiplier: s.round3Multiplier,
+    mode: s.mode ?? 'teams',
+    potTarget: s.potTarget ?? 700,
+    eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
 }
 
 function value(key: keyof RulesNumbers, n: RulesNumbers): string {
   const v = n[key];
-  if (key === 'traitors' && v === 0) return '2 to 4';
+  if (key === 'traitors' && v === 0) return n.mode === 'house' ? '1 or 2' : '2 to 4';
   if (key === 'teams' && v === 0) return '2 or 3';
   return String(v);
 }
@@ -69,7 +115,13 @@ function value(key: keyof RulesNumbers, n: RulesNumbers): string {
 /** Replace {placeholders} in every title and item. Unknown placeholders are left as written. */
 export function renderRules(template: RulesTemplate, numbers: RulesNumbers): RulesTemplate {
   const sub = (text: string) =>
-    text.replace(/\{(\w+)\}/g, (m, key: string) => (key in numbers ? value(key as keyof RulesNumbers, numbers) : m));
+    text.replace(/\{(\w+)\}/g, (m, key: string) => {
+      if (key === 'traitorsHouse') {
+        const t = numbers.traitors;
+        return t === 0 ? 'One or two of you are traitors.' : t === 1 ? 'One of you is a traitor.' : `${t} of you are traitors.`;
+      }
+      return key in numbers ? value(key as keyof RulesNumbers, numbers) : m;
+    });
   return {
     sections: template.sections.map((sec) => ({ title: sub(sec.title), items: sec.items.map(sub) })),
   };

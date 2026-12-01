@@ -8,6 +8,8 @@ This is a 30-minute team quiz for 8 to 24 people in which a few hidden traitors 
 
 The document has three build parts: the game engine (section 4), the player phone (section 5) and the games master console with its big screen (section 6). Sections 1 to 3 are the rules all three must implement.
 
+The build has two modes, chosen per session. Sections 1 to 8 describe "teams" mode, the work-party game. Section 9 describes "house party" mode, a single table of 5 to 8 friends or family in which the host also plays. House party mode shares the engine, phone, big screen and coach, and section 9 lists every place where it differs.
+
 ### The rules in brief
 
 1. Players join on their phones and are split into two or three teams of four to six.
@@ -511,3 +513,197 @@ Briefing traitors in advance adds three more. The roster and teams must be fixed
 - More than three teams or more than 24 players.
 - Question types other than four-option multiple choice, including images and audio.
 - Remote players. Everyone is assumed to be in one room.
+
+## 9. House party mode
+
+House party mode is the same game for one table of 5 to 8 friends or family, with one shared pot, a 700-point target and a host who plays. It is a second mode in the same build. Teams mode must behave exactly as sections 1 to 8 say and pass all of their acceptance tests. Where this section is silent, sections 1 to 8 apply.
+
+### What changes at a glance
+
+| Topic | Teams mode | House party mode |
+|---|---|---|
+| Players | 8 to 24 in two or three teams | 5 to 8 at one table |
+| Traitors | 2 to 4, drawn before the party | 1 or 2, drawn when the host presses start |
+| Games master | Runs the console and cannot play | Plays, and hosts from their own phone |
+| How traitors learn answers | A private briefing link, a day ahead | An "eyes down" phase before each round |
+| What the pot is for | The biggest holding wins | The pot must reach a target of 700 |
+| Who wins | The top clean team or surviving traitor | Surviving traitors, or all the faithful, or nobody |
+| Questions | Written or chosen by the games master | A blind draw or a sealed set |
+| Discussion time | 40 seconds | 60 seconds |
+
+### Mode setting and party name
+
+- Add `mode` to Settings: "teams" (the default) or "house". It is chosen when the session is created and locked once roles are drawn.
+- Add `is_host` to Player. A house session needs exactly one host, who is an ordinary player in every other respect.
+- The host names the party when creating the session, for example "Sam's house party". The name is stored in the session's existing `name` field, holds up to 40 characters and defaults to "House party". The host can edit it until the game starts.
+- The party name appears on the big screen's lobby and finale, in the phone header where teams mode shows the team name, on the join screen under the QR code, and as the title of the house rules page.
+
+### The table and the traitors
+
+These rules replace the team and traitor rules in sections 1 and 3.
+
+- Everyone plays at one table. It is modelled as a single Team so the scoring code is shared, and team names and colours are hidden in the interface.
+- With 5 players there is 1 traitor. With 6 to 8 players there are 2. The count is announced to the room.
+- The engine draws the roles when the host presses start, with the host in the draw. Traitors do not know each other.
+- There are no briefings, personal links or publishing step. Players join by scanning the QR code and entering a name. A rejoin under an existing name needs the host's approval.
+- The order of each question's options is fixed at the draw.
+
+### Eyes down
+
+Eyes down is a new 45-second phase, EYES_DOWN, before each round. It replaces the advance briefing, and it is how traitors learn the answers.
+
+- Every living player's phone lists the coming round's questions and options, with a "hold to study" control.
+- While the control is held, a traitor's phone marks the correct options. A faithful phone shows the same screen with nothing marked.
+- The two versions are identical in layout, colour and size until the control is held.
+- The server sends correct options only to living traitors, only for the coming round. The phone discards them when the phase ends.
+- Banished players see a waiting screen. The big screen says "Eyes down. Study your phone."
+- The phase always runs its full 45 seconds, so finishing early gives nobody away.
+
+### The pot target and winning
+
+These rules replace "The steal and the winner" in section 3.
+
+- The scoring formula is unchanged, with starting team size equal to the table size. The maximum pot is 1,400.
+- Add `pot_target` to Settings, with a default of 700. The big screen shows the pot against the target throughout the game.
+- If the pot finishes below the target, nobody wins.
+- If the pot reaches the target and a traitor is still at the table, the living traitors win and split the pot.
+- If the pot reaches the target and every traitor has been banished, all the faithful win, including those banished earlier.
+- Every role is revealed at the finale, whatever the outcome. There is no leaderboard.
+
+The target gives traitors a reason to help. Guessing alone should leave the table near 580 points, so it needs the traitors' knowledge to reach 700, and each correct steer exposes them a little. The 700 figure is an estimate and should be tuned in rehearsal.
+
+### Voting
+
+- Round tables after rounds 1 and 2 follow the banishment rules in section 3, with the whole table voting.
+- After round 3 the table votes to end the game or banish once more, as in section 2.
+- No vote takes place with four or fewer living players. That round table is skipped, or the game goes straight to the finale.
+- Banished players stop scoring and make detective picks as in section 3. Best detective is awarded only if at least one player was banished.
+
+### The host as a player
+
+These rules replace "The games master cannot play" in section 6.
+
+- In house party mode the server sends no role, correct answer, individual answer or individual vote to any client, the console included, until the game reaches ENDED. The only exception is the eyes-down data sent to living traitors.
+- The results page unlocks at ENDED.
+- The host's phone has a control strip: start, pause, add 15 seconds, skip, approve a rejoin and remove a player.
+- The coach's "now", "next" and "say this" appear in a collapsible panel on the host's phone. The "for your eyes" area is dropped, apart from the names of players who have not yet answered or voted.
+- The console is used for setup only: the roster, the settings and the question source. It never displays question content in house party mode.
+- Rehearsal uses a fixed demo question set that is excluded from real draws, so the host can test the game without seeing the real questions.
+- The console refuses to start a house game without 5 to 8 players, one host and a valid question source.
+
+### Where the questions come from
+
+A playing host must not see the questions, so a house session takes them from one of two sources.
+
+- Blind draw: the engine picks 11 questions from the bank. It keeps the mix of about 70% unknowable and 30% knowable, puts the hardest in round 3, and skips questions used in earlier sessions on the same deployment.
+- Sealed set: an author who is not playing saves a set as sealed and receives a code. The host loads the set by code and sees only its name, its question count and a validity check.
+- The starter bank grows to at least 60 questions and gains a "family-safe" tag. The Christmas subset stays at 12 or more.
+- House party mode draws only family-safe questions by default. The host can switch this off.
+
+### Edge cases
+
+| Case | Rule |
+|---|---|
+| A player leaves before start | The host removes them. The traitor count follows the new table size. |
+| A player leaves during play | The host removes them. They count as banished with no role reveal, and the starting table size stays the same. |
+| A late arrival | Can be added as a faithful until the first eyes down opens. After that they watch. |
+| The host's phone dies | The game keeps running on its timers. The host rejoins by QR code and name, approved by entering the console passcode on their phone. |
+| A traitor leaves during play | The game carries on with one fewer traitor, and the room is not told. |
+
+### Flow and timings
+
+The default house run takes about 32 minutes with seven players. The host presses start once and the game runs itself to the finale, as in teams mode.
+
+| Phase | What happens | Default time |
+|---|---|---|
+| Lobby | Players scan the QR code and enter a name | 2 min |
+| Roles | The engine draws the traitors and each phone shows its role privately | 1 min |
+| Eyes down 1 | Everyone studies round 1's questions | 45 s |
+| Round 1 | 4 questions at 100 points | 6 min |
+| Round table 1 | Discussion, vote, role reveal | 3 min |
+| Eyes down 2 | Everyone studies round 2's questions | 45 s |
+| Round 2 | 4 questions at 100 points | 6 min |
+| Round table 2 | Discussion, vote, role reveal | 3 min |
+| Eyes down 3 | Everyone studies round 3's questions | 45 s |
+| Round 3 | 3 questions at 200 points | 4.5 min |
+| Final vote | The table chooses to end or banish again | 2 min |
+| Finale | Pot against target, role reveals, the winners and best detective | 2 min |
+
+- Discussion is 60 seconds per question, because one table of seven needs longer than a team of four. Answer and reveal stay at 15 seconds each.
+- The engine's phase order becomes LOBBY, ROLES, then for each round EYES_DOWN followed by the question phases, with the round table and final phases unchanged.
+- The coach's running-late check targets 28 to 33 minutes.
+
+### Phone and big screen
+
+- The phone header shows the player's name, the party name and the pot against the target. It never shows the role.
+- The role reveal for a traitor says: "You are a traitor. You will see the answers before each round. Get the pot to the target, survive to the end, and it is yours."
+- The big screen shows the party name in the lobby and at the finale, and a pot-against-target bar in place of the team scoreboard strip.
+- Question reveals show one count for the table, for example "5 of 7".
+- The finale plays in this order: the pot against the target, then each living player's role one at a time, then the winners and best detective.
+- The big screen must also work on a tablet in landscape, for a house with no TV to hand.
+
+### The house rules page
+
+The house rules page follows the rules-page requirements in section 5, with the party name as its title and this default wording.
+
+**How to play**
+
+1. Everyone plays at one table and builds one pot by answering questions on their phone.
+2. One or two of you are traitors. You will be told how many. They do not know each other.
+3. Before each round there is a 45-second "eyes down". Everyone studies the coming questions on their own phone. The traitors' phones also show the answers.
+4. For each question the table has 60 seconds to talk it over, then 15 seconds to answer in secret. Your answer is your own.
+5. After each question the screen shows how many of you got it right. It never shows who.
+6. After rounds 1 and 2 the table votes. Banish one player or vote for nobody. A banished player's role is revealed.
+7. Banished players stop answering, so every banishment makes the target harder to reach.
+8. After round 3 the table chooses: end the game, or banish one more.
+
+**How to win**
+
+1. The pot must reach 700. If it falls short, everybody loses, traitors included.
+2. If the pot reaches 700 and a traitor is still at the table, the traitors take it all.
+3. If the pot reaches 700 and every traitor has been banished, the faithful share it.
+4. If you are faithful: use what the traitors know, then find them before the end.
+5. If you are a traitor: help the pot reach the target, and do not get caught.
+6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
+
+**House rules**
+
+1. During eyes down, keep your eyes on your own phone.
+2. Lying about your answers is allowed. Showing your screen as proof is not.
+3. The host is playing too and knows nothing you do not.
+
+### House party acceptance tests
+
+House party mode is ready when a rehearsal with 7 simulated players runs from lobby to finale on one press of start, and every test below passes alongside the tests in section 8.
+
+- [ ] A teams-mode session passes every test in section 8 unchanged.
+- [ ] Over 1,000 draws with 5, 6, 7 and 8 players, the traitor count is right and the host is drawn at the same rate as any other player.
+- [ ] In house party mode no client receives a role or a correct answer before it is due. Check the network traffic of the console and of the host's phone.
+- [ ] Faithful and traitor eyes-down screens are identical until the control is held, and a traitor's phone holds no answers once the phase ends.
+- [ ] A banished traitor receives no answers in later eyes-down phases.
+- [ ] A pot of 699 ends with no winner. A pot of 700 with one living traitor ends with that traitor holding 700.
+- [ ] A pot of 700 with every traitor banished shows all the faithful as winners, including banished faithful.
+- [ ] With 5 players, one banishment leaves four and no further vote runs.
+- [ ] A sealed set loads by code, and its questions never reach the host's browser before each question opens.
+- [ ] Two blind draws on the same deployment share no questions while the bank has enough unused ones.
+- [ ] A session named "Sam's house party" shows that name on the big screen lobby, every phone header, the join screen and the rules page, and a rename updates all four within a second.
+- [ ] The host can start, pause, add time and skip from their phone, and the console shows no question content at any point.
+- [ ] A rehearsal with 7 simulated players runs in 28 to 33 minutes and uses only the demo question set.
+
+### Known drawbacks of house party mode
+
+| Drawback | How the design handles it |
+|---|---|
+| The 700 target is an estimate | It is a setting, and rehearsal results should tune it |
+| A neighbour could glance at a traitor's phone during eyes down | Answers show only while the control is held, and the house rules ask for eyes on your own phone |
+| A banished player sits out part of a family game | The game lasts about 30 minutes, and banished players keep watching and make detective picks |
+| With 5 players there is only one banishment | Accepted. The pot target carries the tension at that size. |
+| The host cannot write or check the questions | A sealed set lets someone outside the game write them |
+| Two traitors who do not know each other may vote each other out | Accepted. It is part of the fun. |
+
+### Out of scope for house party mode
+
+- More than 8 or fewer than 5 players.
+- Teams within a house party.
+- A games master who does not play. That host should run a teams-mode session instead.
+- Advance briefing links.

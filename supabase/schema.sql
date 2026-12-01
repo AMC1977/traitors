@@ -228,3 +228,18 @@ $$;
 
 revoke all on function public.submit_player_input_capped(text, text, text, text, text, text, jsonb, bigint, bigint, integer) from public, anon, authenticated;
 grant execute on function public.submit_player_input_capped(text, text, text, text, text, text, jsonb, bigint, bigint, integer) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- House party mode (TECH_SPEC 17.9), added 1 Dec 2026. Additive and idempotent.
+-- Sealed question sets keep their metadata (code, hash of the author's edit key) in
+-- question_sets.meta; blind draws remember which questions each party used.
+-- ---------------------------------------------------------------------------
+alter table public.question_sets add column if not exists meta jsonb;
+
+create table if not exists public.question_usage (
+  question_id  text primary key,
+  last_used_at bigint not null,
+  uses         integer not null default 1
+);
+alter table public.question_usage enable row level security;
+-- No policies: only the server (service role) reads or writes it.

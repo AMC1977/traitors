@@ -3,7 +3,7 @@
  */
 import type { GameState, Ms, RoundNo, ScreenStage, ScreenView } from '@/lib/types';
 import { NOBODY, SLOT_ROUNDS } from '@/lib/types';
-import { DEFAULT_RULES_TEMPLATE, renderRules, rulesNumbers } from '@/lib/rules';
+import { defaultRulesFor, renderRules, rulesNumbers } from '@/lib/rules';
 import { display } from '../fraction';
 import { nextUpLabel } from '../phases';
 import { isRevoting, shownTally, tableRecord } from '../votes';
@@ -26,6 +26,10 @@ import {
   revealedRoles,
   teamHistory,
   timerOf,
+  eyesDownQuestions,
+  houseHeader,
+  isHouseState,
+  publicHouseResult,
 } from './common';
 
 export function voteLabel(state: GameState, target: string): string {
@@ -49,7 +53,7 @@ function stageOf(state: GameState): ScreenStage {
         })),
       };
     case 'BRIEFING':
-      return { type: 'briefing', rules: renderRules(state.rulesTemplate ?? DEFAULT_RULES_TEMPLATE, rulesNumbers(state)) };
+      return { type: 'briefing', rules: renderRules(state.rulesTemplate ?? defaultRulesFor(state), rulesNumbers(state)) };
     case 'ROLES': {
       const active = state.players.filter((p) => p.status === 'active');
       return {
@@ -204,6 +208,7 @@ function stageOf(state: GameState): ScreenStage {
       };
     }
     case 'FINALE': {
+      if (isHouseState(state)) return houseFinaleStage(state);
       const beats = ph.finaleBeats ?? [];
       const bi = ph.beatIndex ?? 0;
       const beat = beats[bi];
@@ -302,9 +307,45 @@ function stageOf(state: GameState): ScreenStage {
         crownPassedTo: shown ? state.splitSteal!.crownPassedTo : null,
       };
     }
+    case 'EYES_DOWN': {
+      const ed = eyesDownQuestions(state);
+      const round = ed?.round ?? 1;
+      return { type: 'eyesDown', round, label: `Round ${round}: ${ed?.questions.length ?? 0} questions at ${ed?.value ?? 0} points` };
+    }
     case 'ENDED':
-      return { type: 'ended', leaderboard: publicLeaderboard(state), detective: publicDetective(state) };
+      return isHouseState(state)
+        ? { type: 'ended', leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state) }
+        : { type: 'ended', leaderboard: publicLeaderboard(state), detective: publicDetective(state) };
   }
+}
+
+/** House finale: fields appear beat by beat (TECH_SPEC 17.4). */
+function houseFinaleStage(state: GameState): ScreenStage {
+  const ph = state.phase!;
+  const beats = ph.finaleBeats ?? [];
+  const bi = ph.beatIndex ?? 0;
+  const beat = beats[bi];
+  const h = state.finalResults?.house ?? null;
+  const at = (kind: string) => beats.findIndex((b) => b.kind === kind);
+  const players: { name: string; role: 'faithful' | 'traitor' | null; current: boolean }[] = [];
+  beats.forEach((b, i) => {
+    if (b.kind !== 'PLAYER_ROLE' || i > bi || !b.playerId) return;
+    const p = state.players.find((x) => x.id === b.playerId);
+    if (!p || p.status === 'removed') return;
+    players.push({ name: p.name, role: publicRole(p), current: i === bi });
+  });
+  const winnerShown = reached(bi, at('WINNER'));
+  return {
+    type: 'houseFinale',
+    beat: beat?.kind ?? 'TARGET',
+    potDisplay: houseHeader(state)?.potDisplay ?? 0,
+    target: state.settings.potTarget ?? 700,
+    reached: h ? h.reached : null,
+    players,
+    outcome: winnerShown && h ? h.outcome : null,
+    winnerNames: winnerShown && h ? h.winnerIds.map((id) => state.players.find((p) => p.id === id)?.name ?? '').filter(Boolean) : null,
+    detective: reached(bi, at('DETECTIVE')) ? publicDetective(state) : null,
+  };
 }
 
 function roundOf(state: GameState): RoundNo | null {
@@ -312,6 +353,7 @@ function roundOf(state: GameState): RoundNo | null {
   if (!ph) return null;
   if (ph.questionIndex != null) return SLOT_ROUNDS[ph.questionIndex];
   if (ph.phase === 'NEXT_UP' && ph.nextUp?.kind === 'round') return ph.nextUp.round;
+  if (ph.phase === 'EYES_DOWN') return ph.round ?? 1;
   return null;
 }
 
@@ -331,5 +373,7 @@ export function screenView(state: GameState, now: Ms): ScreenView {
     soundOn: state.settings.soundOn,
     round: roundOf(state),
     stage: stageOf(state),
+    mode: state.settings.mode ?? 'teams',
+    house: houseHeader(state),
   };
 }

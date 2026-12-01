@@ -8,7 +8,8 @@ import { OPTION_LETTERS } from '@/lib/types';
 import { formatNumber, joinNames, secondsText } from './text';
 
 export function sayThis(screen: ScreenView): string[] {
-  const teamName = (id: string | null) => screen.teams.find((t) => t.id === id)?.name ?? 'The team';
+  const house = screen.mode === 'house';
+  const teamName = (id: string | null) => (house ? 'The table' : screen.teams.find((t) => t.id === id)?.name ?? 'The team');
   const pot = (id: string) => screen.teams.find((t) => t.id === id)?.potDisplay ?? 0;
   const st = screen.stage;
   const lines: string[] = [];
@@ -16,6 +17,11 @@ export function sayThis(screen: ScreenView): string[] {
     case 'notOpen':
       return [];
     case 'lobby':
+      if (house) {
+        lines.push(`Welcome to ${screen.house?.partyName ?? 'the party'}. Scan the QR code and enter your name. Code ${screen.joinCode}.`);
+        lines.push('Wait for the host to start the game.');
+        break;
+      }
       lines.push(`Scan the QR code or open your link. Code ${screen.joinCode}.`);
       lines.push('Pick your name, then wait for the game to start.');
       break;
@@ -27,7 +33,9 @@ export function sayThis(screen: ScreenView): string[] {
       }
       break;
     case 'roles':
-      lines.push(`Check your phone. Hold to see your role. Tell nobody. There are ${st.traitorCount} traitors.`);
+      lines.push(
+        `Check your phone. Hold to see your role. Tell nobody. ${st.traitorCount === 1 ? 'There is 1 traitor' : `There are ${st.traitorCount} traitors`}${house ? ' at this table' : ''}.`,
+      );
       lines.push('Press "got it" when you have seen it.');
       break;
     case 'nextUp':
@@ -55,14 +63,21 @@ export function sayThis(screen: ScreenView): string[] {
       lines.push(`The answer is ${OPTION_LETTERS[st.correctIndex]}, ${st.options[st.correctIndex]}.`);
       for (const t of st.teams) lines.push(`${teamName(t.teamId)} got ${t.correct} of ${t.living}.`);
       for (const t of st.teams) {
-        if (t.correct === 1 && t.living >= 3) lines.push(`Somebody on ${teamName(t.teamId)} knew something.`);
+        if (t.correct === 1 && t.living >= 3) lines.push(house ? 'Somebody at the table knew something.' : `Somebody on ${teamName(t.teamId)} knew something.`);
       }
+      if (house && screen.house) lines.push(`The pot is ${screen.house.potDisplay}. The target is ${screen.house.potTarget}.`);
       if (st.funFact) lines.push(st.funFact);
       break;
     }
     case 'tableDiscuss': {
       if (st.table === 3) lines.push('The final vote. Each team will choose: end the game now, or banish once more.');
       else lines.push(`Round table ${st.table}. Talk it over: who do you trust?`);
+      if (house && screen.house) {
+        lines.push(`The pot is ${screen.house.potDisplay} of the ${screen.house.potTarget} target.`);
+        lines.push('Banishing someone makes the target harder to reach.');
+        for (const t of st.teams) if (!t.eligible) lines.push('There are too few of you left for a vote, so the table sits this one out.');
+        break;
+      }
       for (const t of st.teams) {
         if (t.eligible) lines.push(`${teamName(t.teamId)}'s pot is ${pot(t.teamId)}.`);
       }
@@ -76,7 +91,7 @@ export function sayThis(screen: ScreenView): string[] {
       if (st.stage === 'main') {
         lines.push('Vote now. Your vote is secret.');
         for (const t of st.teams) {
-          if (!t.voting && t.skipReason === 'two_left') lines.push(`${teamName(t.teamId)} sits out.`);
+          if (!t.voting && (t.skipReason === 'two_left' || t.skipReason === 'too_few')) lines.push(`${teamName(t.teamId)} sits out.`);
           if (!t.voting && t.skipReason === 'chose_end') lines.push(`${teamName(t.teamId)} chose to end the game and watches.`);
         }
       } else {
@@ -119,6 +134,11 @@ export function sayThis(screen: ScreenView): string[] {
       break;
     }
     case 'finalDecision':
+      if (house) {
+        lines.push('The table decides: end the game now, or banish once more?');
+        lines.push('Choose on your phone. More than half must choose banish.');
+        break;
+      }
       lines.push('Each team: end the game, or banish once more?');
       lines.push('Choose on your phone. More than half must choose banish.');
       break;
@@ -231,7 +251,32 @@ export function sayThis(screen: ScreenView): string[] {
       }
       break;
     }
+    case 'eyesDown':
+      lines.push('Eyes down. Study your phone.');
+      lines.push(`${st.label}. Hold the button to study them, and keep your eyes on your own screen.`);
+      break;
+    case 'houseFinale': {
+      if (st.beat === 'TARGET') {
+        lines.push(`The pot stands at ${st.potDisplay}. The target was ${st.target}.`);
+        if (st.reached != null) lines.push(st.reached ? 'You reached it!' : 'You fell short.');
+      } else if (st.beat === 'PLAYER_ROLE') {
+        const cur = st.players.find((p) => p.current);
+        if (cur?.role) lines.push(`${cur.name} is ${cur.role === 'traitor' ? 'a traitor' : 'faithful'}.`);
+        else if (cur) lines.push(`${cur.name}, are you a traitor?`);
+      } else if (st.beat === 'WINNER') {
+        lines.push(...houseWinnerLines(st.outcome, st.winnerNames, st.potDisplay));
+      } else if (st.beat === 'DETECTIVE') {
+        lines.push(...detectiveLines(st.detective));
+      }
+      break;
+    }
     case 'ended':
+      if (st.house) {
+        lines.push(...houseWinnerLines(st.house.outcome, st.house.winnerNames, st.house.potDisplay));
+        lines.push(...detectiveLines(st.detective));
+        lines.push('Thank you for playing.');
+        break;
+      }
       lines.push(...winnerLines(st.leaderboard));
       lines.push(...detectiveLines(st.detective));
       lines.push('Thank you for playing.');
@@ -250,6 +295,13 @@ function winnerLines(board: { label: string; display: number; winner: boolean; k
     return [`The winner is ${w.label} with ${w.display}.`];
   }
   return [`A shared win for ${joinNames(winners.map((w) => w.label))}, with ${winners[0].display} each.`];
+}
+
+function houseWinnerLines(outcome: 'short' | 'traitors' | 'faithful' | null, names: string[] | null, pot: number): string[] {
+  if (outcome === 'short') return ['The pot fell short of the target, so nobody wins. Not even the traitors.'];
+  if (outcome === 'traitors') return [`The traitors win! ${joinNames(names ?? [])} ${(names ?? []).length === 1 ? 'takes' : 'share'} the pot of ${pot}.`];
+  if (outcome === 'faithful') return [`The faithful win! Every traitor was caught and the pot of ${pot} is yours.`];
+  return [];
 }
 
 function detectiveLines(d: { awarded: boolean; winnerName: string | null; correct: number | null } | null): string[] {

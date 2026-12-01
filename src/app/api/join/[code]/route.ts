@@ -32,8 +32,18 @@ export async function GET(_req: Request, ctx: Ctx): Promise<Response> {
           name: p.name,
           teamName: teams.get(p.teamId)?.name ?? '',
           teamColour: teams.get(p.teamId)?.colour ?? '#888888',
+          claimed: p.joinedAt != null || p.activeDeviceId != null,
         })),
     };
+    if (state.settings.mode === 'house') {
+      body.mode = 'house';
+      body.partyName = state.name;
+      body.open = state.status === 'lobby' || state.status === 'in_game';
+      body.hasHost = state.players.some((p) => p.isHost && p.status !== 'removed');
+      // A table of 8 is full; after the first eyes down newcomers can only watch.
+      const seated = state.players.filter((p) => p.status !== 'removed' && p.status !== 'watcher').length;
+      body.canJoinNew = (state.status === 'lobby' || state.status === 'in_game') && seated < 8;
+    }
     return json(body);
   });
 }

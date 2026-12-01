@@ -12,7 +12,10 @@ import { computeFix, nominalRunSeconds } from './coach/projection';
 import { advance, undoCutoffs } from './phases';
 import { applyOne } from './inputs';
 import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
-import { appointReplacement, openLobby, publish, redrawRoles, unpublish } from './publish';
+import { appointReplacement, buildPlayQuestions, openLobby, publish, redrawRoles, unpublish } from './publish';
+import { HOUSE_NAME_MAX } from './defaults';
+import { prepareHouseStart, setHouseSource } from './house';
+import type { HouseStartOpts } from './house';
 import {
   addPlayer,
   autoFillSlots,
@@ -36,7 +39,7 @@ import {
 } from './setup';
 import { runTick } from './tick';
 import { PRESENCE_WRITE_MS, QUICK_REHEARSAL_SETTINGS } from './defaults';
-import { addLog, bail, bump, clone, EngineError, fail, listText, ok, playerById } from './util';
+import { addLog, bail, bump, clone, EngineError, fail, isHouse, listText, ok, playerById } from './util';
 
 const MAX_PENDING_PER_PLAYER = 3;
 const MAX_PENDING_PER_SESSION = 20;
@@ -70,6 +73,7 @@ export function undoStatus(s: GameState): { ok: boolean; reason: string | null }
   const ph = s.phase;
   if (s.status !== 'in_game' || !ph || ph.phase === 'ENDED') return { ok: false, reason: 'Undo is only available during the game.' };
   if (!s.undo) return { ok: false, reason: 'Nothing to undo: undo goes back one step only.' };
+  if (isHouse(s) && ph.phase === 'ROLES') return { ok: false, reason: 'Roles have been drawn and shown, so the game cannot go back to the lobby.' };
   if (REVEAL_PHASES.includes(ph.phase)) {
     return { ok: false, reason: 'The room has already seen a reveal in this step, so it cannot be undone.' };
   }
@@ -183,8 +187,23 @@ function requireTimed(s: GameState): void {
   if (s.status !== 'in_game' || !s.phase || s.phase.endsAt == null) bail('wrong_phase', 'There is no running timer');
 }
 
-function start(s: GameState, force: boolean, ctx: EngineCtx): void {
+/** Engine options a route may pass: question sets it resolved, and (house) the blind-draw history. */
+export type HostActionOpts = { questionSets?: Record<string, QuestionSet> } & HouseStartOpts;
+
+const TEAMS_ONLY = new Set([
+  'publish', 'unpublish', 'redraw_roles', 'appoint_replacement_traitor', 'set_team_count', 'update_team', 'shuffle_teams',
+  'move_player', 'load_question_set', 'import_questions', 'upsert_question', 'delete_question', 'set_slot', 'move_slot',
+  'auto_fill_slots', 'set_tiebreak_question', 'pick_tiebreak_question', 'set_tie_mode',
+]);
+
+function start(s: GameState, force: boolean, ctx: EngineCtx, opts?: HostActionOpts): void {
   if (s.status !== 'lobby') bail('wrong_status', 'Open the lobby first');
+  if (isHouse(s)) {
+    prepareHouseStart(s, force, ctx, opts, buildPlayQuestions);
+    addLog(s, ctx.now, 'start', ctx.actor, { force });
+    advance(s, ctx.now, ctx.actor);
+    return;
+  }
   const check = startCheck(s);
   if (!check.ok) bail('validation', check.problems.join(' '));
   const missing = s.players.filter((p) => p.status === 'active' && p.joinedAt == null);
@@ -199,14 +218,17 @@ function hostDispatch(
   s: GameState,
   action: HostAction,
   ctx: EngineCtx,
-  opts?: { questionSets?: Record<string, QuestionSet> },
+  opts?: HostActionOpts,
 ): GameState {
   const now = ctx.now;
+  if (isHouse(s) && TEAMS_ONLY.has(action.type)) bail('not_allowed', 'That is not part of a house party');
   switch (action.type) {
     case 'rename_session': {
-      if (typeof action.name !== 'string' || action.name.trim().length < 1 || action.name.trim().length > 60) {
-        bail('validation', 'Session names must be 1 to 60 characters');
+      const max = isHouse(s) ? HOUSE_NAME_MAX : 60;
+      if (typeof action.name !== 'string' || action.name.trim().length < 1 || action.name.trim().length > max) {
+        bail('validation', `${isHouse(s) ? 'Party' : 'Session'} names must be 1 to ${max} characters`);
       }
+      if (isHouse(s) && s.status !== 'setup' && s.status !== 'lobby') bail('wrong_status', 'The party name is fixed once the game starts');
       s.name = action.name.trim();
       addLog(s, now, 'rename_session', ctx.actor, { name: s.name });
       return s;
@@ -278,11 +300,14 @@ function hostDispatch(
       openLobby(s, ctx);
       return s;
     case 'start':
-      start(s, action.force === true, ctx);
+      start(s, action.force === true, ctx, opts);
+      return s;
+    case 'set_house_source':
+      setHouseSource(s, action, ctx, opts?.questionSets);
       return s;
     case 'next': {
       if (s.status === 'lobby' && s.phase?.phase === 'LOBBY') {
-        start(s, false, ctx);
+        start(s, false, ctx, opts);
         return s;
       }
       if (s.status !== 'in_game' || !s.phase) bail('wrong_status', 'The game is not running');
@@ -446,7 +471,7 @@ export function applyHostAction(
   state: GameState,
   action: HostAction,
   ctx: EngineCtx,
-  opts?: { questionSets?: Record<string, QuestionSet> },
+  opts?: HostActionOpts,
 ): EngineResult {
   if (action == null || typeof action !== 'object' || typeof (action as { type?: unknown }).type !== 'string') {
     return fail('bad_request', 'Missing action');

@@ -1,7 +1,8 @@
 import type { ChecklistItem, CoachMessage, CoachOutput, GameState, Ms } from '@/lib/types';
 import { describeNext, nextUpLabel } from '../phases';
 import { publishCheck, rosterPlayers, slottedQuestions, teamSize } from '../setup';
-import { isConnected, listText, playerById } from '../util';
+import { isConnected, isHouse, listText, playerById } from '../util';
+import { houseSource, houseStartCheck } from '../house';
 import { tableRecord } from '../votes';
 import { eligibleGuessers } from '../tiebreak';
 import { eligibleChoosers } from '../splitsteal';
@@ -18,7 +19,26 @@ function remaining(state: GameState, now: Ms): number | null {
   return Math.max(0, ph.endsAt - now);
 }
 
+function houseChecklist(state: GameState, opts?: { rehearsalDone?: boolean }): ChecklistItem[] {
+  const src = houseSource(state);
+  const active = state.players.filter((p) => p.status === 'active');
+  const items: Omit<ChecklistItem, 'current'>[] = [
+    {
+      id: 'source',
+      label: 'Choose the questions: a blind draw, or a sealed set by code',
+      done: src.kind !== 'sealed' || (src.sealed != null && src.sealed.problems.length === 0),
+    },
+    { id: 'rehearsal', label: 'Run a rehearsal', done: opts?.rehearsalDone === true || state.isRehearsal },
+    { id: 'lobby', label: 'Open the lobby and put the big screen on', done: state.status !== 'setup' },
+    { id: 'host', label: 'Join on your own phone as the host', done: active.some((p) => p.isHost) },
+    { id: 'roster', label: 'Get 5 to 8 players joined', done: active.length >= 5 && active.length <= 8 && active.every((p) => p.joinedAt != null) },
+  ];
+  const firstOpen = items.findIndex((i) => !i.done);
+  return items.map((i, idx) => ({ ...i, current: idx === firstOpen }));
+}
+
 function checklist(state: GameState, opts?: { rehearsalDone?: boolean }): ChecklistItem[] {
+  if (isHouse(state)) return houseChecklist(state, opts);
   const roster = rosterPlayers(state);
   const check = publishCheck(state);
   const qs = slottedQuestions(state);
@@ -100,6 +120,9 @@ function nowLine(state: GameState, now: Ms): string {
     case 'NEXT_UP':
       line = `Next up card: ${nextUpLabel(state, ph.nextUp!)}`;
       break;
+    case 'EYES_DOWN':
+      line = `Eyes down for round ${ph.round ?? 1}, ${left}`;
+      break;
     case 'QUESTION_DISCUSS':
       line = `Question ${ph.questionIndex! + 1} of 11, discuss, ${left}`;
       break;
@@ -140,7 +163,9 @@ function nowLine(state: GameState, now: Ms): string {
     case 'FINALE': {
       const b = ph.finaleBeats?.[ph.beatIndex ?? 0];
       const team = state.teams.find((t) => t.id === b?.teamId)?.name;
-      line = `Finale: ${b?.kind.toLowerCase() ?? 'intro'}${team ? ` (${team})` : ''}`;
+      if (b?.kind === 'TARGET') line = 'Finale: the pot against the target';
+      else if (b?.kind === 'PLAYER_ROLE') line = `Finale: revealing ${playerById(state, b.playerId ?? '')?.name ?? 'a player'}'s role`;
+      else line = `Finale: ${b?.kind.toLowerCase() ?? 'intro'}${team ? ` (${team})` : ''}`;
       break;
     }
     case 'TIEBREAK_QUESTION': {
@@ -181,7 +206,8 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
   const roster = state.players.filter((p) => p.status !== 'removed');
   const traitors = roster.filter((p) => p.role === 'traitor');
   const ph = state.phase;
-  if (state.status === 'published' || state.status === 'lobby') {
+  const house = isHouse(state);
+  if (!house && (state.status === 'published' || state.status === 'lobby')) {
     const unopened = roster.filter((p) => p.briefingOpenedAt == null && p.joinedAt == null);
     if (unopened.length > 0) {
       const briefed = traitors.filter((p) => p.briefingOpenedAt != null).length;
@@ -203,7 +229,20 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
       actions: [{ kind: 'link', label: 'Open the big screen', href: `/screen/${state.screenToken}` }],
     });
   }
-  if (state.status === 'lobby') {
+  if (house && state.status === 'lobby') {
+    const missing = state.players.filter((x) => x.status === 'active' && x.joinedAt == null && !x.isBot);
+    if (missing.length > 0) {
+      const names = listText(missing.map((p) => p.name));
+      out.push({
+        id: 'missing-players',
+        severity: 'action',
+        text: `${names} ${missing.length === 1 ? 'has' : 'have'} not joined yet. Starting without them takes ${missing.length === 1 ? 'that name' : 'those names'} off the table.`,
+        dismissable: true,
+        actions: [{ kind: 'host_action', label: 'Start without them', action: { type: 'start', force: true } }],
+      });
+    }
+  }
+  if (!house && state.status === 'lobby') {
     const missing = state.players.filter((x) => x.status === 'active' && x.joinedAt == null);
     if (missing.length > 0) {
       const gone = new Set(missing.map((p) => p.id));
@@ -257,7 +296,15 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
     }
     for (const t of state.teams) {
       const living = state.players.filter((p) => p.teamId === t.id && p.status === 'active').length;
-      if (living === 2) {
+      if (house && living <= 4) {
+        out.push({
+          id: `too-few:${t.id}`,
+          severity: 'info',
+          text: `Only ${living} players are left at the table, so there will be no more votes.`,
+          dismissable: false,
+          actions: [],
+        });
+      } else if (!house && living === 2) {
         out.push({
           id: `two-left:${t.id}`,
           severity: 'info',
@@ -269,7 +316,7 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
     }
   }
   const early = state.status === 'lobby' || (state.status === 'in_game' && (ph?.phase === 'BRIEFING' || ph?.phase === 'ROLES'));
-  if (early && traitors.length < 2) {
+  if (!house && early && traitors.length < 2) {
     out.push({
       id: 'traitor-short',
       severity: 'action',
@@ -302,7 +349,7 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
 function forYourEyes(state: GameState, now: Ms): string[] {
   const ph = state.phase;
   const out: string[] = [];
-  if (state.status === 'lobby') {
+  if (state.status === 'lobby' && !isHouse(state)) {
     const traitors = state.players.filter((p) => p.status !== 'removed' && p.role === 'traitor');
     if (traitors.length < 2) {
       out.push(`Only ${traitors.length} traitor${traitors.length === 1 ? ' is' : 's are'} here. Consider appointing a replacement.`);
@@ -338,6 +385,49 @@ function nextLine(state: GameState, opts?: { rehearsalDone?: boolean }): { next:
   if (waits) return { next: `Press Next: ${label}`, needsHost: true };
   if (ph.pausedAt != null) return { next: `Paused. Resume, then: ${label}`, needsHost: true };
   return { next: `${label} (automatic)`, needsHost: false };
+}
+
+/** Steps whose next label could hint at hidden inputs (a tie, who has acted): the host's phone gets a plain one. */
+const PLAIN_NEXT: Partial<Record<string, string>> = {
+  ROLES: 'Start eyes down',
+  QUESTION_ANSWER: 'Reveal the answer',
+  TABLE_VOTE: 'Close the vote',
+  TABLE_REVOTE: 'Close the revote',
+  FINAL_DECISION: 'Reveal the choice',
+};
+
+/** Next-button label safe for a playing host (TECH_SPEC 17.5). */
+export function safeNextLabel(state: GameState): string | null {
+  const ph = state.phase;
+  if (!ph) return null;
+  if (state.status === 'lobby' && ph.phase === 'LOBBY') return 'Start the game';
+  return PLAIN_NEXT[ph.phase] ?? describeNext(state);
+}
+
+/**
+ * The coach on a playing host's phone: now, next and say-this, plus only the names of players
+ * who have not yet acted. Nothing else private.
+ */
+export function hostPhoneCoach(state: GameState, now: Ms): { now: string; next: string; sayThis: string[]; waiting: string[] } {
+  let next: string;
+  if (state.status === 'setup') next = 'Open the lobby from the console';
+  else if (state.status === 'ended') next = 'The game is over';
+  else if (state.phase?.phase === 'LOBBY') {
+    const check = houseStartCheck(state);
+    next = check.ok ? 'Press Start when everyone is in' : check.problems[0];
+  } else {
+    const ph = state.phase!;
+    const label = safeNextLabel(state) ?? 'Continue';
+    if (ph.waitingForHost || ph.endsAt == null) next = `Press Next: ${label}`;
+    else if (ph.pausedAt != null) next = `Paused. Resume, then: ${label}`;
+    else next = `${label} (automatic)`;
+  }
+  return {
+    now: nowLine(state, now),
+    next,
+    sayThis: sayThis(screenView(state, now)),
+    waiting: state.status === 'in_game' ? waitingNames(state) : [],
+  };
 }
 
 export function coach(state: GameState, now: Ms, opts?: { rehearsalDone?: boolean }): CoachOutput {

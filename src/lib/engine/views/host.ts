@@ -1,11 +1,12 @@
 import type { GameState, HostPlayer, HostView, LivePanel, Ms } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
-import { DEFAULT_RULES_TEMPLATE } from '@/lib/rules';
+import { defaultRulesFor } from '@/lib/rules';
 import { TIEBREAK_QUESTIONS } from '@/lib/questions/tiebreak';
 import { eligibleGuessers } from '../tiebreak';
 import { eligibleChoosers } from '../splitsteal';
 import { canUndo, undoStatus } from '../actions';
-import { coach } from '../coach';
+import { coach, hostPhoneCoach, safeNextLabel } from '../coach';
+import { houseSource, houseStartCheck } from '../house';
 import { display } from '../fraction';
 import { describeNext } from '../phases';
 import {
@@ -17,7 +18,7 @@ import {
   rosterPlayers,
   startCheck,
 } from '../setup';
-import { clone, isConnected } from '../util';
+import { clone, isConnected, isHouse, listText } from '../util';
 import { tableRecord } from '../votes';
 import { timerOf } from './common';
 import { voteLabel } from './screen';
@@ -134,7 +135,73 @@ function livePanel(state: GameState): LivePanel {
   }
 }
 
+/**
+ * House party, real game, before ENDED: the console may sit in front of a playing host, so it
+ * gets no hidden data at all (TECH_SPEC 17.5). Applied over the full view, field by field.
+ */
+function redact(view: HostView, state: GameState, now: Ms): HostView {
+  const ph = view.phase;
+  const waiting = hostPhoneCoach(state, now).waiting;
+  const blank = Array.from({ length: view.slots.length }, () => null);
+  return {
+    ...view,
+    redacted: true,
+    players: view.players.map((p) => ({ ...p, role: null, replacementTraitor: false })),
+    questionPool: [],
+    slots: blank,
+    playQuestions: null,
+    currentQuestion: null,
+    traitorsBriefed: { opened: 0, total: 0 },
+    // Beats still to come would show whether someone is about to be banished.
+    phase: ph
+      ? {
+          ...ph,
+          tableBeats: ph.tableBeats ? ph.tableBeats.slice(0, (ph.beatIndex ?? 0) + 1) : null,
+          finaleBeats: ph.finaleBeats ? ph.finaleBeats.map((b) => ({ ...b })) : null,
+        }
+      : null,
+    live: {
+      kind: view.live.kind,
+      done: view.live.done.map((d) => ({ playerId: d.playerId, name: d.name, teamId: d.teamId, detail: null })),
+      waiting: view.live.waiting,
+      liveCorrect: null,
+      liveSpread: null,
+    },
+    answers: [],
+    votes: [],
+    finalDecisions: [],
+    juryPicks: [],
+    tables: [],
+    finalResults: null,
+    nextLabel: safeNextLabel(state),
+    coach: {
+      ...view.coach,
+      next: hostPhoneCoach(state, now).next,
+      forYourEyes: waiting.length > 0 ? [`Still to act: ${listText(waiting)}.`] : [],
+    },
+    tiebreakQuestion: null,
+    tiebreak: null,
+    tiebreakBank: [],
+    splitSteal: null,
+    log: [],
+  };
+}
+
 export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolean }): HostView {
+  const full = fullHostView(state, now, opts);
+  if (!isHouse(state)) return full;
+  const view: HostView = {
+    ...full,
+    mode: 'house',
+    redacted: false,
+    houseSource: clone(houseSource(state)),
+    startCheck: houseStartCheck(state),
+    players: full.players.map((p) => ({ ...p, isHost: state.players.find((x) => x.id === p.id)?.isHost === true })),
+  };
+  return !state.isRehearsal && state.status !== 'ended' ? redact(view, state, now) : view;
+}
+
+function fullHostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolean }): HostView {
   const ph = state.phase;
   const roster = state.players.filter((p) => p.status !== 'removed');
   const traitors = roster.filter((p) => p.role === 'traitor');
@@ -181,7 +248,7 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
       defaultTeamCount: defaultTeamCount(rosterPlayers(state).length),
       defaultTraitorCount: defaultTraitorCount(rosterPlayers(state).length),
     },
-    rulesTemplate: clone(state.rulesTemplate ?? DEFAULT_RULES_TEMPLATE),
+    rulesTemplate: clone(state.rulesTemplate ?? defaultRulesFor(state)),
     rulesIsDefault: state.rulesTemplate == null,
     players,
     teams: state.teams.map((t) => {
