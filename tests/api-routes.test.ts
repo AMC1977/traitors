@@ -341,7 +341,7 @@ describe('join flow, rules and question sets', () => {
     const cookie = await loginCookie();
     const { id, view } = await publishedSession(cookie);
 
-    const generic = await body<{ sessionName: null; numbers: { traitors: number } }>(await rules.GET());
+    const generic = await body<{ sessionName: null; numbers: { traitors: number } }>(await rules.GET(req('/api/rules')));
     expect(generic.json.sessionName).toBeNull();
     expect(generic.json.numbers.traitors).toBe(0);
     const code = view.session.joinCode;

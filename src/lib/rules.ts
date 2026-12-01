@@ -88,7 +88,8 @@ export function defaultRulesFor(state: GameState | null): RulesTemplate {
 export function rulesNumbers(state: GameState | null): RulesNumbers {
   const s = state?.settings ?? DEFAULT_SETTINGS;
   return {
-    traitors: state ? state.publicTraitorCount ?? effectiveTraitorCount(state) : 0,
+    // A house table's count depends on who turns up, so before START it reads "one or two".
+    traitors: state ? state.publicTraitorCount ?? (state.settings.mode === 'house' ? 0 : effectiveTraitorCount(state)) : 0,
     teams: state ? (state.teams.length || effectiveTeamCount(state)) : 0,
     questions: SLOT_COUNT,
     discussSeconds: s.discussSeconds,

@@ -428,3 +428,15 @@ describe('house party: results export', () => {
     expect(csv).toContain('Table');
   });
 });
+
+describe('house party: rules text', () => {
+  it('says "one or two" until the draw, then the real count', async () => {
+    const { renderRules, rulesNumbers, defaultRulesFor } = await import('@/lib/rules');
+    const { state, ctx } = houseRehearsal(1, 6);
+    const text = (s: GameState) => JSON.stringify(renderRules(defaultRulesFor(s), rulesNumbers(s)));
+    expect(text(state)).toContain('One or two of you are traitors.');
+    expect(text(state)).toContain('700');
+    const started = host(state, { type: 'start' }, ctx);
+    expect(text(started)).toContain('2 of you are traitors.');
+  });
+});

@@ -7,9 +7,9 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /** `?mode=house` gives the generic house party rules. */
-export async function GET(req?: Request): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
   return handle(async () => {
-    const house = req != null && new URL(req.url).searchParams.get('mode') === 'house';
+    const house = new URL(req.url).searchParams.get('mode') === 'house';
     if (house) {
       const settings = { ...DEFAULT_SETTINGS, ...HOUSE_SETTINGS };
       const numbers = { ...rulesNumbers(null), mode: 'house' as const, discussSeconds: settings.discussSeconds, potTarget: settings.potTarget, eyesDownSeconds: settings.eyesDownSeconds };
