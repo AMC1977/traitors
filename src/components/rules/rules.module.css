@@ -1,0 +1,41 @@
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.title {
+  font-size: 30px;
+  line-height: 1.15;
+  margin: 8px 0 4px;
+}
+.sub {
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.section {
+  margin: 20px 0 0;
+}
+.sectionTitle {
+  font-size: 22px;
+  margin: 0 0 8px;
+}
+.list {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.list li {
+  margin: 0 0 8px;
+}
+.note {
+  color: var(--muted);
+  padding: 24px 0;
+}
+.back {
+  display: inline-block;
+  color: var(--fg);
+  margin-top: 24px;
+  min-height: 56px;
+  line-height: 56px;
+}

@@ -1,0 +1,952 @@
+/* Player phone. Dark, one column, one action per screen, tap targets >= 56px. */
+
+.app {
+  --accent: #8b8d98;
+  --card: #17171f;
+  --card2: #20202a;
+  --line: #2c2c38;
+  --good: #30a46c;
+  --bad: #e5484d;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-size: 18px;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+  border-top: 4px solid var(--accent);
+}
+
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: #b45309;
+  color: #fff;
+  text-align: center;
+  font-size: 15px;
+  padding: 4px 8px;
+}
+
+/* Header: name, team, pot, "?". Never the role. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.who {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  font-weight: 700;
+  font-size: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.pot {
+  text-align: right;
+}
+.potValue {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.potLabel {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.help {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font-size: 24px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.timer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 16px;
+  background: var(--card2);
+  font-size: 16px;
+  color: var(--muted);
+}
+.clock {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.clockLow {
+  color: var(--bad);
+}
+
+.main {
+  flex: 1;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px 0;
+}
+
+.kicker {
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0;
+}
+.big {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 0;
+}
+.huge {
+  font-size: 56px;
+  font-weight: 900;
+  line-height: 1;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.text {
+  margin: 0;
+}
+.muted {
+  color: var(--muted);
+  margin: 0;
+}
+.small {
+  font-size: 15px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+}
+.cardAccent {
+  border-color: var(--accent);
+}
+.warning {
+  background: #2a1d0a;
+  border: 1px solid #b45309;
+  border-radius: 16px;
+  padding: 16px;
+  font-weight: 700;
+}
+
+.question {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 20px;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.option:disabled {
+  cursor: default;
+}
+.letter {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card2);
+  font-weight: 800;
+}
+.optLocked {
+  opacity: 0.45;
+}
+.optSelected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+}
+.optSelected .letter {
+  background: var(--accent);
+  color: #fff;
+}
+.optCorrect {
+  border-color: var(--good);
+  background: color-mix(in srgb, var(--good) 22%, var(--card));
+}
+.optCorrect .letter {
+  background: var(--good);
+  color: #fff;
+}
+.optWrong {
+  border-color: var(--bad);
+}
+.optAid {
+  border-color: #f5d90a;
+}
+.optMark {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.primary,
+.secondary {
+  width: 100%;
+  min-height: 56px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 10px 16px;
+}
+.primary {
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+}
+.primary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.secondary {
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+}
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.status {
+  text-align: center;
+  color: var(--muted);
+  margin: 0;
+  min-height: 1.4em;
+}
+
+/* Role reveal: same card for everyone. Content shows only while held. */
+.hold {
+  min-height: 300px;
+  border-radius: 20px;
+  border: 2px dashed var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 20px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  cursor: pointer;
+}
+.holdActive {
+  border-style: solid;
+  border-color: var(--accent);
+}
+.answerKey {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  text-align: left;
+  width: 100%;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.rowMine {
+  border-color: var(--accent);
+}
+.rowValue {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--card2);
+  font-size: 16px;
+}
+.chipOut {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+/* Jury */
+.jury {
+  margin: 0 16px 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  background: var(--card2);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pick:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pickOn {
+  border-color: var(--accent);
+}
+.box {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  border: 2px solid var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+}
+.pickOn .box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Briefing page */
+.brief {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bq {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bqHead {
+  font-size: 14px;
+  color: var(--muted);
+}
+.bqText {
+  font-weight: 700;
+  margin: 0;
+}
+.bqOpt {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.bqCorrect {
+  background: color-mix(in srgb, var(--good) 25%, transparent);
+  font-weight: 700;
+}
+.bqAnswer {
+  font-weight: 700;
+  color: var(--good);
+  margin: 0;
+}
+.tabs {
+  display: flex;
+  gap: 8px;
+}
+.tab {
+  flex: 1;
+  min-height: 56px;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tabOn {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Overlay */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--bg);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.overlayBar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 8px 8px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.overlayBody {
+  padding: 0 16px 32px;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.close {
+  min-width: 96px;
+  min-height: 56px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  background: #f2f0ea;
+  color: #0b0b10;
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.input {
+  width: 100%;
+  min-height: 64px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* Anonymous answer spread: "B ×3 · D ×1" */
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.spreadItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--card2);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.spreadCorrect {
+  background: color-mix(in srgb, var(--good) 30%, var(--card2));
+  outline: 2px solid var(--good);
+}
+.spreadNone {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 17px;
+}
+.historyRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.historyHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 20px;
+}
+
+/* Tie-break */
+.guessInput {
+  width: 100%;
+  min-height: 72px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 36px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.guessInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Split or steal */
+.ssButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ssBtn {
+  min-height: 140px;
+  border-radius: 20px;
+  border: 4px solid transparent;
+  font: inherit;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.ssBtn:disabled {
+  cursor: default;
+}
+.ssSplit {
+  background: #1f7a4d;
+}
+.ssSteal {
+  background: #b4232a;
+}
+.ssOn {
+  opacity: 1;
+  border-color: #fff;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 24px rgba(255, 255, 255, 0.35);
+}
+.reserved {
+  min-height: 2.8em;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------
+   House party. The gold accent is set inline on .app; dark text keeps it legible. */
+.house .primary,
+.house .optSelected .letter,
+.house .pickOn .box {
+  color: #1a1406;
+}
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.potTarget {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* Eyes down: identical for every role; only option colours change, and only while held. */
+.edList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.edQuestion {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.edText {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.edNumber {
+  color: var(--muted);
+  font-weight: 800;
+  margin-right: 4px;
+}
+.edOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.edOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 10px;
+  border: 2px solid var(--line);
+  font-size: 17px;
+}
+.edOption .letter {
+  width: 32px;
+  height: 32px;
+}
+.edHoldBar {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -16px -16px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.edHold {
+  min-height: 88px;
+  border-radius: 18px;
+  border: 2px dashed var(--line);
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 800;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+/* House result */
+.roleTag {
+  font-size: 15px;
+  font-weight: 800;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--card2);
+  white-space: nowrap;
+}
+.roleTraitor {
+  background: color-mix(in srgb, var(--bad) 30%, var(--card2));
+}
+
+/* Join (house) */
+.nameInput {
+  width: 100%;
+  min-height: 60px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  padding: 0 14px;
+}
+.nameInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.chipButton {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--line);
+  background: var(--card2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+.chipOn {
+  border-color: var(--accent);
+}
+.textLink {
+  background: none;
+  border: 0;
+  padding: 12px 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+/* Host panel (house host's phone only) */
+.hp {
+  margin: 12px 16px 0;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+.hpBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+.hpBadge {
+  font-size: 14px;
+  font-weight: 800;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #1a1406;
+}
+.hpChevron {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+.hpBody {
+  padding: 4px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 16px;
+}
+.hpStrip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.hpBtn {
+  min-height: 52px;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  background: var(--card2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+.hpBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.hpWide {
+  grid-column: 1 / -1;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1406;
+}
+.hpDanger {
+  border-color: var(--bad);
+}
+.hpSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hpHead {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0;
+}
+.hpSay {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--card2);
+  border-radius: 0 10px 10px 0;
+}
+.hpRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--card2);
+}
+.hpRowName {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+.hpSmallBtn {
+  min-height: 44px;
+  min-width: 72px;
+  border-radius: 10px;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 4px 10px;
+}
+.hpSmallBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.hpOk {
+  background: var(--good);
+  border-color: var(--good);
+  color: #fff;
+}
+.hpProblem {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #2a1d0a;
+  border: 1px solid #b45309;
+}
+.hpOnline {
+  color: var(--good);
+}
+.hpOffline {
+  color: var(--muted);
+}
+.hpLink {
+  color: var(--fg);
+  font-weight: 700;
+  word-break: break-all;
+}
