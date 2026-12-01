@@ -9,6 +9,8 @@ export {
   sealedProblems,
   sealedSetId,
   normSealedCode,
+  validHostPin,
+  HOST_PIN_LENGTH,
   SEALED_CODE_ALPHABET,
   SEALED_CODE_LENGTH,
 } from './house';

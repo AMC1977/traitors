@@ -14,7 +14,7 @@ const TOO_MANY = 'Too many tries. Wait a minute.';
 
 /**
  * House party join: type a name (or tap a name the host added) and go. "I'm the host"
- * reveals the console passcode field. A name already playing on another phone needs the
+ * reveals the party PIN field (4 digits, shown on the console). A name already playing on another phone needs the
  * host's approval, which the caller runs through the normal join request.
  */
 export function HouseJoin({
@@ -54,14 +54,14 @@ export function HouseJoin({
 
   const submit = async () => {
     if (!trimmed || sending) return;
-    if (asHost && !passcode) {
-      setMessage('Enter the console passcode, or tap "I\'m not the host".');
+    if (asHost && !/^[0-9]{4}$/.test(passcode)) {
+      setMessage('Enter the 4-digit party PIN from the console, or tap "I\'m not the host".');
       return;
     }
     setSending(true);
     setMessage(null);
     const body: HouseEnterRequest = { name: trimmed, deviceId: getDeviceId() };
-    if (asHost) body.hostPasscode = passcode;
+    if (asHost) body.hostPin = passcode;
     const res = await postJson<HouseEnterResponse>(`/api/join/${code}/enter`, body);
     setSending(false);
     if (res.ok) {
@@ -129,15 +129,18 @@ export function HouseJoin({
             {asHost && (
               <>
                 <label className={styles.kicker} htmlFor="house-pass" style={{ textAlign: 'left' }}>
-                  Console passcode
+                  Party PIN (on the console)
                 </label>
                 <input
                   id="house-pass"
                   className={styles.nameInput}
                   type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
                   value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  autoComplete="current-password"
+                  onChange={(e) => setPasscode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                  autoComplete="off"
                 />
               </>
             )}

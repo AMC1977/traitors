@@ -6,16 +6,17 @@ import { makeCtx, runSession } from '@/lib/server/session';
 import { sessionIdForJoinCode } from '@/lib/server/join';
 import { requireDeviceId } from '@/lib/server/player';
 import { clientIp } from '@/lib/server/rateLimit';
-import { joinPerIp, joinPerSession } from '@/lib/server/joinLimit';
-import { passcodeMatches } from '@/lib/server/auth';
+import { joinPerIp, joinPerSession, pinFailures } from '@/lib/server/joinLimit';
 import { failureDelay, isLockedOut, recordFailure } from '@/lib/server/loginLimit';
+import { loadStored } from '@/lib/server/stateCache';
+import { secretsEqual } from '@/lib/server/join';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 type Ctx = { params: Promise<{ code: string }> };
 
-/** House party: join by name, or as the host with the console passcode (TECH_SPEC 17.7). */
+/** House party: join by name, or as the host with the party PIN (TECH_SPEC 17.7). */
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   return handle(async () => {
     const { code } = await ctx.params;
@@ -28,13 +29,19 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const deviceId = requireDeviceId(body.deviceId);
     const name = typeof body.name === 'string' ? body.name : '';
     let asHost = false;
-    if (body.hostPasscode !== undefined && body.hostPasscode !== null && body.hostPasscode !== '') {
-      if (typeof body.hostPasscode !== 'string') throw new ApiFailure('bad_request', 'hostPasscode must be text.');
-      if (isLockedOut(ip)) throw new ApiFailure('not_allowed', 'Too many wrong passcodes. Wait a few minutes and try again.', 429);
-      if (!passcodeMatches(body.hostPasscode)) {
+    if (body.hostPin !== undefined && body.hostPin !== null && body.hostPin !== '') {
+      if (typeof body.hostPin !== 'string') throw new ApiFailure('bad_request', 'hostPin must be text.');
+      const pin = (await loadStored(store, sessionId))?.stored.state.hostPin ?? null;
+      if (!pin) throw new ApiFailure('validation', 'This party has no PIN. Set one on the console.');
+      const key = `${sessionId}:${pin}`;
+      if (isLockedOut(ip) || pinFailures.isOver(key)) {
+        throw new ApiFailure('not_allowed', 'Too many wrong PINs. Wait a few minutes, or change the PIN on the console.', 429);
+      }
+      if (!secretsEqual(body.hostPin.trim(), pin)) {
         recordFailure(ip);
+        pinFailures.record(key);
         await failureDelay();
-        throw new ApiFailure('unauthorized', 'That passcode is not right.');
+        throw new ApiFailure('unauthorized', 'That PIN is not right. It is on the console, on the Join tab.');
       }
       asHost = true;
     }

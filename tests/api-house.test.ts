@@ -21,7 +21,7 @@ import * as rules from '@/app/api/rules/route';
 import * as rulesByCode from '@/app/api/rules/[code]/route';
 import { getStore } from '@/lib/store';
 import { loginLimitConfig, resetLoginLimits } from '@/lib/server/loginLimit';
-import { resetJoinLimits } from '@/lib/server/joinLimit';
+import { joinPerIp, resetJoinLimits } from '@/lib/server/joinLimit';
 
 const BASE = 'http://localhost';
 const PASS = 'correct-horse';
@@ -67,9 +67,9 @@ async function hostAct(c: string, id: string, action: HostAction) {
     await hostActionRoute.POST(req(`/api/host/sessions/${id}/action`, { body: { action }, headers: { cookie: c } }), params({ id })),
   );
 }
-async function enterAs(code: string, name: string, deviceId: string, hostPasscode?: string) {
+async function enterAs(code: string, name: string, deviceId: string, hostPin?: string) {
   return body<HouseEnterResponse & { error?: string }>(
-    await enter.POST(req(`/api/join/${code}/enter`, { body: { name, deviceId, ...(hostPasscode ? { hostPasscode } : {}) } }), params({ code })),
+    await enter.POST(req(`/api/join/${code}/enter`, { body: { name, deviceId, ...(hostPin ? { hostPin } : {}) } }), params({ code })),
   );
 }
 async function hostPhone(token: string, device: string, action: HostAction) {
@@ -85,27 +85,32 @@ const QUESTION = (i: number) => ({
   funFact: null,
 });
 
-async function newHouse(c: string, name = "Sam's house party"): Promise<{ id: string; code: string }> {
+async function newHouse(c: string, name = "Sam's house party"): Promise<{ id: string; code: string; pin: string }> {
   const created = await body<{ sessionId: string }>(await sessions.POST(req('/api/host/sessions', { body: { name, mode: 'house' }, headers: { cookie: c } })));
   expect(created.status).toBe(200);
   const id = created.json.sessionId;
   const opened = await hostAct(c, id, { type: 'open_lobby' });
   expect(opened.status).toBe(200);
-  return { id, code: opened.json.view.session.joinCode };
+  const pin = opened.json.view.hostPin!;
+  expect(pin).toMatch(/^[0-9]{4}$/);
+  return { id, code: opened.json.view.session.joinCode, pin };
 }
 
 describe('house party over HTTP', () => {
   it('runs from creation to the first eyes down with the host on a phone, and keeps the console redacted', async () => {
     const c = await cookie();
-    const { id, code } = await newHouse(c);
+    const { id, code, pin } = await newHouse(c);
 
     const info = await body<JoinInfoResponse>(await join.GET(req(`/api/join/${code}`), params({ code })));
     expect(info.json.mode).toBe('house');
     expect(info.json.partyName).toBe("Sam's house party");
     expect(info.json.hasHost).toBe(false);
 
-    expect((await enterAs(code, 'Sam', 'dev-sam', 'wrong')).status).toBe(401);
-    const hostEntry = await enterAs(code, 'Sam', 'dev-sam', PASS);
+    const wrong = pin === '0000' ? '1111' : '0000';
+    expect((await enterAs(code, 'Sam', 'dev-sam', wrong)).status).toBe(401);
+    // The console passcode is not the party PIN.
+    expect((await enterAs(code, 'Sam', 'dev-sam', PASS)).status).toBe(401);
+    const hostEntry = await enterAs(code, 'Sam', 'dev-sam', pin);
     expect(hostEntry.status).toBe(200);
     const hostToken = (hostEntry.json as { token: string }).token;
     const tokens: Record<string, string> = {};
@@ -157,8 +162,8 @@ describe('house party over HTTP', () => {
     const c = await cookie();
     const ids: string[][] = [];
     for (const party of ['Party one', 'Party two']) {
-      const { id, code } = await newHouse(c, party);
-      const hostToken = ((await enterAs(code, 'Host', 'dev-h', PASS)).json as { token: string }).token;
+      const { id, code, pin } = await newHouse(c, party);
+      const hostToken = ((await enterAs(code, 'Host', 'dev-h', pin)).json as { token: string }).token;
       for (const n of ['A1', 'B2', 'C3', 'D4']) await enterAs(code, n, `dev-${party}-${n}`);
       expect((await hostPhone(hostToken, 'dev-h', { type: 'start' })).status).toBe(200);
       const stored = await getStore().getSession(id);
@@ -200,14 +205,14 @@ describe('house party over HTTP', () => {
     expect(list.json.sets.some((s) => s.id.startsWith('sealed_'))).toBe(false);
     expect((await qsetById.GET(req(`/api/host/question-sets/sealed_${code}`, { headers: { cookie: c } }), params({ id: `sealed_${code}` }))).status).toBe(404);
 
-    const { id, code: joinCode } = await newHouse(c, 'Sealed party');
+    const { id, code: joinCode, pin } = await newHouse(c, 'Sealed party');
     const loaded = await hostAct(c, id, { type: 'set_house_source', kind: 'sealed', code: code.toLowerCase() });
     expect(loaded.status).toBe(200);
     expect(loaded.json.view.houseSource?.sealed).toMatchObject({ code, name: 'Granny’s set', count: 11, problems: [] });
     expect(loaded.text).not.toContain('Sealed question number');
     expect((await hostAct(c, id, { type: 'set_house_source', kind: 'sealed', code: 'ZZZZZZ' })).status).toBe(404);
 
-    const hostToken = ((await enterAs(joinCode, 'Host', 'dev-h2', PASS)).json as { token: string }).token;
+    const hostToken = ((await enterAs(joinCode, 'Host', 'dev-h2', pin)).json as { token: string }).token;
     for (const n of ['A1', 'B2', 'C3', 'D4']) await enterAs(joinCode, n, `dev-s-${n}`);
     const started = await hostPhone(hostToken, 'dev-h2', { type: 'start' });
     expect(started.status).toBe(200);
@@ -231,5 +236,27 @@ describe('house party over HTTP', () => {
     expect(hv.players).toHaveLength(7);
     expect(hv.players.filter((p) => p.isHost)).toHaveLength(1);
     expect(hv.houseSource?.kind).toBe('demo');
+  });
+
+  it('a new party PIN replaces the old one, and 20 wrong guesses lock the PIN until it is changed', async () => {
+    const c = await cookie();
+    const { id, code, pin } = await newHouse(c, 'PIN party');
+    const changed = await hostAct(c, id, { type: 'set_host_pin' });
+    if (changed.json.view.hostPin !== pin) expect((await enterAs(code, 'Host', 'dev-p', pin)).status).toBe(401);
+    expect((await hostAct(c, id, { type: 'set_host_pin', pin: '12a4' })).status).toBe(422);
+    await hostAct(c, id, { type: 'set_host_pin', pin: '4321' });
+    for (let i = 0; i < 20; i++) {
+      joinPerIp.reset(); // only the per-network join cap, not the PIN counter
+      expect((await enterAs(code, 'Host', `dev-guess-${i}`, '1234')).status).toBe(401);
+    }
+    joinPerIp.reset();
+    // Locked: even the right PIN waits.
+    expect((await enterAs(code, 'Host', 'dev-real', '4321')).status).toBe(429);
+    // A new PIN on the console starts afresh.
+    await hostAct(c, id, { type: 'set_host_pin', pin: '5678' });
+    joinPerIp.reset();
+    expect((await enterAs(code, 'Host', 'dev-real', '5678')).status).toBe(200);
+    const hv = (await body<HostView>(await sessionById.GET(req(`/api/host/sessions/${id}`, { headers: { cookie: c } }), params({ id })))).json;
+    expect(hv.players.find((p) => p.isHost)?.name).toBe('Host');
   });
 });

@@ -736,8 +736,9 @@ Everything in §8 still holds, and in a house session that is not a rehearsal:
 ### 17.7 Joining and the host
 
 - `GET /api/join/[code]` adds `mode`, `partyName`, `hasHost`, and per player `claimed`.
-- `POST /api/join/[code]/enter` (house only) body `{ name, deviceId, deviceLabel?, hostPasscode? }`:
-  - with `hostPasscode` (checked like the console login, rate limited): no host yet → this name becomes (or is created as) the host, lobby only; a host exists → the device takes over the host's player (the rejoin rule in §9). Returns `{ token }`.
+- Each house session has a **party PIN** (`state.hostPin`, 4 digits, random at creation, shown only on the console's Join tab; `set_host_pin { pin? }` sets a chosen one or a new random one). It is the only thing that makes a phone the host; the console passcode is never asked for on a phone, so a friend can host without access to the console's other sessions.
+- `POST /api/join/[code]/enter` (house only) body `{ name, deviceId, deviceLabel?, hostPin? }`:
+  - with `hostPin` (compared in constant time; at most 20 wrong guesses per party per PIN in 10 minutes, after which even the right PIN waits until the window passes or the console sets a new PIN; plus the login lockout per network): no host yet → this name becomes (or is created as) the host, lobby only; a host exists → the device takes over the host's player (the rejoin rule in §9). Returns `{ token }`.
   - existing name, never claimed, status lobby → claim it, `{ token }`.
   - existing claimed name → `{ needsApproval: true, playerId }`; the phone then uses the normal join request, which the host approves on their phone.
   - new name → add (17.3 late-arrival rules), `{ token }`.

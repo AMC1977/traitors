@@ -19,7 +19,7 @@ const CHECK_HINT: Record<ChecklistItem['id'], string> = {
   links: 'Send each player their private link from the Publish tab.',
   source: 'Pick a blind draw, or load a sealed set by its code, on the Questions tab.',
   lobby: 'Open the lobby on the Join tab and put the big screen on the TV.',
-  host: "On your own phone, scan the code, tap I'm the host and enter the console passcode.",
+  host: "On your own phone, scan the code, tap I'm the host and enter the party PIN shown on the Join tab.",
 };
 
 /** House checklist hints where they differ from the team party wording. */

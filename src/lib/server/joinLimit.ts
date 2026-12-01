@@ -4,9 +4,16 @@ import { SlidingWindow } from './rateLimit';
 export const joinPerIp = new SlidingWindow(10, 60_000);
 export const joinPerSession = new SlidingWindow(60, 60_000);
 
+/**
+ * Wrong house-party PINs, keyed by party and PIN (changing the PIN on the console starts afresh).
+ * 4 digits at 20 guesses per 10 minutes: brute force would take days, not an evening.
+ */
+export const pinFailures = new SlidingWindow(20, 10 * 60_000);
+
 export function resetJoinLimits(): void {
   joinPerIp.reset();
   joinPerSession.reset();
+  pinFailures.reset();
 }
 
 /**

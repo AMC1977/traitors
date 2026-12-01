@@ -871,6 +871,8 @@ export interface GameState {
   knownDeviceIds?: string[];
   /** House: where the 11 questions come from. Absent = blind draw. */
   houseSource?: HouseQuestionSource | null;
+  /** House: 4-digit PIN that makes a phone the host ("I'm the host"). Shown only on the console. */
+  hostPin?: string | null;
 }
 
 export interface HouseQuestionSource {
@@ -1711,6 +1713,8 @@ export interface HostView {
   redacted?: boolean;
   /** House question source (never question content). */
   houseSource?: HouseQuestionSource | null;
+  /** House: the party PIN the host enters on their phone. */
+  hostPin?: string | null;
 }
 
 export interface SessionSummary {
@@ -1779,6 +1783,8 @@ export type HostAction =
   /** Setup or lobby. Sealed: the route resolves the code and passes the set via opts.questionSets. */
   | { type: 'set_house_source'; kind: 'blind' }
   | { type: 'set_house_source'; kind: 'sealed'; code: string }
+  /** A new party PIN: the given 4 digits, or a random one when pin is absent. Any status before the end. */
+  | { type: 'set_host_pin'; pin?: string | null }
   // --- tie-break question (setup only). null = clear (a bank question is drawn at publish).
   | { type: 'set_tiebreak_question'; question: { text: string; answer: number; unit?: string; funFact?: string } | null }
   /** Copy a bank question (by id), or a random one when questionId is absent/null. */
@@ -1947,8 +1953,8 @@ export interface HouseEnterRequest {
   name: string;
   deviceId: string;
   deviceLabel?: string | null;
-  /** The console passcode: become the host, or take the host back on a new phone. */
-  hostPasscode?: string;
+  /** The party PIN (4 digits, shown on the console): become the host, or take the host back on a new phone. */
+  hostPin?: string;
 }
 export type HouseEnterResponse = { token: string } | { needsApproval: true; playerId: string };
 

@@ -4,6 +4,7 @@ import { STARTER_QUESTIONS } from '@/lib/questions/starter';
 import type { GameMode } from '@/lib/types';
 import { BOT_NAMES, defaultSettings, HOUSE_MAX_PLAYERS, HOUSE_MIN_PLAYERS, HOUSE_NAME_MAX, JOIN_CODE_ALPHABET } from './defaults';
 import { openLobby, publish } from './publish';
+import { newHostPin } from './house';
 import { randInt } from './rng';
 import { autoFillSlots, effectiveTeamCount, ensureTeamCount, newPlayer, rebalance } from './setup';
 import { addLog, clone, EngineError } from './util';
@@ -62,7 +63,7 @@ export function createSession(input: { name: string; questions?: Question[]; mod
     botSeed: Math.floor(ctx.rng() * 2 ** 31),
     tiebreakQuestion: null,
     tiebreak: null,
-    ...(mode === 'house' ? { houseSource: { kind: 'blind' as const, sealed: null } } : {}),
+    ...(mode === 'house' ? { houseSource: { kind: 'blind' as const, sealed: null }, hostPin: newHostPin(ctx.rng) } : {}),
   };
   ensureTeamCount(s, effectiveTeamCount(s), ctx);
   addLog(s, ctx.now, 'create', ctx.actor, { name, mode });

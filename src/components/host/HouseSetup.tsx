@@ -28,7 +28,7 @@ export const HOUSE_TABS: { id: SetupTab; label: string }[] = [
 export const HOUSE_NAME_MAX = 40;
 export const HOUSE_MIN = 5;
 export const HOUSE_MAX = 8;
-export const HOST_JOIN_LINE = "On your own phone, scan the code, tap I'm the host and enter the console passcode.";
+export const HOST_JOIN_LINE = "On your own phone, scan the code, tap I'm the host and enter the party PIN below.";
 
 const HOUSE_PLACEHOLDERS = [
   'traitorsHouse',
@@ -512,6 +512,23 @@ export function HouseJoinCard({ view, act }: TabProps) {
         <div>
           <strong>You are the host and a player.</strong>
           <div>{HOST_JOIN_LINE}</div>
+          {status !== 'ended' && (
+            <div className={s.row} style={{ marginTop: 8, alignItems: 'center', gap: 12 }}>
+              <span className={`${s.small} ${s.muted}`}>Party PIN</span>
+              <span className={s.joinCode} style={{ letterSpacing: '0.3em' }}>{view.hostPin ?? '----'}</span>
+              <button
+                className={s.btnSmall}
+                onClick={() => {
+                  if (window.confirm('Make a new party PIN? The old one stops working; a host already joined stays the host.')) void act({ type: 'set_host_pin' });
+                }}
+              >
+                New PIN
+              </button>
+            </div>
+          )}
+          <div className={`${s.small} ${s.muted}`} style={{ marginTop: 4 }}>
+            Only the host needs the PIN. If your phone dies, rejoin the same way and you get your seat back.
+          </div>
           <div className={`${s.small} ${s.muted}`} style={{ marginTop: 4 }}>
             {host
               ? host.joinedAt != null

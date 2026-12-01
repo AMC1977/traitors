@@ -196,6 +196,7 @@ export function hostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boo
     mode: 'house',
     redacted: false,
     houseSource: clone(houseSource(state)),
+    hostPin: state.hostPin ?? null,
     startCheck: houseStartCheck(state),
     players: full.players.map((p) => ({ ...p, isHost: state.players.find((x) => x.id === p.id)?.isHost === true })),
   };

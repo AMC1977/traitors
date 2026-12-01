@@ -44,6 +44,27 @@ export function normSealedCode(code: unknown): string | null {
   return new RegExp(`^[${SEALED_CODE_ALPHABET}]{${SEALED_CODE_LENGTH}}$`).test(c) ? c : null;
 }
 
+export const HOST_PIN_LENGTH = 4;
+
+export function newHostPin(rng: Rng): string {
+  let pin = '';
+  for (let i = 0; i < HOST_PIN_LENGTH; i++) pin += String(randInt(rng, 10));
+  return pin;
+}
+
+export function validHostPin(pin: unknown): pin is string {
+  return typeof pin === 'string' && new RegExp(`^[0-9]{${HOST_PIN_LENGTH}}$`).test(pin);
+}
+
+/** set_host_pin: a chosen 4-digit PIN, or a fresh random one. */
+export function setHostPin(s: GameState, pin: string | null | undefined, ctx: EngineCtx): void {
+  if (!isHouse(s)) bail('not_allowed', 'A party PIN is for house parties');
+  if (s.status === 'ended') bail('wrong_status', 'The game is over');
+  if (pin != null && !validHostPin(pin)) bail('validation', `The party PIN is ${HOST_PIN_LENGTH} digits`);
+  s.hostPin = pin ?? newHostPin(ctx.rng);
+  addLog(s, ctx.now, 'set_host_pin', ctx.actor, { chosen: pin != null });
+}
+
 export function houseSource(s: GameState): HouseQuestionSource {
   return s.houseSource ?? { kind: 'blind', sealed: null };
 }
@@ -159,7 +180,7 @@ export function houseStartCheck(s: GameState, dropUnjoined = false): CheckResult
     problems.push(`A house party needs ${HOUSE_MIN_PLAYERS} to ${HOUSE_MAX_PLAYERS} players (now ${active.length}).`);
   }
   const hosts = active.filter((p) => p.isHost);
-  if (hosts.length === 0) problems.push('The host has not joined yet: on their phone, tap "I\'m the host" and enter the passcode.');
+  if (hosts.length === 0) problems.push('The host has not joined yet: on their phone, tap "I\'m the host" and enter the party PIN.');
   if (hosts.length > 1) problems.push('There is more than one host.');
   const src = houseSource(s);
   if (src.kind === 'sealed') {
@@ -258,8 +279,8 @@ function claim(s: GameState, playerId: string, deviceId: string, now: Ms): strin
 }
 
 /**
- * A phone joins a house party by name. `asHost` means the route has verified the console
- * passcode: the device becomes the host (lobby, no host yet) or takes the host back.
+ * A phone joins a house party by name. `asHost` means the route has verified the party PIN:
+ * the device becomes the host (lobby, no host yet) or takes the host back.
  */
 export function houseEnter(
   state: GameState,
@@ -301,7 +322,7 @@ export function houseEnter(
       if (!validName(input.name)) bail('validation', 'Names must be 1 to 24 characters');
       const existing = s.players.find((p) => p.status !== 'removed' && normName(p.name) === normName(input.name));
       if (existing) {
-        if (existing.isHost) bail('not_allowed', `${existing.name} is the host. To rejoin as the host, tap "I'm the host" and enter the passcode.`);
+        if (existing.isHost) bail('not_allowed', `${existing.name} is the host. To rejoin as the host, tap "I'm the host" and enter the party PIN.`);
         const unclaimed = existing.joinedAt == null && existing.activeDeviceId == null && s.status === 'lobby';
         if (unclaimed) {
           token = claim(s, existing.id, deviceId, now);

@@ -14,7 +14,7 @@ import { applyOne } from './inputs';
 import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
 import { appointReplacement, buildPlayQuestions, openLobby, publish, redrawRoles, unpublish } from './publish';
 import { HOUSE_NAME_MAX } from './defaults';
-import { prepareHouseStart, setHouseSource } from './house';
+import { prepareHouseStart, setHostPin, setHouseSource } from './house';
 import type { HouseStartOpts } from './house';
 import {
   addPlayer,
@@ -304,6 +304,9 @@ function hostDispatch(
       return s;
     case 'set_house_source':
       setHouseSource(s, action, ctx, opts?.questionSets);
+      return s;
+    case 'set_host_pin':
+      setHostPin(s, action.pin, ctx);
       return s;
     case 'next': {
       if (s.status === 'lobby' && s.phase?.phase === 'LOBBY') {
