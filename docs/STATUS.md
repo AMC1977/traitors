@@ -11,8 +11,8 @@ Last updated 1 Dec 2026 (house party mode added). This file is the starting poin
 
 ## Where it lives
 
-- **Code:** GitHub `AMC1977/traitors`, branch `claude/great-mccarthy-6ek5l0`, draft pull request #1 (not yet merged to `main`).
-- **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Merging to `main` gives the public production address guests will use.
+- **Code:** GitHub `AMC1977/traitors`. Pull request #1 (team party and house party) was merged to `main` on 1 Dec; later work continues on `claude/great-mccarthy-6ek5l0` in new pull requests.
+- **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Production (from `main`) is public at https://traitors-plum.vercel.app.
 - **Database:** Supabase, connected through the Vercel integration. All Supabase variables are set for Production and Preview. `HOST_PASSCODE` is set in Vercel (sensitive; only the owner knows it).
 - **Database schema:** `supabase/schema.sql`. **New for house party:** the last block adds `question_sets.meta` and the `question_usage` table. The owner ran it on 1 Dec. (Without it, blind draws ignore history and sealed sets fail with a clear message; everything else works.) Run in Supabase as of 1 Dec: everything up to and including the `player_inputs` table, `sync_player_tokens`, `submit_player_input`, `delete_player_inputs`, `sessions.inputs_max_at` and `submit_player_input_ordered`. The last block, `submit_player_input_capped`, was handed to the owner on 1 Dec; check with them that it has been run. The code falls back safely (to `_ordered`, then plain arrival times) if it hasn't. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
 
@@ -84,7 +84,7 @@ The 700 target is untested with real people. In bot rehearsals pots landed betwe
 ## Before the party
 
 1. Owner rehearsal on the preview (8 simulated players, Quick timings).
-2. Merge pull request #1 to `main` to get the public address, and put it into `docs/PLAYER_GUIDE.md`.
+2. ~~Merge pull request #1 to `main`.~~ Done 1 Dec: the live address is **https://traitors-plum.vercel.app** (console `/host`, players `/play`), and it is in both player guides.
 3. Review the questions (`src/lib/questions/starter.ts` and `tiebreak.ts` were fact-checked; a human read-through is still wise).
 4. Publish the briefings at least a day ahead and send each player their private link.
 

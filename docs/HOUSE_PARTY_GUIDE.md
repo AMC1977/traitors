@@ -8,7 +8,7 @@
 
 ## Host: before the party
 
-1. On the laptop, open the game's address with `/host` on the end and enter the console passcode.
+1. On the laptop, open https://traitors-plum.vercel.app/host and enter the console passcode.
 2. Press **New game**, choose **House party** and type a name, like "Sam's house party".
 3. Questions: leave **Blind draw** on and the game picks them for you. Or, if a friend wrote you a set, choose **Sealed set** and type their 6-letter code.
 4. Want a practice? Press **New rehearsal**, choose **House party**, then **Start**, and watch it play itself.
@@ -24,7 +24,7 @@
 
 ## Players
 
-1. Scan the QR code on the TV. (No camera? Go to the game's address with `/play` on the end and type the 5-letter code.)
+1. Scan the QR code on the TV. (No camera? Go to https://traitors-plum.vercel.app/play and type the 5-letter code.)
 2. Type your name and tap **Join**. That's it.
 3. When the game starts, hold the button to see your role. Tell nobody.
 4. Before each round comes **eyes down**: hold the button to study the questions. Keep your eyes on your own phone.
