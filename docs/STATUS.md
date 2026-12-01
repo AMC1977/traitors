@@ -52,7 +52,7 @@ All agreed with the owner during the build:
 - **Big screen:** a small rejoin QR code in the footer throughout the game.
 - **Rehearsals:** simulated players (bots) with a per-player Auto toggle, **Quick timings** (a full game in about 9 minutes), and the table view.
 - **Rejoin requests** show phone type, age and a "played before" badge. They are rate limited.
-- **Guides:** `docs/GAMES_MASTER_GUIDE.md` and `docs/PLAYER_GUIDE.md`.
+- **Guides:** `docs/GAMES_MASTER_GUIDE.md` and `docs/PLAYER_GUIDE.md` (team party), and `docs/HOUSE_PARTY_GUIDE.md` (house party: devices, host steps, player steps).
 
 ## House party mode (added 1 Dec 2026)
 
