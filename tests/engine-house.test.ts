@@ -341,6 +341,8 @@ describe('house party: eyes down and visibility', () => {
     const v = hostView(real, now);
     expect(v.redacted).toBe(true);
     expect(v.players.every((p) => p.role === null)).toBe(true);
+    expect(v.players.every((p) => p.personalPath === null)).toBe(true);
+    for (const p of real.players) if (p.token) expect(json(v)).not.toContain(p.token);
     expect(v.playQuestions).toBeNull();
     expect(v.currentQuestion).toBeNull();
     expect(v.answers).toEqual([]);

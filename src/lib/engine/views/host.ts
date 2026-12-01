@@ -146,7 +146,8 @@ function redact(view: HostView, state: GameState, now: Ms): HostView {
   return {
     ...view,
     redacted: true,
-    players: view.players.map((p) => ({ ...p, role: null, replacementTraitor: false })),
+    // No private links either: opening a player's phone would show their role and eyes-down answers.
+    players: view.players.map((p) => ({ ...p, role: null, replacementTraitor: false, personalPath: null })),
     questionPool: [],
     slots: blank,
     playQuestions: null,
