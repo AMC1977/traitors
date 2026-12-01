@@ -301,11 +301,40 @@ export class SupabaseStore implements ServerStore {
   }
 
   private orderedSubmitMissing = false;
+  private legacyOrderedMissing = false;
 
-  async submitInput(sessionId: string, input: PendingInput): Promise<{ inputsRev: number; at: number }> {
-    // One statement: commit-ordered at, append, inputs_rev bump (supabase/schema.sql).
+  async submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }> {
+    // One statement: ordered-but-capped at, append, inputs_rev bump (supabase/schema.sql).
     // The key is unique per input (slot|seq|at|device) so the table is append-only.
     if (!this.orderedSubmitMissing) {
+      const { data, error } = await this.db.rpc('submit_player_input_capped', {
+        p_session_id: sessionId,
+        p_player_id: input.playerId,
+        p_kind: input.kind,
+        p_slot_key: input.key,
+        p_suffix: `|${input.seq}|`,
+        p_device: input.deviceId ?? '',
+        p_value: input.value,
+        p_at: input.at,
+        p_latest_at: Math.max(input.at, latestAt ?? input.at),
+        p_seq: input.seq,
+      });
+      if (!error) {
+        const row = (Array.isArray(data) ? data[0] : data) as { inputs_rev: number | null; stored_at: number | string } | null;
+        const inputsRev = num(row?.inputs_rev);
+        if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
+        return { inputsRev, at: Number(row.stored_at) };
+      }
+      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+        this.orderedSubmitMissing = true;
+        console.warn('[store] submit_player_input_capped() not installed; run supabase/schema.sql. Falling back.');
+      } else {
+        fail('submitInput', error);
+      }
+    }
+    // Fallback 1: the previous ordered function (never loses a confirmed input, but can
+    // move an input past its deadline, so an on-time tap is sometimes refused).
+    if (!this.legacyOrderedMissing) {
       const { data, error } = await this.db.rpc('submit_player_input_ordered', {
         p_session_id: sessionId,
         p_player_id: input.playerId,
@@ -324,12 +353,13 @@ export class SupabaseStore implements ServerStore {
         return { inputsRev, at: Number(row.stored_at) };
       }
       if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
-        this.orderedSubmitMissing = true;
-        console.warn('[store] submit_player_input_ordered() not installed; run supabase/schema.sql. Falling back (inputs not commit-ordered).');
+        this.legacyOrderedMissing = true;
+        console.warn('[store] submit_player_input_ordered() not installed either; inputs are not save-ordered. Run supabase/schema.sql.');
       } else {
         fail('submitInput', error);
       }
     }
+    // Last resort: true arrival time (a slow first answer can then cancel a confirmed change).
     const { data, error } = await this.db.rpc('submit_player_input', {
       p_session_id: sessionId,
       p_player_id: input.playerId,

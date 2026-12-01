@@ -1,6 +1,6 @@
 # Project status and handover
 
-Last updated 30 Nov 2026. This file is the starting point for any new session. Read it first, then `docs/SPEC.md` (the original product spec) and `docs/TECH_SPEC.md` (the build contract). Where this file records a later decision, this file wins.
+Last updated 1 Dec 2026. This file is the starting point for any new session. Read it first, then `docs/SPEC.md` (the original product spec) and `docs/TECH_SPEC.md` (the build contract). Where this file records a later decision, this file wins.
 
 ## What this is
 
@@ -11,7 +11,7 @@ Last updated 30 Nov 2026. This file is the starting point for any new session. R
 - **Code:** GitHub `AMC1977/traitors`, branch `claude/great-mccarthy-6ek5l0`, draft pull request #1 (not yet merged to `main`).
 - **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Merging to `main` gives the public production address guests will use.
 - **Database:** Supabase, connected through the Vercel integration. All Supabase variables are set for Production and Preview. `HOST_PASSCODE` is set in Vercel (sensitive; only the owner knows it).
-- **Database schema:** `supabase/schema.sql`. Every block in it has been run in Supabase as of 30 Nov, including the `player_inputs` table and the `sync_player_tokens`, `submit_player_input` and `delete_player_inputs` functions. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
+- **Database schema:** `supabase/schema.sql`. Run in Supabase as of 1 Dec: everything up to and including the `player_inputs` table, `sync_player_tokens`, `submit_player_input`, `delete_player_inputs`, `sessions.inputs_max_at` and `submit_player_input_ordered`. The last block, `submit_player_input_capped`, was handed to the owner on 1 Dec; check with them that it has been run. The code falls back safely (to `_ordered`, then plain arrival times) if it hasn't. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
 
 ## Routes
 
@@ -59,9 +59,10 @@ All agreed with the owner during the build:
 
 ## Testing
 
-- `npm test` runs about 280 vitest tests: engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
+- `npm test` runs 309 vitest tests: engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
 - An overnight deep test (rules fuzzing, security, browsers, load and a fact-check) found issues that were all fixed in commits `5e824a4` to `27b0a55`. The testers' scripts are in the session scratchpad and will not survive into a new session; the important cases were adopted into `tests/engine-fixes.test.ts`.
-- **Still open as of writing:** a final retest (browser and security/fuzz reruns against `27b0a55`) was running when this note was written. Check the pull request and the last session for its results.
+- **Final retest (1 Dec):** 400 fuzzed games with no endless tie-breaks, 0 lost acknowledged taps out of about 120,000, a monotonic poll cursor (equal cursors always gave identical views across about 7,400 responses), 27 of 27 targeted cases and 0 leaks. It found two last issues, both fixed in the commit after `3c515f4`: an on-time tap could get a false 409 because the store re-timed inputs past the deadline (now capped at deadline − 1 ms, first input per slot only), and an identical resend of a vote or decision returned a false "Too late" (now 200).
+- **Input timing in one line:** each input is stored with `at = max(arrival, last stored + 1)` but never past its window's deadline, so the fold order is deterministic and an acknowledged on-time tap always counts. The view cursor is `inputs_rev × 1,000,000 + rev`.
 - Not yet done: a full game by the owner on the live preview against real Supabase. Reads from Supabase are confirmed working; writes have only been tested against the file store.
 
 ## Before the party

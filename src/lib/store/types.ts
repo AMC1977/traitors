@@ -63,12 +63,16 @@ export interface ServerStore extends Store {
   /**
    * Atomically APPENDS an input (engine contract: the stored set only grows until a
    * fold is committed; applyInputs decides which input of a slot wins) and bumps the
-   * session's inputsRev, in one statement. The stored `at` is commit-ordered:
-   * max(input.at, newest `at` ever stored for the session + 1), so an input saved
-   * later always folds after every input saved before it and can never change the
-   * outcome of one that was already confirmed. Returns the new inputsRev and the stored at.
+   * session's inputsRev, in one statement.
+   *
+   * Ordering: the stored `at` is the true arrival time, moved later only as far as
+   * needed to come after the newest stored input (+1 ms), and never past `latestAt`
+   * (the input's own window deadline - 1; pass input.at to never move it). So an input
+   * saved later folds after inputs saved before it (it cannot cancel one already
+   * confirmed) without ever leaving the window it arrived in.
+   * Returns the new inputsRev and the stored at.
    */
-  submitInput(sessionId: string, input: PendingInput): Promise<{ inputsRev: number; at: number }>;
+  submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }>;
   /** Deletes exactly these inputs (by inputId); any other input, including a newer tap in the same slot, is kept. */
   deleteInputs(sessionId: string, inputs: PendingInput[]): Promise<void>;
 }
@@ -132,4 +136,10 @@ export function parseStoredInputKey(stored: string): { key: string; deviceId: st
   if (parts.length < 4) return { key: stored, deviceId: null };
   const deviceId = parts.slice(3).join('|');
   return { key: parts[0], deviceId: deviceId || null };
+}
+
+/** The stored time for an input: arrival, moved after `maxAt` if allowed, never past `latestAt`. */
+export function orderedAt(arrival: number, maxAt: number, latestAt: number | undefined): number {
+  const cap = Math.max(arrival, latestAt ?? arrival);
+  return Math.min(Math.max(arrival, maxAt + 1), cap);
 }

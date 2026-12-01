@@ -5,6 +5,7 @@ import { DuplicateKeyError } from './errors';
 import {
   computeWakeAt,
   inputId,
+  orderedAt,
   summaryOf,
   type PlayerTokenInfo,
   type PresenceRow,
@@ -257,7 +258,7 @@ export class FileStore implements ServerStore {
     return Object.values(map);
   }
 
-  async submitInput(sessionId: string, input: PendingInput): Promise<{ inputsRev: number; at: number }> {
+  async submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }> {
     if (!safeId(sessionId)) throw new Error('Invalid session id');
     // Lock order: inputs, then session (CAS takes only the session lock). Holding both
     // makes "assign at, append, bump inputsRev" one atomic step, like the SQL function.
@@ -265,13 +266,13 @@ export class FileStore implements ServerStore {
       this.mutex.run(sessionId, async () => {
         const m = await this.readMeta(sessionId);
         if (!m) throw new Error('Session not found');
-        const at = Math.max(input.at, (m.inputsMaxAt ?? 0) + 1);
+        const at = orderedAt(input.at, m.inputsMaxAt ?? 0, latestAt);
         const stored: PendingInput = { ...input, at };
         const map = (await this.readJson<Record<string, PendingInput>>(this.inputsPath(sessionId))) ?? {};
         map[inputId(stored)] = stored;
         await this.writeJson(this.inputsPath(sessionId), map);
         const inputsRev = (m.inputsRev ?? 0) + 1;
-        await this.writeJson(this.metaPath(sessionId), { ...m, inputsRev, inputsMaxAt: at });
+        await this.writeJson(this.metaPath(sessionId), { ...m, inputsRev, inputsMaxAt: Math.max(m.inputsMaxAt ?? 0, at) });
         return { inputsRev, at };
       }),
     );

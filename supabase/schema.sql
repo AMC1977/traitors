@@ -182,3 +182,49 @@ $$;
 
 revoke all on function public.submit_player_input_ordered(text, text, text, text, text, text, jsonb, bigint, integer) from public, anon, authenticated;
 grant execute on function public.submit_player_input_ordered(text, text, text, text, text, text, jsonb, bigint, integer) to service_role;
+
+-- Ordered input times that never leave their window (additive; safe to re-run).
+-- Replaces the use of submit_player_input_ordered (left in place, unused). An input's
+-- stored `at` is its true arrival time, moved later only to come after the newest
+-- stored input (+1 ms) and never past p_latest_at (its own window deadline - 1 ms,
+-- computed by the server; equal to p_at for inputs whose time must not move).
+create or replace function public.submit_player_input_capped(
+  p_session_id text, p_player_id text, p_kind text, p_slot_key text, p_suffix text, p_device text,
+  p_value jsonb, p_at bigint, p_latest_at bigint, p_seq integer
+)
+returns table (inputs_rev integer, stored_at bigint)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_max bigint;
+  v_at  bigint;
+  v_rev integer;
+begin
+  select coalesce(s.inputs_max_at, 0) into v_max
+    from public.sessions s where s.id = p_session_id
+    for update;
+  if not found then
+    return;
+  end if;
+  v_at := least(greatest(p_at, v_max + 1), greatest(p_at, p_latest_at));
+
+  update public.sessions s
+     set inputs_max_at = greatest(coalesce(s.inputs_max_at, 0), v_at),
+         inputs_rev    = coalesce(s.inputs_rev, 0) + 1
+   where s.id = p_session_id
+  returning s.inputs_rev into v_rev;
+
+  insert into public.player_inputs (session_id, player_id, kind, key, value, at, seq)
+  values (p_session_id, p_player_id, p_kind, p_slot_key || p_suffix || v_at || '|' || p_device, p_value, v_at, p_seq)
+  on conflict (session_id, player_id, kind, key) do nothing;
+
+  inputs_rev := v_rev;
+  stored_at := v_at;
+  return next;
+end;
+$$;
+
+revoke all on function public.submit_player_input_capped(text, text, text, text, text, text, jsonb, bigint, bigint, integer) from public, anon, authenticated;
+grant execute on function public.submit_player_input_capped(text, text, text, text, text, text, jsonb, bigint, bigint, integer) to service_role;

@@ -418,11 +418,12 @@ describe('FileStore player inputs', () => {
   it('appends every input (the engine picks the winner per slot) and bumps inputsRev atomically', async () => {
     const store = new FileStore(tempDir());
     await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
-    expect(await store.submitInput('s_a', inp(2, 100, 1))).toEqual({ inputsRev: 1, at: 100 });
-    expect(await store.submitInput('s_a', inp(1, 200, 2))).toEqual({ inputsRev: 2, at: 200 });
-    // Arrived earlier than one already saved: stored just after it (commit order).
-    expect(await store.submitInput('s_a', inp(2, 150, 3))).toEqual({ inputsRev: 3, at: 201 });
-    expect((await store.submitInput('s_a', inp(2, 150, 3))).at).toBe(202);
+    const CAP = 10_000; // window deadline - 1
+    expect(await store.submitInput('s_a', inp(2, 100, 1), CAP)).toEqual({ inputsRev: 1, at: 100 });
+    expect(await store.submitInput('s_a', inp(1, 200, 2), CAP)).toEqual({ inputsRev: 2, at: 200 });
+    // Arrived earlier than one already saved: stored just after it (save order).
+    expect(await store.submitInput('s_a', inp(2, 150, 3), CAP)).toEqual({ inputsRev: 3, at: 201 });
+    expect((await store.submitInput('s_a', inp(2, 150, 3), CAP)).at).toBe(202);
     const all = await store.listInputs('s_a');
     expect(all.map((i) => i.at).sort()).toEqual([100, 200, 201, 202]);
     expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(4);
@@ -447,7 +448,7 @@ describe('FileStore player inputs', () => {
     const store = new FileStore(tempDir());
     await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
     const order = [5, 2, 9, 1, 7, 3, 8, 4, 6];
-    const res = await Promise.all(order.map((seq) => store.submitInput('s_a', inp(seq, 1000 - seq, (seq % 4) as 0 | 1 | 2 | 3))));
+    const res = await Promise.all(order.map((seq) => store.submitInput('s_a', inp(seq, 1000 - seq, (seq % 4) as 0 | 1 | 2 | 3), 5000)));
     expect((await store.listInputs('s_a')).length).toBe(order.length);
     // Stored times are strictly increasing in commit (inputsRev) order.
     const byCommit = res.slice().sort((a, b) => a.inputsRev - b.inputsRev).map((r) => r.at);
@@ -476,5 +477,26 @@ describe('stored input keys', () => {
     expect(parseStoredInputKey(k)).toEqual({ key: 't1:main', deviceId: 'a|b' });
     expect(parseStoredInputKey(storedInputKey({ key: 'q0', seq: 0, at: 1 }))).toEqual({ key: 'q0', deviceId: null });
     expect(parseStoredInputKey('q0')).toEqual({ key: 'q0', deviceId: null }); // pre-change row
+  });
+});
+
+describe('ordered input times stay inside their window', () => {
+  const inp = (seq: number, at: number) => ({
+    playerId: 'p_1', kind: 'answer' as const, key: 'q0',
+    value: { type: 'answer' as const, questionIndex: 0, option: 1 as const, seq }, at, seq,
+  });
+  it('moves an input after the newest saved one, but never past its cap', async () => {
+    const { orderedAt } = await import('@/lib/store/types');
+    expect(orderedAt(100, 50, 199)).toBe(100); // already after
+    expect(orderedAt(100, 150, 199)).toBe(151); // moved after the newest
+    expect(orderedAt(100, 500, 199)).toBe(199); // capped at its window deadline - 1
+    expect(orderedAt(100, 500, undefined)).toBe(100); // never moved
+    expect(orderedAt(100, 500, 100)).toBe(100);
+    const store = new FileStore(tempDir());
+    await store.createSession(fakeState('s_a', 'ABCDE', 'scr_a'));
+    await store.submitInput('s_a', { ...inp(1, 5000), kind: 'jury', key: 'jury' } as never, 5000); // saved first, later time
+    const r = await store.submitInput('s_a', inp(1, 1000), 1999);
+    expect(r.at).toBe(1999);
+    expect((await store.getSessionMeta('s_a'))!.inputsRev).toBe(2);
   });
 });

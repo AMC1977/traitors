@@ -24,6 +24,8 @@ import { getStore } from '@/lib/store';
 import { loginLimitConfig, resetLoginLimits } from '@/lib/server/loginLimit';
 import { resetJoinLimits } from '@/lib/server/joinLimit';
 import { clientIp } from '@/lib/server/rateLimit';
+import { latestStoredAt } from '@/lib/server/inputCheck';
+import type { GameState, PendingInput } from '@/lib/types';
 import { FileStore } from '@/lib/store/file';
 
 const BASE = 'http://localhost';
@@ -169,11 +171,11 @@ describe('a 200 always means counted, even when the host acts while a tap is bei
       const tapAt = at === 'after' ? g.endsAt - 100 : g.endsAt - 5000;
       g.setNow(tapAt);
       const realSubmit = store.submitInput.bind(store);
-      vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input) => {
+      vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input, latestAt) => {
         g.setNow(at === 'after' ? g.endsAt + 400 : tapAt + 300);
         await hostAct(g.cookie, g.id, action as HostAction);
         g.setNow(at === 'after' ? g.endsAt + 600 : tapAt + 500);
-        return realSubmit(sid, input);
+        return realSubmit(sid, input, latestAt);
       });
       const res = await answer(g.players[2].tok, 2);
       vi.restoreAllMocks();
@@ -201,9 +203,9 @@ describe('a 200 always means counted, even when the host acts while a tap is bei
     const store = getStore();
     g.setNow(g.endsAt - 100);
     const realSubmit = store.submitInput.bind(store);
-    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input) => {
+    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input, latestAt) => {
       await new Promise((r) => setTimeout(r, 400)); // real time: the save is slow
-      return realSubmit(sid, input);
+      return realSubmit(sid, input, latestAt);
     });
     const tap = answer(g.players[3].tok, 1);
     await new Promise((r) => setTimeout(r, 50));
@@ -225,10 +227,10 @@ describe('a 200 always means counted, even when the host acts while a tap is bei
     const realSubmit = store.submitInput.bind(store);
     let changeStatus = 0;
     g.setNow(g.endsAt - 2000);
-    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input) => {
+    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input, latestAt) => {
       g.setNow(g.endsAt - 1990);
       changeStatus = (await answer(A.tok, 3, 2)).status; // validated while P is not yet saved
-      return realSubmit(sid, input);
+      return realSubmit(sid, input, latestAt);
     });
     const pRes = await answer(P.tok, 2, 1);
     vi.restoreAllMocks();
@@ -319,4 +321,74 @@ describe('limits', () => {
     expect(res.json.ignored).toBe(true);
     expect(await countedAnswer(g, g.players[0].id)).toBe(2);
   }, 60_000);
+});
+
+describe('retest 2 regressions', () => {
+  it('an on-time answer is not pushed past the deadline by an input with a later time saved first', async () => {
+    const g = await atAnswerWindow();
+    const store = getStore();
+    g.setNow(g.endsAt - 50);
+    const realSubmit = store.submitInput.bind(store);
+    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input, latestAt) => {
+      // Meanwhile an input allowed after the deadline (a jury pick) is saved first.
+      await realSubmit(sid, {
+        playerId: g.players[7].id, kind: 'jury', key: 'jury',
+        value: { type: 'jury_picks', suspectIds: [] }, at: g.endsAt + 300, seq: 0, deviceId: null,
+      });
+      return realSubmit(sid, input, latestAt);
+    });
+    const res = await answer(g.players[4].tok, 3);
+    vi.restoreAllMocks();
+    expect(res.status).toBe(200);
+    expect(await countedAnswer(g, g.players[4].id)).toBe(3);
+  }, 60_000);
+
+  it('resending the same vote while the window is open is counted (200), not "too late"', async () => {
+    const g = await atAnswerWindow();
+    let host = await hostGet(g.cookie, g.id);
+    let t = Date.now();
+    for (let i = 0; i < 1500 && host.phase?.phase !== 'TABLE_VOTE'; i++) {
+      t += 1000;
+      g.setNow(t);
+      host = await hostGet(g.cookie, g.id);
+    }
+    expect(host.phase?.phase).toBe('TABLE_VOTE');
+    const voter = g.players.find((p) => host.tables[0]?.teams.some((tt) => tt.voting && host.players.find((x) => x.id === p.id)?.teamId === tt.teamId))!;
+    const vote = () =>
+      playAction.POST(
+        req('/api/play/action', {
+          body: { action: { type: 'vote', table: 1, stage: 'main', target: 'nobody' } },
+          headers: { 'x-player-token': voter.tok },
+        }),
+      );
+    expect((await vote()).status).toBe(200);
+    g.setNow(t + 200);
+    const again = await vote();
+    expect([200]).toContain(again.status);
+  }, 120_000);
+});
+
+describe('how far the store may move an input for ordering', () => {
+  const live = (over: Partial<GameState['phase'] & object>, answers: GameState['answers'] = []) =>
+    ({
+      phase: { phase: 'QUESTION_ANSWER', endsAt: 10_000, pausedAt: null, ...over },
+      players: [{ id: 'p_1', roleConfirmedAt: null }],
+      answers, votes: [], finalDecisions: [], juryPicks: [], splitSteal: null, tiebreak: null,
+    }) as unknown as GameState;
+  const input = (kind: PendingInput['kind'] = 'answer'): PendingInput => ({
+    playerId: 'p_1', kind, key: kind === 'answer' ? 'q0' : 'jury',
+    value: kind === 'answer' ? { type: 'answer', questionIndex: 0, option: 1 } : { type: 'jury_picks', suspectIds: [] },
+    at: 5000, seq: 1, deviceId: null,
+  });
+  it('a first answer may move up to just before its deadline', () => {
+    expect(latestStoredAt(live({}), input())).toBe(9_999);
+  });
+  it('an answer change, or a jury pick, never moves', () => {
+    const filled = live({}, [{ playerId: 'p_1', questionIndex: 0, option: 0, at: 4000, correct: false }]);
+    expect(latestStoredAt(filled, input())).toBe(5000);
+    expect(latestStoredAt(live({}), input('jury'))).toBe(5000);
+  });
+  it('while paused, only a short ordering slack', () => {
+    expect(latestStoredAt(live({ pausedAt: 4000 }), input())).toBe(6000);
+  });
 });

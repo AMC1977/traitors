@@ -4,7 +4,7 @@ import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { isMoved, runSession, settle, withViewRev } from '@/lib/server/session';
 import { healRowIfStale, playerExists, resolvePlayerRequest } from '@/lib/server/player';
 import { loadInputs, loadStored } from '@/lib/server/stateCache';
-import { inputCounted } from '@/lib/server/inputCheck';
+import { inputCounted, latestStoredAt } from '@/lib/server/inputCheck';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -63,7 +63,8 @@ export async function POST(req: Request): Promise<Response> {
       return json(res);
     }
 
-    const saved = await pr.store.submitInput(pr.sessionId, v.input);
+    // Ordering may move a first input later, but never past its window's deadline.
+    const saved = await pr.store.submitInput(pr.sessionId, v.input, latestStoredAt(loaded.live, v.input));
     const inputsRev = saved.inputsRev;
     // The store may have moved `at` forward a little to keep inputs in commit order.
     const input: PendingInput = { ...v.input, at: saved.at };

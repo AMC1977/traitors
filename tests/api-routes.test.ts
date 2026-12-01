@@ -777,12 +777,12 @@ describe('player inputs without compare-and-swap', () => {
     const store = getStore();
     g.setNow(g.endsAt - 100);
     const realSubmit = store.submitInput.bind(store);
-    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input) => {
+    vi.spyOn(store, 'submitInput').mockImplementationOnce(async (sid, input, latestAt) => {
       // While this submit is in flight, the deadline passes and the console polls.
       g.setNow(g.endsAt + 500);
       const h = await hostGet(g.cookie, g.id);
       expect(h.phase?.phase).toBe('QUESTION_REVEAL'); // live view moves on
-      return realSubmit(sid, input);
+      return realSubmit(sid, input, latestAt);
     });
     const res = await answer(g.players[2].tok, 2);
     expect(res.status).toBe(200);
