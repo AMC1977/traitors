@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AuthorQuestionInput, AuthorSetResponse, Question, QuestionSet } from '@/lib/types';
 import { SLOT_COUNT } from '@/lib/types';
 import { normSealedCode, sealedProblems, sealedSetId, SEALED_CODE_ALPHABET, SEALED_CODE_LENGTH } from '@/lib/engine';
+import { ANSWER_MISSING } from '@/lib/engine/house';
 import { ApiFailure } from './http';
 import { randomFrom } from './session';
 import { SlidingWindow } from './rateLimit';
@@ -61,7 +62,8 @@ export function parseAuthorSet(body: Record<string, unknown>): { name: string; q
     const opts = Array.isArray(q.options) ? q.options : [];
     const options = [0, 1, 2, 3].map((k) => str(opts[k], OPTION_MAX, `Question ${i + 1}, option ${'ABCD'[k]}`)) as Question['options'];
     const ci = q.correctIndex;
-    const correctIndex = ci === 0 || ci === 1 || ci === 2 || ci === 3 ? ci : 0;
+    const picked = ci === 0 || ci === 1 || ci === 2 || ci === 3;
+    const correctIndex = picked ? ci : 0;
     const tag = q.tag === 'knowable' ? 'knowable' : 'unknowable';
     const fact = str(q.funFact, FACT_MAX, `Question ${i + 1}, fun fact`);
     return {
@@ -70,7 +72,8 @@ export function parseAuthorSet(body: Record<string, unknown>): { name: string; q
       options,
       correctIndex,
       tag,
-      themes: [],
+      // Stored as A but marked, so the set cannot be played until the author picks one.
+      themes: picked ? [] : [ANSWER_MISSING],
       funFact: fact || null,
     };
   });
@@ -83,7 +86,13 @@ export function authorView(set: QuestionSet): AuthorSetResponse {
     code,
     name: set.name,
     questions: set.questions.map(
-      (q): AuthorQuestionInput => ({ text: q.text, options: [...q.options] as AuthorQuestionInput['options'], correctIndex: q.correctIndex, tag: q.tag, funFact: q.funFact }),
+      (q): AuthorQuestionInput => ({
+        text: q.text,
+        options: [...q.options] as AuthorQuestionInput['options'],
+        correctIndex: q.themes.includes(ANSWER_MISSING) ? null : q.correctIndex,
+        tag: q.tag,
+        funFact: q.funFact,
+      }),
     ),
     problems: sealedProblems(set.questions),
     updatedAt: set.updatedAt,

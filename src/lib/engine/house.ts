@@ -31,6 +31,8 @@ import { addLog, bail, bump, clone, EngineError, fail, isHouse, normName, ok, pl
 export const SEALED_PREFIX = 'sealed_';
 export const SEALED_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const SEALED_CODE_LENGTH = 6;
+/** Theme on a sealed-set question whose author has not picked the correct answer yet. */
+export const ANSWER_MISSING = 'answer-missing';
 
 export function sealedSetId(code: string): string {
   return SEALED_PREFIX + code.trim().toUpperCase();
@@ -51,11 +53,11 @@ export function houseSource(s: GameState): HouseQuestionSource {
 // ---------------------------------------------------------------------------
 
 /** Problems that stop a sealed set being played (exactly 11 valid questions in play order). */
-export function sealedProblems(questions: Pick<Question, 'text' | 'options' | 'correctIndex' | 'tag'>[]): string[] {
+export function sealedProblems(questions: (Pick<Question, 'text' | 'options' | 'correctIndex' | 'tag'> & { themes?: string[] })[]): string[] {
   const problems: string[] = [];
   if (questions.length !== SLOT_COUNT) problems.push(`A sealed set needs exactly ${SLOT_COUNT} questions (it has ${questions.length}).`);
   questions.forEach((q, i) => {
-    const p = questionProblem(q);
+    const p = questionProblem(q) ?? (q.themes?.includes(ANSWER_MISSING) ? 'The correct answer has not been picked' : null);
     if (p) problems.push(`Question ${i + 1}: ${p}.`);
   });
   return problems;

@@ -196,7 +196,7 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
           <div className={s.topSide}>{v.timer?.paused && <div className={s.pausedTag}>Paused</div>}</div>
           <div className={s.topMid}>{showStrip && (house && v.house ? <HouseBar pot={v.house.potDisplay} target={v.house.potTarget} /> : <PotsStrip v={v} />)}</div>
           <div className={s.topSide} style={{ justifyContent: 'flex-end' }}>
-            {timed && st.type !== 'briefing' && <div className={urgent ? s.clockLow : s.clock}>{formatClock(remaining)}</div>}
+            {timed && st.type !== 'briefing' && st.type !== 'eyesDown' && <div className={urgent ? s.clockLow : s.clock}>{formatClock(remaining)}</div>}
           </div>
         </div>
         <FitBox key={st.type}>
@@ -1165,13 +1165,13 @@ function HouseBar({ pot, target, large = false }: { pot: number; target: number;
           <CountUp value={pot} from={large ? 0 : undefined} />
         </span>
         <span className={s.houseBarLabel}>
-          {reached ? 'Target reached' : `Target ${fmt(target)}`}
+          {reached ? 'Target reached' : `${fmt(target - pot)} to go`}
         </span>
       </div>
       <div className={s.houseTrack}>
         <div className={`${reached ? s.houseFillReached : s.houseFill} ${large ? s.houseFillGrow : ''}`} style={{ width: `${fillPct}%` }} />
         <div className={s.houseMark} style={{ left: `${markPct}%` }}>
-          <span>{fmt(target)}</span>
+          <span>Target {fmt(target)}</span>
         </div>
       </div>
     </div>
@@ -1270,7 +1270,7 @@ function HouseReveal({ v, st }: { v: ScreenView; st: Stage<'questionReveal'> }) 
 }
 
 function tooFewLine(): string {
-  return 'Four or fewer at the table: no vote this time';
+  return 'Four or fewer are left at the table.';
 }
 
 function HouseTableDiscuss({ v, st }: { v: ScreenView; st: Stage<'tableDiscuss'> }) {

@@ -1965,7 +1965,8 @@ export interface HostPhoneRequest {
 export interface AuthorQuestionInput {
   text: string;
   options: [string, string, string, string];
-  correctIndex: OptionIndex;
+  /** null = the author has not picked one yet (a draft; the set cannot be played). */
+  correctIndex: OptionIndex | null;
   tag: QuestionTag;
   funFact: string | null;
 }

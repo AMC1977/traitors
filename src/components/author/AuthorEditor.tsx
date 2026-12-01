@@ -83,7 +83,7 @@ function toRequest(d: Draft): AuthorSaveRequest {
       text: q.text.trim(),
       options: q.options.map((o) => o.trim()) as AuthorQuestionInput['options'],
       // The type needs a letter; an unpicked answer is flagged on the page before saving.
-      correctIndex: q.correctIndex ?? 0,
+      correctIndex: q.correctIndex,
       tag: q.tag,
       funFact: q.funFact.trim() ? q.funFact.trim() : null,
     })),

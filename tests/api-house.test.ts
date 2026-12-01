@@ -174,6 +174,13 @@ describe('house party over HTTP', () => {
     const { code, editKey } = created.json;
     expect(code).toMatch(/^[A-Z]{6}$/);
     expect(created.json.problems.length).toBeGreaterThan(0);
+    // No answer picked yet: a problem, and it reads back as null rather than A.
+    const draft = await body<AuthorSaveResponse>(
+      await authorSets.POST(req('/api/author/sets', { body: { name: 'Draft', questions: Array.from({ length: 11 }, (_, i) => ({ ...QUESTION(i), correctIndex: i === 3 ? null : QUESTION(i).correctIndex })) } })),
+    );
+    expect(draft.json.problems).toEqual(['Question 4: The correct answer has not been picked.']);
+    const draftBack = await body<AuthorSetResponse>(await authorSet.GET(req(`/api/author/sets/${draft.json.code}?key=${draft.json.editKey}`), params({ code: draft.json.code })));
+    expect(draftBack.json.questions[3].correctIndex).toBeNull();
 
     // Author edits need the key.
     expect((await authorSet.GET(req(`/api/author/sets/${code}?key=nope`), params({ code }))).status).toBe(404);
