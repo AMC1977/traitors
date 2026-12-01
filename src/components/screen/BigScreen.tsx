@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { AnswerSpread, PublicLeaderboardEntry, PublicTeam, ScreenStage, ScreenView } from '@/lib/types';
+import type { AnswerSpread, PublicHouseResult, PublicLeaderboardEntry, PublicTeam, Role, ScreenStage, ScreenView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
@@ -50,6 +50,11 @@ function CountUp({ value, from, delayMs = 0, durationMs = 1400 }: { value: numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, from]);
   return <>{shown}</>;
+}
+
+/** House party session (one table, pot against a target). Absent mode = teams. */
+function isHouse(v: ScreenView): boolean {
+  return v.mode === 'house';
 }
 
 function andList(xs: string[]): string {
@@ -110,6 +115,18 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
       const sound: SoundName = st.beat === 'WINNER' ? 'fanfare' : st.beat === 'ANSWER' ? 'reveal' : 'tick';
       return { key: `tbr:${st.beat}:${st.currentPartyKey ?? ''}`, sound };
     }
+    case 'eyesDown':
+      return { key: `ed:${st.round}`, sound: 'card' };
+    case 'houseFinale': {
+      const cur = st.players.find((p) => p.current);
+      let sound: SoundName | null = null;
+      if (st.beat === 'TARGET') sound = 'reveal';
+      // PLAYER_ROLE: the role sound plays when the card turns (HouseRoleCard), not here.
+      if (st.beat === 'PLAYER_ROLE') sound = 'card';
+      if (st.beat === 'WINNER') sound = st.outcome === 'traitors' ? 'steal' : st.outcome === 'faithful' ? 'fanfare' : 'banish';
+      if (st.beat === 'DETECTIVE') sound = 'reveal';
+      return { key: `hf:${st.beat}:${cur?.name ?? ''}`, sound };
+    }
     default:
       return null;
   }
@@ -164,16 +181,20 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
   }
 
   const st = v.stage;
-  const showStrip = ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp'].includes(st.type);
+  const house = isHouse(v);
+  const showStrip =
+    ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp'].includes(st.type) ||
+    (house && st.type === 'eyesDown');
   const timed = !!v.timer && (v.timer.endsAt != null || v.timer.paused);
   const urgent = remaining != null && remaining <= 5000 && (st.type === 'question' || st.type === 'tableVote' || st.type === 'finalDecision');
 
   return (
     <div className={s.outer} onClick={enableSound}>
-      <div className={s.stage}>
+      {/* House: fill the whole viewport (a tablet in landscape is nearer 4:3 than 16:9). */}
+      <div className={house ? s.stageFill : s.stage}>
         <div className={s.topbar}>
           <div className={s.topSide}>{v.timer?.paused && <div className={s.pausedTag}>Paused</div>}</div>
-          <div className={s.topMid}>{showStrip && <PotsStrip v={v} />}</div>
+          <div className={s.topMid}>{showStrip && (house && v.house ? <HouseBar pot={v.house.potDisplay} target={v.house.potTarget} /> : <PotsStrip v={v} />)}</div>
           <div className={s.topSide} style={{ justifyContent: 'flex-end' }}>
             {timed && st.type !== 'briefing' && <div className={urgent ? s.clockLow : s.clock}>{formatClock(remaining)}</div>}
           </div>
@@ -185,7 +206,9 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
           {st.type !== 'lobby' && st.type !== 'notOpen' && (
             <>
               <div className={s.miniQr}>{rejoinUrl && <QrImage text={rejoinUrl} alt="Scan to rejoin" />}</div>
-              <div className={s.footer}>Lost your link? Scan to rejoin, or use code {v.joinCode}</div>
+              <div className={s.footer}>
+                {house ? 'Phone dropped out? Scan to rejoin' : 'Lost your link? Scan to rejoin'}, or use code {v.joinCode}
+              </div>
             </>
           )}
         </div>
@@ -263,6 +286,35 @@ function PotsStrip({ v }: { v: ScreenView }) {
 
 function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }) {
   const st = v.stage;
+  if (isHouse(v)) {
+    switch (st.type) {
+      case 'lobby':
+        return <HouseLobby v={v} st={st} />;
+      case 'eyesDown':
+        return <EyesDown st={st} remaining={remaining} />;
+      case 'question':
+        return <QuestionStage v={v} st={st} />;
+      case 'questionReveal':
+        return <HouseReveal v={v} st={st} />;
+      case 'tableDiscuss':
+        return <HouseTableDiscuss v={v} st={st} />;
+      case 'tableVote':
+        return <HouseTableVote st={st} />;
+      case 'tableReveal':
+        return <HouseTableReveal st={st} />;
+      case 'finalDecision':
+        return <HouseFinalDecision st={st} />;
+      case 'finalDecisionReveal':
+        return <HouseFinalDecisionReveal st={st} />;
+      case 'houseFinale':
+        return <HouseFinale v={v} st={st} />;
+      case 'ended':
+        if (st.house) return <HouseEnded v={v} st={st} house={st.house} />;
+        break;
+      default:
+        break;
+    }
+  }
   switch (st.type) {
     case 'notOpen':
       return (
@@ -329,6 +381,7 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
     case 'tiebreakReveal':
       return <TiebreakRevealStage st={st} />;
     case 'ended':
+      if (st.house) return <HouseEnded v={v} st={st} house={st.house} />;
       return (
         <div className={s.enter} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           <div className={s.kicker}>Final results</div>
@@ -336,6 +389,10 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
           <Detective d={st.detective} />
         </div>
       );
+    case 'eyesDown':
+      return <EyesDown st={st} remaining={remaining} />;
+    case 'houseFinale':
+      return <HouseFinale v={v} st={st} />;
   }
 }
 
@@ -431,7 +488,15 @@ function QuestionStage({ v, st }: { v: ScreenView; st: Stage<'question'> }) {
         ))}
       </div>
       <div className={s.counts}>
-        {st.stage === 'discuss' ? (
+        {isHouse(v) ? (
+          st.stage === 'discuss' ? (
+            <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over at the table. Answers open soon.</span>
+          ) : (
+            <span className={s.count}>
+              Answers in: {st.teams[0]?.answered ?? 0} of {st.teams[0]?.living ?? 0}
+            </span>
+          )
+        ) : st.stage === 'discuss' ? (
           <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over with your team. Answers open soon.</span>
         ) : (
           st.teams.map((t) => {
@@ -726,7 +791,7 @@ function Leaderboard({ entries, showWinner }: { entries: PublicLeaderboardEntry[
   );
 }
 
-function Detective({ d }: { d: { awarded: boolean; winnerName: string | null; correct: number | null } }) {
+function Detective({ d, house = false }: { d: { awarded: boolean; winnerName: string | null; correct: number | null }; house?: boolean }) {
   return (
     <div className={`${s.detective} ${s.enter}`}>
       {d.awarded && d.winnerName ? (
@@ -734,6 +799,8 @@ function Detective({ d }: { d: { awarded: boolean; winnerName: string | null; co
           Best detective: <strong>{d.winnerName}</strong>
           {d.correct != null && ` with ${d.correct} ${d.correct === 1 ? 'traitor' : 'traitors'} named`}
         </>
+      ) : house ? (
+        'No best detective this time.'
       ) : (
         'No best detective this time: the jury did not name a traitor.'
       )}
@@ -1069,6 +1136,473 @@ function SplitStealRevealStage({ st }: { st: Stage<'splitStealReveal'> }) {
           ♛ The crown passes to {andList(st.crownPassedTo)}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// House party (one table, a pot against a target, a playing host)
+
+/** The most a house pot can reach (11 questions, everyone right). The bar's scale. */
+const HOUSE_POT_MAX = 1400;
+
+function fmt(n: number): string {
+  return n.toLocaleString('en-GB');
+}
+
+/** The pot-against-target bar that replaces the team strip in house sessions. */
+function HouseBar({ pot, target, large = false }: { pot: number; target: number; large?: boolean }) {
+  // The large finale bar counts up from zero; the strip follows the live pot.
+  const scale = Math.max(HOUSE_POT_MAX, pot, target, 1);
+  const reached = pot >= target;
+  const fillPct = Math.min(100, (100 * Math.max(0, pot)) / scale);
+  const markPct = Math.min(100, (100 * target) / scale);
+  return (
+    <div className={large ? s.houseBarLarge : s.houseBar} aria-label={`Pot ${pot} against a target of ${target}`}>
+      <div className={s.houseBarNums}>
+        <span className={s.houseBarLabel}>Pot</span>
+        <span className={reached ? s.houseBarPotReached : s.houseBarPot}>
+          <CountUp value={pot} from={large ? 0 : undefined} />
+        </span>
+        <span className={s.houseBarLabel}>
+          {reached ? 'Target reached' : `Target ${fmt(target)}`}
+        </span>
+      </div>
+      <div className={s.houseTrack}>
+        <div className={`${reached ? s.houseFillReached : s.houseFill} ${large ? s.houseFillGrow : ''}`} style={{ width: `${fillPct}%` }} />
+        <div className={s.houseMark} style={{ left: `${markPct}%` }}>
+          <span>{fmt(target)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HouseLobby({ v, st }: { v: ScreenView; st: Stage<'lobby'> }) {
+  const url = useJoinUrl(v.joinCode);
+  const players = st.teams.flatMap((t) => t.players);
+  const joined = players.filter((p) => p.joined);
+  const waiting = players.filter((p) => !p.joined);
+  const partyName = v.house?.partyName || v.sessionName;
+  return (
+    <div className={s.lobby}>
+      <div className={s.qr}>{url && <QrImage text={url} alt="Scan to join" />}</div>
+      <div style={{ minWidth: 0 }}>
+        <div className={s.kicker}>The Traitors</div>
+        <h1 className={s.housePartyName}>{partyName}</h1>
+        <div className={s.houseScan}>Scan and enter your name</div>
+        <div className={s.code}>{v.joinCode}</div>
+        <div className={s.sub} style={{ marginTop: 0, fontSize: '2em' }}>
+          {url ? url.replace(/^https?:\/\//, '') : ''} · {joined.length} at the table
+        </div>
+        <div className={s.houseNames}>
+          {joined.map((p, i) => (
+            <span key={`j${i}`} className={s.houseName}>
+              {p.name}
+            </span>
+          ))}
+          {waiting.map((p, i) => (
+            <span key={`w${i}`} className={s.houseNameWaiting}>
+              {p.name}
+            </span>
+          ))}
+          {players.length === 0 && <span className={s.houseNameWaiting}>Nobody yet</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EyesDown({ st, remaining }: { st: Stage<'eyesDown'>; remaining: number | null }) {
+  return (
+    <div className={s.enter} key={st.round}>
+      <div className={s.kicker}>{st.label}</div>
+      <h1 className={s.titleGold} style={{ fontSize: '7em' }}>
+        Eyes down.
+      </h1>
+      <h2 className={s.title} style={{ fontSize: '4.6em', marginTop: '0.2em' }}>
+        Study your phone.
+      </h2>
+      {remaining != null && <div className={s.eyesClock}>{formatClock(remaining)}</div>}
+      <div className={s.sub}>Keep your eyes on your own screen.</div>
+    </div>
+  );
+}
+
+function HouseReveal({ v, st }: { v: ScreenView; st: Stage<'questionReveal'> }) {
+  const t = st.teams[0];
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.qHead}>
+        <span>Round {st.round}</span>
+        <span>Question {st.number} of 11</span>
+      </div>
+      <h1 className={s.qTextSmall}>{st.text}</h1>
+      <div className={s.optionsSmall}>
+        {st.options.map((o, i) => (
+          <div key={i} className={i === st.correctIndex ? s.optionCorrect : s.optionDim}>
+            <span className={s.letter}>{OPTION_LETTERS[i]}</span>
+            <span>{o}</span>
+          </div>
+        ))}
+      </div>
+      {st.funFact && <div className={s.funFact}>{st.funFact}</div>}
+      {t && (
+        <div className={s.teamResults}>
+          <div className={`${s.teamResult} ${s.enter}`} style={{ borderColor: 'var(--house)', animationDelay: '0.6s' }}>
+            <span style={{ color: 'var(--house)', fontWeight: 700 }}>Right answers</span>
+            <strong>
+              {t.correct} of {t.living}
+            </strong>
+            <ScreenSpread spread={t.spread} correctIndex={st.correctIndex} />
+            <div className={s.resultLine}>
+              {t.gainedDisplay > 0 && <span className={s.gain}>+{t.gainedDisplay}</span>}
+              <span>
+                Pot <CountUp from={t.potBeforeDisplay} value={t.potAfterDisplay} delayMs={1200} />
+                {v.house ? ` of ${fmt(v.house.potTarget)}` : ''}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function tooFewLine(): string {
+  return 'Four or fewer at the table: no vote this time';
+}
+
+function HouseTableDiscuss({ v, st }: { v: ScreenView; st: Stage<'tableDiscuss'> }) {
+  const t = st.teams[0];
+  const skip = t && !t.eligible;
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>{tableTitle(st.table)}</div>
+      <h1 className={s.title} style={{ fontSize: '4.6em' }}>
+        {skip ? 'No vote this time' : st.table === 3 ? 'End the game, or banish once more?' : 'Who do you trust?'}
+      </h1>
+      {t && (
+        <div className={s.tableGrid}>
+          <div className={s.tableTeam} style={{ borderColor: 'var(--house)', maxWidth: '64em' }}>
+            <h3 style={{ color: 'var(--house)' }}>The table so far</h3>
+            {skip && <div className={s.sitsOut}>{t.skipReason === 'chose_end' ? 'The table chose to end the game' : tooFewLine()}</div>}
+            <div className={s.history}>
+              {t.history.map((h) => (
+                <div key={h.number} className={s.histItem}>
+                  <small>Q{h.number}</small>
+                  {h.correct}/{h.living}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      <Jurors v={v} />
+    </div>
+  );
+}
+
+function HouseTableVote({ st }: { st: Stage<'tableVote'> }) {
+  const t = st.teams[0];
+  const active = t ? (st.stage === 'revote' ? t.revoting : t.voting) : false;
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>{tableTitle(st.table)}</div>
+      <h1 className={s.title} style={{ fontSize: '5em' }}>
+        {!active ? 'No vote this time' : st.stage === 'revote' ? 'A tie. Vote again.' : 'Vote now. Your vote is secret.'}
+      </h1>
+      {t && (
+        <div className={s.tableGrid}>
+          <div className={s.tableTeam} style={{ borderColor: 'var(--house)', maxWidth: '50em', textAlign: 'center' }}>
+            {active ? (
+              <>
+                <div className={s.big}>
+                  Votes in: {t.voted} of {t.living}
+                </div>
+                <div className={s.meter}>
+                  <div className={s.meterFill} style={{ width: `${t.living ? (100 * t.voted) / t.living : 0}%` }} />
+                </div>
+              </>
+            ) : (
+              <div className={s.sitsOut}>
+                {t.skipReason === 'too_few' || t.skipReason === 'two_left'
+                  ? tooFewLine()
+                  : t.skipReason === 'chose_end'
+                    ? 'The table chose to end the game'
+                    : 'No vote'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HouseTableReveal({ st }: { st: Stage<'tableReveal'> }) {
+  if (st.beat === 'INTRO') {
+    return (
+      <div className={s.enter}>
+        <div className={s.kicker}>{tableTitle(st.table)}</div>
+        <h1 className={s.titleGold}>The votes are in</h1>
+        <div className={s.sub}>The table has spoken.</div>
+      </div>
+    );
+  }
+  const t = st.teams[0];
+  if (!t) {
+    return (
+      <div className={s.enter}>
+        <div className={s.kicker}>{tableTitle(st.table)}: the verdict</div>
+        <h1 className={s.title}>The votes are in</h1>
+      </div>
+    );
+  }
+  const max = Math.max(1, ...t.tally.map((x) => x.votes));
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>{tableTitle(st.table)}: the verdict</div>
+      <div className={s.tableGrid}>
+        <div className={s.tableTeamCurrent} style={{ borderColor: 'var(--house)', maxWidth: '64em' }}>
+          <div className={s.tally}>
+            {[...t.tally]
+              .sort((a, b) => b.votes - a.votes)
+              .map((x) => (
+                <div key={x.label} className={s.tallyRowWide}>
+                  <span style={{ textAlign: 'right' }}>{x.label}</span>
+                  <span>
+                    <span className={s.bar} style={{ display: 'block', width: `${(100 * x.votes) / max}%`, opacity: x.votes ? 1 : 0.15, minWidth: '0.4em' }} />
+                  </span>
+                  <span>{x.votes}</span>
+                </div>
+              ))}
+          </div>
+          {t.nameShown &&
+            (t.banishedName ? (
+              <div className={s.banished}>
+                The table banishes <strong>{t.banishedName}</strong>
+              </div>
+            ) : (
+              <div className={s.banished}>The table banishes nobody</div>
+            ))}
+          {t.banishedName && t.nameShown && !t.role && st.beat === 'PAUSE' && <div className={s.suspense}>{t.banishedName} was…</div>}
+          {t.role && <div className={t.role === 'traitor' ? s.roleTraitor : s.roleFaithful}>{t.role === 'traitor' ? 'A traitor' : 'Faithful'}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HouseFinalDecision({ st }: { st: Stage<'finalDecision'> }) {
+  const t = st.teams[0];
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>The final vote</div>
+      <h1 className={s.title} style={{ fontSize: '5em' }}>
+        End the game, or banish once more?
+      </h1>
+      {t && (
+        <div className={s.tableGrid}>
+          <div className={s.tableTeam} style={{ borderColor: 'var(--house)', maxWidth: '50em', textAlign: 'center' }}>
+            {t.eligible ? (
+              <>
+                <div className={s.big}>
+                  {t.chosen} of {t.living} have chosen
+                </div>
+                <div className={s.meter}>
+                  <div className={s.meterFill} style={{ width: `${t.living ? (100 * t.chosen) / t.living : 0}%` }} />
+                </div>
+              </>
+            ) : (
+              <div className={s.sitsOut}>{tooFewLine()}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HouseFinalDecisionReveal({ st }: { st: Stage<'finalDecisionReveal'> }) {
+  const t = st.teams[0];
+  const outcome = t?.outcome ?? 'sits_out';
+  return (
+    <div className={s.enter}>
+      <div className={s.kicker}>The final vote</div>
+      <h1 className={s.titleGold} style={{ fontSize: '5em' }}>
+        The table has decided
+      </h1>
+      <div className={outcome === 'banish' ? s.roleTraitor : s.big} style={{ fontSize: outcome === 'banish' ? '4em' : '3.6em', marginTop: '0.6em' }}>
+        {outcome === 'banish' ? 'Banish once more' : outcome === 'end' ? 'End the game' : 'No vote this time'}
+      </div>
+    </div>
+  );
+}
+
+function roleWord(role: Role): string {
+  return role === 'traitor' ? 'Traitor' : 'Faithful';
+}
+
+/** The current player's card: their name first, then (after a beat) their role. */
+function HouseRoleCard({ name, role, soundOn }: { name: string; role: Role | null; soundOn: boolean }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!role) return;
+    const t = window.setTimeout(() => {
+      setShown(true);
+      if (soundOn && audioReady()) play(role === 'traitor' ? 'traitor' : 'faithful');
+    }, 1800);
+    return () => window.clearTimeout(t);
+  }, [role, soundOn]);
+  return (
+    <div className={s.enter}>
+      <h1 className={s.title} style={{ fontSize: '7em' }}>
+        {name}
+      </h1>
+      {role && shown ? (
+        <div className={role === 'traitor' ? s.roleTraitor : s.roleFaithful} style={{ fontSize: '5em', marginTop: '0.2em' }}>
+          {role === 'traitor' ? 'A traitor' : 'Faithful'}
+        </div>
+      ) : (
+        <div className={s.suspense} style={{ fontSize: '3.4em', marginTop: '0.3em' }}>
+          is…
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HouseOutcome({ outcome, winnerNames, pot, target }: { outcome: 'short' | 'traitors' | 'faithful'; winnerNames: string[]; pot: number; target: number }) {
+  if (outcome === 'short') {
+    return (
+      <div className={s.enter}>
+        <h1 className={s.title} style={{ fontSize: '7em', color: '#ff6b70' }}>
+          Nobody wins
+        </h1>
+        <div className={s.sub}>
+          The pot of {fmt(pot)} fell short of the {fmt(target)} target. Everybody loses, traitors included.
+        </div>
+      </div>
+    );
+  }
+  if (outcome === 'traitors') {
+    return (
+      <div className={s.enter}>
+        <h1 className={s.roleTraitor} style={{ fontSize: '5.6em', textTransform: 'none', letterSpacing: 0 }}>
+          {andList(winnerNames)} {winnerNames.length > 1 ? 'take' : 'takes'} the pot
+        </h1>
+        <div className={s.sub}>
+          The traitors survived. {winnerNames.length > 1 ? 'They split' : 'They take'} <strong style={{ color: 'var(--gold)' }}>{fmt(pot)}</strong>.
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={s.enter}>
+      <h1 className={s.titleGold} style={{ fontSize: '7em' }}>
+        The faithful win
+      </h1>
+      <div className={s.sub}>
+        Every traitor was found, and the pot of {fmt(pot)} is shared.
+        {winnerNames.length > 0 && (
+          <>
+            <br />
+            <span style={{ color: 'var(--ink)' }}>{andList(winnerNames)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HouseRolesRow({ players }: { players: { name: string; role: Role | null; dim?: boolean; note?: string }[] }) {
+  if (players.length === 0) return null;
+  return (
+    <div className={s.houseRoles}>
+      {players.map((p, i) => (
+        <span key={`${p.name}:${i}`} className={p.role === 'traitor' ? s.houseRoleTraitor : p.role === 'faithful' ? s.houseRoleFaithful : s.houseRoleUnknown} style={p.dim ? { opacity: 0.6 } : undefined}>
+          <strong>{p.name}</strong>
+          <small>
+            {p.role ? roleWord(p.role) : '?'}
+            {p.note ? ` · ${p.note}` : ''}
+          </small>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function HouseFinale({ v, st }: { v: ScreenView; st: Stage<'houseFinale'> }) {
+  const partyName = v.house?.partyName || v.sessionName;
+  const cur = st.players.find((p) => p.current);
+  const done = st.players.filter((p) => !p.current);
+  const col = { width: '100%', display: 'flex', flexDirection: 'column' as const, alignItems: 'center' };
+
+  if (st.beat === 'TARGET' || st.beat === 'INTRO') {
+    return (
+      <div style={col} className={s.enter}>
+        <div className={s.kicker}>{partyName}: the finale</div>
+        <h1 className={s.title} style={{ fontSize: '5em' }}>
+          Did the pot reach the target?
+        </h1>
+        <div style={{ width: '70em', maxWidth: '100%', margin: '2.4em 0 0' }}>
+          <HouseBar pot={st.potDisplay} target={st.target} large />
+        </div>
+        {st.reached != null && (
+          <div
+            className={st.reached ? s.roleFaithful : s.roleTraitor}
+            style={{ fontSize: '4.4em', marginTop: '0.6em', animationDelay: '1.6s' }}
+          >
+            {st.reached ? 'Target reached' : 'Short of the target'}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (st.beat === 'PLAYER_ROLE') {
+    return (
+      <div style={col}>
+        <div className={s.kicker}>{partyName}: who was who</div>
+        {cur ? <HouseRoleCard key={cur.name} name={cur.name} role={cur.role} soundOn={v.soundOn} /> : <h1 className={s.title}>Who was who</h1>}
+        <HouseRolesRow players={done} />
+        <div className={s.sub} style={{ fontSize: '1.8em' }}>
+          Pot {fmt(st.potDisplay)} · target {fmt(st.target)} · {st.reached ? 'reached' : 'short'}
+        </div>
+      </div>
+    );
+  }
+
+  // WINNER and DETECTIVE (and anything after).
+  return (
+    <div style={col}>
+      <div className={s.kicker}>{partyName}: the winners</div>
+      {st.outcome ? (
+        <HouseOutcome outcome={st.outcome} winnerNames={st.winnerNames ?? []} pot={st.potDisplay} target={st.target} />
+      ) : (
+        <h1 className={s.title}>And the winners are…</h1>
+      )}
+      <HouseRolesRow players={st.players} />
+      {st.detective && <Detective d={st.detective} house />}
+    </div>
+  );
+}
+
+function HouseEnded({ v, st, house }: { v: ScreenView; st: Stage<'ended'>; house: PublicHouseResult }) {
+  const partyName = v.house?.partyName || v.sessionName;
+  const statusNote = (status: string) => (status === 'banished' ? 'banished' : undefined);
+  return (
+    <div className={s.enter} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div className={s.kicker}>{partyName}: final results</div>
+      <HouseOutcome outcome={house.outcome} winnerNames={house.winnerNames} pot={house.potDisplay} target={house.target} />
+      <div style={{ width: '64em', maxWidth: '100%', margin: '1.6em 0 0' }}>
+        <HouseBar pot={house.potDisplay} target={house.target} />
+      </div>
+      <HouseRolesRow
+        players={house.roles.map((r) => ({ name: r.name, role: r.role, dim: r.status !== 'active', note: statusNote(r.status) }))}
+      />
+      <Detective d={st.detective} house />
     </div>
   );
 }

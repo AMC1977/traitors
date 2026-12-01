@@ -16,6 +16,7 @@
   --crimson: #c0262f;
   --ink: #f4efe2;
   --muted: #a29fb2;
+  --house: #c9a227;
   position: relative;
   width: min(100vw, 177.78vh);
   height: min(56.25vw, 100vh);
@@ -29,6 +30,21 @@
   display: flex;
   flex-direction: column;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/*
+ * House party: the stage fills the whole viewport instead of letterboxing to
+ * 16:9, so a tablet in landscape (4:3, 1180x820 and similar) uses all its
+ * height. At 16:9 the size of 1em is unchanged; on a squarer screen it grows
+ * a little, and FitBox scales anything that would not fit back down.
+ */
+.stageFill {
+  composes: stage;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  /* Same as .stage at 16:9; up to 20% larger on a squarer tablet, where the height allows. */
+  font-size: min(1.2vw, 1.7778vh);
 }
 
 .serif { font-family: Georgia, 'Times New Roman', serif; }
@@ -442,3 +458,109 @@
 @media (prefers-reduced-motion: reduce) {
   .ssJackpot, .ssCurrent:not(.ssFlipped) { animation: none; }
 }
+
+/* ---------- house party ---------- */
+.houseBar { width: 100%; max-width: 64em; display: flex; flex-direction: column; gap: 0.35em; }
+.houseBarLarge { composes: houseBar; max-width: none; font-size: 1.5em; }
+.houseBarNums { display: flex; align-items: baseline; gap: 0.6em; font-size: 1.6em; }
+.houseBarLabel { color: var(--muted); text-transform: uppercase; letter-spacing: 0.15em; font-size: 0.8em; }
+.houseBarLabel:last-child { margin-left: auto; }
+.houseBarPot { font-family: Georgia, serif; font-size: 1.6em; line-height: 1; color: var(--house); font-variant-numeric: tabular-nums; }
+.houseBarPotReached { composes: houseBarPot; color: #4fd39a; text-shadow: 0 0 0.4em rgba(79, 211, 154, 0.5); }
+.houseTrack {
+  position: relative;
+  height: 1.4em;
+  border-radius: 0.7em;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0.08em solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 1.6em;
+}
+.houseFill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 0.7em;
+  background: linear-gradient(90deg, #8a6f17, var(--house));
+  transition: width 0.8s ease-out;
+}
+.houseFillReached { composes: houseFill; background: linear-gradient(90deg, #1f9d63, #4fd39a); box-shadow: 0 0 1em rgba(79, 211, 154, 0.5); }
+.houseFillGrow { transform-origin: left; animation: grow 1.4s ease-out both; }
+.houseMark {
+  position: absolute;
+  top: -0.4em;
+  bottom: -0.4em;
+  width: 0.25em;
+  margin-left: -0.125em;
+  background: var(--ink);
+  border-radius: 0.1em;
+  box-shadow: 0 0 0.5em rgba(255, 255, 255, 0.6);
+}
+.houseMark span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 0.15em;
+  font-size: 1.1em;
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.housePartyName {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: normal;
+  font-size: 6.4em;
+  line-height: 1.05;
+  margin: 0;
+  color: var(--house);
+  text-shadow: 0 0 0.4em rgba(201, 162, 39, 0.35);
+  overflow-wrap: anywhere;
+}
+.houseScan { font-size: 3em; margin-top: 0.4em; }
+.houseNames { display: flex; flex-wrap: wrap; gap: 0.6em; margin-top: 1.4em; }
+.houseName {
+  font-size: 2.2em;
+  padding: 0.2em 0.8em;
+  border-radius: 999px;
+  background: rgba(201, 162, 39, 0.18);
+  border: 0.06em solid var(--house);
+  color: var(--ink);
+  animation: rise 0.6s ease-out both;
+}
+.houseNameWaiting { composes: houseName; background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.12); color: var(--muted); animation: none; }
+
+.eyesClock {
+  font-family: Georgia, serif;
+  font-size: 9em;
+  line-height: 1.1;
+  margin-top: 0.25em;
+  color: var(--house);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 0.4em rgba(201, 162, 39, 0.4);
+}
+
+.tallyRowWide { composes: tallyRow; grid-template-columns: 12em 1fr 1.5em; font-size: 2.2em; }
+
+.houseRoles { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8em; margin-top: 1.6em; max-width: 100em; }
+.houseRoleFaithful, .houseRoleTraitor, .houseRoleUnknown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 11em;
+  padding: 0.5em 1em;
+  border-radius: 0.7em;
+  background: rgba(255, 255, 255, 0.05);
+  border-top: 0.3em solid;
+  font-size: 2em;
+  animation: rise 0.6s ease-out both;
+}
+.houseRoleFaithful strong, .houseRoleTraitor strong, .houseRoleUnknown strong { font-family: Georgia, serif; font-weight: normal; }
+.houseRoleFaithful small, .houseRoleTraitor small, .houseRoleUnknown small { font-size: 0.6em; text-transform: uppercase; letter-spacing: 0.15em; }
+.houseRoleFaithful { border-color: #8ee0b5; }
+.houseRoleFaithful small { color: #8ee0b5; }
+.houseRoleTraitor { border-color: #ff4d55; background: rgba(255, 77, 85, 0.1); }
+.houseRoleTraitor small { color: #ff4d55; }
+.houseRoleUnknown { border-color: rgba(255, 255, 255, 0.2); }
+.houseRoleUnknown small { color: var(--muted); }
