@@ -15,7 +15,7 @@ Whatever it says, **tell nobody**. Everyone gets a link, so getting one gives no
 
 1. Open your link again. No app, no login.
 2. Keep your phone charged, the brightness up and your screen to yourself.
-3. **Lost your link?** Scan the QR code on the big screen, pick your name and wait a moment for the games master to let you back in.
+3. **Lost your link?** Scan the QR code on the big screen (or go to https://traitors-plum.vercel.app/play and type the 5-letter code), pick your name and wait a moment for the games master to let you back in.
 4. Tap the **?** in the corner at any time to see the rules. The game keeps running while you read.
 
 ## How a question works
