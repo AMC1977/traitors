@@ -417,3 +417,14 @@ function twin(base: GameState, viewerId: string | null = null): GameState {
   rot(notMine(s.juryPicks), (j) => j.suspectIds, (j, x) => (j.suspectIds = x as string[]));
   return s;
 }
+
+describe('house party: results export', () => {
+  it('the CSV covers a finished house game', async () => {
+    const { resultsCsv } = await import('@/lib/engine');
+    const { s } = runUntil(2, (x) => x.status === 'ended');
+    const csv = resultsCsv(s);
+    const lines = csv.trim().split('\r\n');
+    expect(lines).toHaveLength(1 + s.players.length);
+    expect(csv).toContain('Table');
+  });
+});

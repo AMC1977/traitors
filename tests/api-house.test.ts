@@ -7,6 +7,7 @@ import type { AuthorSaveResponse, AuthorSetResponse, HostAction, HostView, House
 import * as login from '@/app/api/host/login/route';
 import * as sessions from '@/app/api/host/sessions/route';
 import * as sessionById from '@/app/api/host/sessions/[id]/route';
+import * as csvRoute from '@/app/api/host/sessions/[id]/results.csv/route';
 import * as hostActionRoute from '@/app/api/host/sessions/[id]/action/route';
 import * as qsetById from '@/app/api/host/question-sets/[id]/route';
 import * as qsets from '@/app/api/host/question-sets/route';
@@ -142,6 +143,7 @@ describe('house party over HTTP', () => {
     expect(hv.redacted).toBe(true);
     expect(hv.players.every((p) => p.role === null)).toBe(true);
     expect(hv.playQuestions).toBeNull();
+    expect((await csvRoute.GET(req(`/api/host/sessions/${id}/results.csv`, { headers: { cookie: c } }), params({ id }))).status).toBe(409);
 
     const rulesRes = (await body<{ sessionName: string; mode: string; rules: { sections: { items: string[] }[] } }>(await rulesByCode.GET(req(`/api/rules/${code}`), params({ code })))).json;
     expect(rulesRes.mode).toBe('house');

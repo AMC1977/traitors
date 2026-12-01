@@ -203,7 +203,7 @@ describe('visibility: construction rules', () => {
   it('the screen view never imports the private gateways', () => {
     const src = read('src/lib/engine/views/screen.ts');
     const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    expect(code).not.toMatch(/\bownRole\b|\bbriefingQuestions\b|\baidIndex\b/);
+    expect(code).not.toMatch(/\bownRole\b|\bbriefingQuestions\b|\baidIndex\b|\beyesDownMarks\b/);
   });
   it('sayThis takes only a ScreenView: no GameState, no player/host/common view imports', () => {
     const src = read('src/lib/engine/coach/sayThis.ts');
