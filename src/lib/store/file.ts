@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { GameState, Ms, PendingInput, QuestionSet, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
+import type { SchemaReport } from './schemaCheck';
 import {
   computeWakeAt,
   SEALED_ID_PREFIX,
@@ -377,6 +378,11 @@ export class FileStore implements ServerStore {
       for (const id of ids) cur[id] = Math.max(cur[id] ?? 0, at);
       await this.writeJson(this.usagePath(), cur);
     });
+  }
+
+  /** The file store has no schema to fall behind. */
+  async checkSchema(): Promise<SchemaReport> {
+    return { ok: true, missing: [], note: null };
   }
 
   async listQuestionSets(): Promise<QuestionSet[]> {

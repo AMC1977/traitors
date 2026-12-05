@@ -129,11 +129,13 @@ function Sessions() {
   const [rehearsalMode, setRehearsalMode] = useState<GameMode>('teams');
   const [houseBots, setHouseBots] = useState(7);
   const [busy, setBusy] = useState(false);
+  const [dbWarning, setDbWarning] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const r = await api<SessionsListResponse>('/api/host/sessions');
       setSessions(r.sessions);
+      setDbWarning(r.databaseWarning ?? null);
     } catch (e) {
       setError(errorText(e));
     }
@@ -318,6 +320,11 @@ function Sessions() {
           <button className={s.btnSmall} onClick={() => void load()}>Refresh</button>
         </div>
         {error && <p className={s.problems}>{error}</p>}
+        {dbWarning && (
+          <p className={s.problems} role="alert">
+            {dbWarning}
+          </p>
+        )}
         {sessions === null && <p className={s.muted}>Loading…</p>}
         {sessions?.length === 0 && <p className={s.muted}>No sessions yet. Create one above.</p>}
         {sessions?.map((x) => (

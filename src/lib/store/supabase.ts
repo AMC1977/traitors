@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Question, QuestionSet, SealedMeta, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
+import { EXPECTED_COLUMNS, EXPECTED_FUNCTIONS, SCHEMA_CHECK_FUNCTION, type SchemaReport } from './schemaCheck';
 import {
   computeWakeAt,
   SEALED_ID_PREFIX,
@@ -402,6 +403,41 @@ export class SupabaseStore implements ServerStore {
     const rows = inputs.map((i) => ({ player_id: i.playerId, kind: i.kind, key: storedInputKey(i), seq: i.seq, at: i.at }));
     const { error } = await this.db.rpc('delete_player_inputs', { p_session_id: sessionId, p_rows: rows });
     if (error) fail('deleteInputs', error);
+  }
+
+  /**
+   * Columns: a select of every expected column that returns no rows (no side effects, works on
+   * any database). Functions: the read-only traitors_schema_check() helper from schema.sql.
+   */
+  async checkSchema(): Promise<SchemaReport> {
+    const missing: string[] = [];
+    let note: string | null = null;
+    for (const [table, cols] of Object.entries(EXPECTED_COLUMNS)) {
+      const probe = (c: string[]) => this.db.from(table).select(c.join(',')).limit(0);
+      const { error } = await probe(cols);
+      if (!error) continue;
+      if (error.code === '42P01' || error.code === 'PGRST205' || /relation .* does not exist|could not find the table/i.test(error.message)) {
+        missing.push(`table ${table}`);
+        continue;
+      }
+      if (!isMissingSchema(error)) {
+        note = `Could not check ${table}: ${error.message}`;
+        continue;
+      }
+      // Some column is missing: find which, one at a time.
+      for (const c of cols) {
+        const one = await probe([c]);
+        if (one.error && isMissingSchema(one.error)) missing.push(`${table}.${c}`);
+      }
+    }
+    const { data, error } = await this.db.rpc(SCHEMA_CHECK_FUNCTION, { p_functions: EXPECTED_FUNCTIONS });
+    if (error) {
+      if (SupabaseStore.notInstalled(error)) missing.push(`function ${SCHEMA_CHECK_FUNCTION}`);
+      else note = note ?? `Could not check the database functions: ${error.message}`;
+    } else {
+      for (const f of (Array.isArray(data) ? data : []) as string[]) missing.push(`function ${f}`);
+    }
+    return { ok: missing.length === 0 && note == null, missing, note };
   }
 
   async listQuestionSets(): Promise<QuestionSet[]> {

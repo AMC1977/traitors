@@ -243,3 +243,26 @@ create table if not exists public.question_usage (
 );
 alter table public.question_usage enable row level security;
 -- No policies: only the server (service role) reads or writes it.
+
+-- ---------------------------------------------------------------------------
+-- Database self-check (added 5 Dec 2026). Read-only: given the function names the
+-- server needs, returns those that do not exist. The console warns before a game
+-- when anything is missing. Columns are checked by the server with empty selects.
+-- ---------------------------------------------------------------------------
+create or replace function public.traitors_schema_check(p_functions text[])
+returns text[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(array_agg(f order by f), '{}')
+  from unnest(p_functions) as f
+  where not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = f
+  );
+$$;
+
+revoke all on function public.traitors_schema_check(text[]) from public, anon, authenticated;
+grant execute on function public.traitors_schema_check(text[]) to service_role;

@@ -5,6 +5,7 @@ import { ApiFailure, handle, json, readJsonObject, requireString } from '@/lib/s
 import { requireHost } from '@/lib/server/auth';
 import { insertNewSession, makeCtx } from '@/lib/server/session';
 import { findQuestionSet } from '@/lib/server/questions';
+import { schemaMessage, schemaReport } from '@/lib/server/schemaStatus';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -12,9 +13,10 @@ export const runtime = 'nodejs';
 export async function GET(req: Request): Promise<Response> {
   return handle(async () => {
     requireHost(req);
-    const sessions = await getStore().listSessions();
+    const store = getStore();
+    const [sessions, schema] = await Promise.all([store.listSessions(), schemaReport(store)]);
     sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-    const body: SessionsListResponse = { sessions };
+    const body: SessionsListResponse = { sessions, databaseWarning: schemaMessage(schema)?.text ?? null };
     return json(body);
   });
 }

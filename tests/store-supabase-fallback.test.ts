@@ -41,3 +41,56 @@ describe('Supabase submitInput on a half-migrated database', () => {
     await expect(store.submitInput('s_1', input)).rejects.toThrow(/duplicate key/);
   });
 });
+
+describe('Supabase database self-check', () => {
+  type Err = { code?: string; message: string } | null;
+  /** A fake PostgREST client: `missingColumns` are "table.column"; `missingFunctions` are returned by the helper. */
+  function fake(opts: { missingColumns?: string[]; missingTables?: string[]; helper?: 'ok' | 'absent'; missingFunctions?: string[] }) {
+    const store = new SupabaseStore('http://localhost:1', 'service-key');
+    (store as unknown as { db: unknown }).db = {
+      from: (table: string) => ({
+        select: (cols: string) => ({
+          limit: async (): Promise<{ error: Err }> => {
+            if (opts.missingTables?.includes(table)) return { error: { code: '42P01', message: `relation "public.${table}" does not exist` } };
+            const gone = cols.split(',').find((c) => opts.missingColumns?.includes(`${table}.${c}`));
+            return { error: gone ? { code: '42703', message: `column ${table}.${gone} does not exist` } : null };
+          },
+        }),
+      }),
+      rpc: async () =>
+        opts.helper === 'absent'
+          ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.traitors_schema_check' } }
+          : { data: opts.missingFunctions ?? [], error: null },
+    };
+    return store;
+  }
+
+  it('passes on a complete database', async () => {
+    await expect(fake({}).checkSchema()).resolves.toEqual({ ok: true, missing: [], note: null });
+  });
+
+  it("names exactly the missing column that broke answers on 5 Dec", async () => {
+    const r = await fake({ missingColumns: ['sessions.inputs_max_at'] }).checkSchema();
+    expect(r.ok).toBe(false);
+    expect(r.missing).toEqual(['sessions.inputs_max_at']);
+  });
+
+  it('reports missing tables, functions and a missing check helper', async () => {
+    const r = await fake({ missingTables: ['question_usage'], missingFunctions: ['submit_player_input_capped'] }).checkSchema();
+    expect(r.missing).toEqual(['table question_usage', 'function submit_player_input_capped']);
+    const r2 = await fake({ helper: 'absent' }).checkSchema();
+    expect(r2.missing).toEqual(['function traitors_schema_check']);
+  });
+});
+
+describe('console warning', () => {
+  it('puts a database problem at the top of the coach, and nothing when the database is fine', async () => {
+    const { schemaMessage } = await import('@/lib/server/schemaStatus');
+    expect(schemaMessage({ ok: true, missing: [], note: null })).toBeNull();
+    const msg = schemaMessage({ ok: false, missing: ['sessions.inputs_max_at'], note: null })!;
+    expect(msg.severity).toBe('problem');
+    expect(msg.dismissable).toBe(false);
+    expect(msg.text).toContain('supabase/schema.sql');
+    expect(msg.text).toContain('sessions.inputs_max_at');
+  });
+});

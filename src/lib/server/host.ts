@@ -1,5 +1,6 @@
 import type { GameState, HostView, Ms, QuestionSet } from '@/lib/types';
 import { hostView } from '@/lib/engine';
+import { schemaMessage, schemaReport } from './schemaStatus';
 import { getStore, type ServerStore } from '@/lib/store';
 
 /**
@@ -44,8 +45,11 @@ export async function withPresence(state: GameState, store: ServerStore = getSto
 }
 
 export async function buildHostView(state: GameState, now: Ms, store: ServerStore = getStore()): Promise<HostView> {
-  const [merged, rehearsalDone] = await Promise.all([withPresence(state, store), rehearsalDoneFor(state, store)]);
-  return hostView(merged, now, { rehearsalDone });
+  const [merged, rehearsalDone, schema] = await Promise.all([withPresence(state, store), rehearsalDoneFor(state, store), schemaReport(store)]);
+  const view = hostView(merged, now, { rehearsalDone });
+  // A database behind the code: say so at the top of the coach, before anyone plays.
+  const msg = schemaMessage(schema);
+  return msg ? { ...view, coach: { ...view.coach, messages: [msg, ...view.coach.messages] } } : view;
 }
 
 /** Question sets an action may need (load_question_set); starter is always included. */
