@@ -10,9 +10,9 @@ type EyesDownData = Extract<PlayerScreen, { type: 'eyesDown' }>;
 
 /**
  * EYES_DOWN (house). One component for every role: the questions, their options and a
- * "hold to study" control. Marks (traitors only) change option colours only while the
- * control is held, so faithful and traitor phones look the same until then, and a held
- * faithful phone simply shows nothing marked.
+ * "hold to study" control. Marks (traitors only) show as a small green tick beside the
+ * correct option, only while the control is held. Every option reserves the tick's space,
+ * so faithful and traitor phones look the same, and a held faithful phone shows no tick.
  */
 export function EyesDownScreen({ e }: { e: EyesDownData }) {
   const { held, handlers } = useHold();
@@ -36,9 +36,13 @@ export function EyesDownScreen({ e }: { e: EyesDownData }) {
             </p>
             <div className={styles.edOptions}>
               {q.options.map((text, i) => (
-                <div key={i} className={`${styles.edOption} ${marks && marks[k] === i ? styles.optCorrect : ''}`}>
+                <div key={i} className={styles.edOption}>
                   <span className={styles.letter}>{OPTION_LETTERS[i]}</span>
-                  <span>{text}</span>
+                  <span className={styles.edOptionText}>{text}</span>
+                  {/* Every option keeps the tick's space, so nothing moves when one appears. */}
+                  <span className={styles.edTick} aria-hidden={!(marks && marks[k] === i)}>
+                    {marks && marks[k] === i ? '✓' : ''}
+                  </span>
                 </div>
               ))}
             </div>
