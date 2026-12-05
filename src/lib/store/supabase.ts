@@ -312,6 +312,19 @@ export class SupabaseStore implements ServerStore {
   private orderedSubmitMissing = false;
   private legacyOrderedMissing = false;
 
+  /**
+   * The ordered submit functions are missing, or were installed without the column they use
+   * (sessions.inputs_max_at): fall back to a simpler function rather than refuse every tap.
+   */
+  static notInstalled(error: { code?: string; message: string }): boolean {
+    return (
+      error.code === 'PGRST202' ||
+      error.code === '42703' ||
+      /could not find the function/i.test(error.message) ||
+      /column .* does not exist/i.test(error.message)
+    );
+  }
+
   async submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }> {
     // One statement: ordered-but-capped at, append, inputs_rev bump (supabase/schema.sql).
     // The key is unique per input (slot|seq|at|device) so the table is append-only.
@@ -334,9 +347,9 @@ export class SupabaseStore implements ServerStore {
         if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
         return { inputsRev, at: Number(row.stored_at) };
       }
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      if (SupabaseStore.notInstalled(error)) {
         this.orderedSubmitMissing = true;
-        console.warn('[store] submit_player_input_capped() not installed; run supabase/schema.sql. Falling back.');
+        console.warn(`[store] submit_player_input_capped() unusable (${error.message}); run supabase/schema.sql. Falling back.`);
       } else {
         fail('submitInput', error);
       }
@@ -361,7 +374,7 @@ export class SupabaseStore implements ServerStore {
         if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
         return { inputsRev, at: Number(row.stored_at) };
       }
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      if (SupabaseStore.notInstalled(error)) {
         this.legacyOrderedMissing = true;
         console.warn('[store] submit_player_input_ordered() not installed either; inputs are not save-ordered. Run supabase/schema.sql.');
       } else {
