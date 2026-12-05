@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, Ms, PendingInput, PendingInputKind, PlayerAction, Question, QuestionSet, SealedMeta, SessionSummary, StoredSession } from '@/lib/types';
 import { DuplicateKeyError } from './errors';
+import { EXPECTED_COLUMNS, EXPECTED_FUNCTIONS, SCHEMA_CHECK_FUNCTION, type SchemaReport } from './schemaCheck';
 import {
   computeWakeAt,
   SEALED_ID_PREFIX,
@@ -312,6 +313,19 @@ export class SupabaseStore implements ServerStore {
   private orderedSubmitMissing = false;
   private legacyOrderedMissing = false;
 
+  /**
+   * The ordered submit functions are missing, or were installed without the column they use
+   * (sessions.inputs_max_at): fall back to a simpler function rather than refuse every tap.
+   */
+  static notInstalled(error: { code?: string; message: string }): boolean {
+    return (
+      error.code === 'PGRST202' ||
+      error.code === '42703' ||
+      /could not find the function/i.test(error.message) ||
+      /column .* does not exist/i.test(error.message)
+    );
+  }
+
   async submitInput(sessionId: string, input: PendingInput, latestAt?: number): Promise<{ inputsRev: number; at: number }> {
     // One statement: ordered-but-capped at, append, inputs_rev bump (supabase/schema.sql).
     // The key is unique per input (slot|seq|at|device) so the table is append-only.
@@ -334,9 +348,9 @@ export class SupabaseStore implements ServerStore {
         if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
         return { inputsRev, at: Number(row.stored_at) };
       }
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      if (SupabaseStore.notInstalled(error)) {
         this.orderedSubmitMissing = true;
-        console.warn('[store] submit_player_input_capped() not installed; run supabase/schema.sql. Falling back.');
+        console.warn(`[store] submit_player_input_capped() unusable (${error.message}); run supabase/schema.sql. Falling back.`);
       } else {
         fail('submitInput', error);
       }
@@ -361,7 +375,7 @@ export class SupabaseStore implements ServerStore {
         if (inputsRev === null || !row) throw new Error('Supabase submitInput failed: session not found');
         return { inputsRev, at: Number(row.stored_at) };
       }
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      if (SupabaseStore.notInstalled(error)) {
         this.legacyOrderedMissing = true;
         console.warn('[store] submit_player_input_ordered() not installed either; inputs are not save-ordered. Run supabase/schema.sql.');
       } else {
@@ -389,6 +403,41 @@ export class SupabaseStore implements ServerStore {
     const rows = inputs.map((i) => ({ player_id: i.playerId, kind: i.kind, key: storedInputKey(i), seq: i.seq, at: i.at }));
     const { error } = await this.db.rpc('delete_player_inputs', { p_session_id: sessionId, p_rows: rows });
     if (error) fail('deleteInputs', error);
+  }
+
+  /**
+   * Columns: a select of every expected column that returns no rows (no side effects, works on
+   * any database). Functions: the read-only traitors_schema_check() helper from schema.sql.
+   */
+  async checkSchema(): Promise<SchemaReport> {
+    const missing: string[] = [];
+    let note: string | null = null;
+    for (const [table, cols] of Object.entries(EXPECTED_COLUMNS)) {
+      const probe = (c: string[]) => this.db.from(table).select(c.join(',')).limit(0);
+      const { error } = await probe(cols);
+      if (!error) continue;
+      if (error.code === '42P01' || error.code === 'PGRST205' || /relation .* does not exist|could not find the table/i.test(error.message)) {
+        missing.push(`table ${table}`);
+        continue;
+      }
+      if (!isMissingSchema(error)) {
+        note = `Could not check ${table}: ${error.message}`;
+        continue;
+      }
+      // Some column is missing: find which, one at a time.
+      for (const c of cols) {
+        const one = await probe([c]);
+        if (one.error && isMissingSchema(one.error)) missing.push(`${table}.${c}`);
+      }
+    }
+    const { data, error } = await this.db.rpc(SCHEMA_CHECK_FUNCTION, { p_functions: EXPECTED_FUNCTIONS });
+    if (error) {
+      if (SupabaseStore.notInstalled(error)) missing.push(`function ${SCHEMA_CHECK_FUNCTION}`);
+      else note = note ?? `Could not check the database functions: ${error.message}`;
+    } else {
+      for (const f of (Array.isArray(data) ? data : []) as string[]) missing.push(`function ${f}`);
+    }
+    return { ok: missing.length === 0 && note == null, missing, note };
   }
 
   async listQuestionSets(): Promise<QuestionSet[]> {

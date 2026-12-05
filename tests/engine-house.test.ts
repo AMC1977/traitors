@@ -442,3 +442,22 @@ describe('house party: rules text', () => {
     expect(text(started)).toContain('2 of you are traitors.');
   });
 });
+
+describe('house party: a real phone in a rehearsal (iPhone checklist)', () => {
+  it('joins as the 8th player next to 7 bots, with quick timings, and the game starts and runs', () => {
+    const { state, ctx } = houseRehearsal(3, 7);
+    let s = host(state, { type: 'apply_quick_timings' }, ctx);
+    const r = houseEnter(s, { name: 'Andrew', deviceId: 'iphone', asHost: false }, ctx);
+    expect(r.token).toBeTruthy();
+    s = (r.result as { state: GameState }).state;
+    s = host(s, { type: 'start' }, ctx);
+    expect(s.players.filter((p) => p.status === 'active')).toHaveLength(8);
+    const me = s.players.find((p) => p.name === 'Andrew')!;
+    expect(me.isBot).toBe(false);
+    let now = T0;
+    const rng = mulberry32(3);
+    for (let i = 0; i < 2000 && s.status !== 'ended'; i++) s = tick(s, (now += 1000), rng);
+    expect(s.status).toBe('ended');
+    expect((now - T0) / 60000).toBeLessThan(15);
+  });
+});

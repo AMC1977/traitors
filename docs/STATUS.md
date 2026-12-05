@@ -73,6 +73,13 @@ The 700 target is untested with real people. In bot rehearsals pots landed betwe
 - A traitor who leaves (is removed) during the finale holds nothing and is not revealed.
 - Traitors see answers only in their pre-party briefing; the in-game answer aid exists but is off by default.
 
+## Live database lessons (5 Dec)
+
+- Every answer on the live site failed with `column s.inputs_max_at does not exist`: the ordered submit functions were installed but that column was not. Tests and browser runs had only ever used the file store. Fixes: run `supabase/schema.sql` (safe to re-run); the store now falls back to the plain submit when a function's column is missing; and the console runs a **database self-check** (every expected table, column and function, in `src/lib/store/schemaCheck.ts`) and shows a problem message on the sessions list and in every session's coach when anything is missing. Functions are checked by the read-only `traitors_schema_check()` helper at the end of `schema.sql`; columns by empty selects, which work even before that helper is installed.
+- When code needs new SQL, add it to `schema.sql` **and** to `EXPECTED_COLUMNS` / `EXPECTED_FUNCTIONS`, so the console warns until the owner has run it.
+- Real-phone checks that a laptop cannot do: `docs/IPHONE_CHECKLIST.md` (press-and-hold on iPhone Safari, screen staying awake, lock/unlock, network switch).
+- The console passcode (`HOST_PASSCODE` in Vercel) was changed by the owner's request on 5 Dec and production redeployed.
+
 ## Testing
 
 - `npm test` runs 339 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.

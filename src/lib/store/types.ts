@@ -1,4 +1,5 @@
 import type { GameState, Ms, PendingInput, QuestionSet, SessionSummary, Store } from '@/lib/types';
+import type { SchemaReport } from './schemaCheck';
 import { summarize } from '@/lib/engine';
 
 /** A player token row, including presence kept outside the state blob. */
@@ -82,6 +83,8 @@ export interface ServerStore extends Store {
   /** Blind-draw history: question id -> last used. {} when unavailable (never throws for a missing table). */
   getQuestionUsage(): Promise<Record<string, Ms>>;
   recordQuestionUsage(ids: string[], at: Ms): Promise<void>;
+  /** Read-only check that every table, column and function the code needs exists. */
+  checkSchema(): Promise<SchemaReport>;
 }
 
 /** Storage is missing a table or column this feature needs (run the SQL in supabase/schema.sql). */

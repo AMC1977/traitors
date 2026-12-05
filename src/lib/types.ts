@@ -1880,6 +1880,8 @@ export interface HostMeResponse {
 /** GET /api/host/sessions */
 export interface SessionsListResponse {
   sessions: SessionSummary[];
+  /** Set when the database is behind the code (missing tables, columns or functions). */
+  databaseWarning?: string | null;
 }
 
 /** POST /api/host/sessions */

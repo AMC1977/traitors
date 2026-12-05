@@ -7,6 +7,7 @@ export { DuplicateKeyError, isDuplicateKeyError, ConfigError, isConfigError } fr
 export { FileStore } from './file';
 export { SupabaseStore } from './supabase';
 export * from './types';
+export * from './schemaCheck';
 
 export type StoreKind = 'supabase' | 'file';
 
