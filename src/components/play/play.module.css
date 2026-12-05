@@ -950,3 +950,18 @@
   font-weight: 700;
   word-break: break-all;
 }
+
+/* Eyes down: the traitor's mark is a small tick, discreet from across a table. */
+.edOptionText {
+  flex: 1;
+  min-width: 0;
+}
+.edTick {
+  flex: 0 0 1.4em;
+  width: 1.4em;
+  text-align: center;
+  color: #3dd68c;
+  font-weight: 700;
+  font-size: 1.05em;
+  line-height: 1;
+}
