@@ -71,6 +71,16 @@ export function isHouse(s: Pick<GameState, 'settings'>): boolean {
   return s.settings.mode === 'house';
 }
 
+/** Teams with briefingMode 'eyes_down': roles are drawn at START, not at publish (MODIFICATIONS 4). */
+export function rolesAtStart(s: Pick<GameState, 'settings'>): boolean {
+  return !isHouse(s) && s.settings.briefingMode === 'eyes_down';
+}
+
+/** Traitors learn the answers in an EYES_DOWN step before each round (house, or teams with eyes down). */
+export function usesEyesDown(s: Pick<GameState, 'settings'>): boolean {
+  return isHouse(s) || rolesAtStart(s);
+}
+
 /** Living members a team needs to hold a vote: 3 in teams, 5 at a house table. */
 export function voteFloor(s: Pick<GameState, 'settings'>): number {
   return isHouse(s) ? 5 : 3;

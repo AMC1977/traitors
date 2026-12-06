@@ -10,7 +10,7 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
       title: 'How to play',
       items: [
         "You are in a team. Answer questions on your phone to build your team's pot.",
-        'There are {traitors} traitors. They already know every answer. {traitorSpread}',
+        'There are {traitors} traitors. {traitorKnowledge} {traitorSpread}',
         'Traitors do not know each other.',
         'There are {questions} questions in three rounds, the last worth {round3Multiplier}x. For each question your team has {discussSeconds} seconds to talk it over, then {answerSeconds} seconds to answer in secret. Your answer is your own. You do not have to follow the team.',
         'After each question the screen shows how many of your team got it right. It never shows who.',
@@ -116,6 +116,7 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     mode: s.mode ?? 'teams',
     traitorSpread: state ? traitorSpread(state) : null,
     traitorCatchBonus: s.traitorCatchBonus ?? 0,
+    briefingMode: s.briefingMode ?? 'advance',
     potTarget: s.potTarget ?? 700,
     eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
@@ -132,6 +133,11 @@ function value(key: keyof RulesNumbers, n: RulesNumbers): string {
 export function renderRules(template: RulesTemplate, numbers: RulesNumbers): RulesTemplate {
   const sub = (text: string) =>
     text.replace(/\{(\w+)\}/g, (m, key: string) => {
+      if (key === 'traitorKnowledge') {
+        return numbers.briefingMode === 'eyes_down'
+          ? `Before each round there is a ${numbers.eyesDownSeconds ?? 45}-second "eyes down": everyone studies the questions, and the traitors' phones also show the answers.`
+          : 'They already know every answer.';
+      }
       if (key === 'catchBonusLine') {
         const n = numbers.traitorCatchBonus ?? 0;
         return n > 0 ? `Catch a traitor and your team gets ${n} bonus points.` : '';

@@ -199,3 +199,47 @@ describe('MODIFICATIONS 2: a hidden recruit once every traitor is caught', () =>
     expect(h.s.players.some((p) => p.recruitedAt != null)).toBe(false);
   });
 });
+
+describe('MODIFICATIONS 4: eyes down in a team party', () => {
+  it('draws roles at start, shows no answers in briefings, and marks answers for traitors before each round', async () => {
+    const { playerView, applyHostAction } = await import('@/lib/engine');
+    const { createSession } = await import('@/lib/engine');
+    const { fixtureQuestions, NAMES, makeCtx, host } = await import('./engine-helpers');
+    const ctx = makeCtx(11);
+    let s = createSession({ name: 'Eyes', questions: fixtureQuestions() }, ctx);
+    s = host(s, { type: 'set_roster', names: NAMES.slice(0, 8) }, ctx);
+    s = host(s, { type: 'update_settings', patch: { briefingMode: 'eyes_down' } }, ctx);
+    s = host(s, { type: 'auto_fill_slots' }, ctx);
+    s = host(s, { type: 'publish' }, ctx);
+    expect(s.players.every((p) => p.role === null)).toBe(true);
+    const b = playerView(s, s.players[0].id, ctx.now).screen;
+    expect(b.type === 'briefing' && b.role).toBeNull();
+    expect(b.type === 'briefing' && b.traitorBriefing).toBeNull();
+    // Locked once published.
+    expect(applyHostAction(s, { type: 'update_settings', patch: { briefingMode: 'advance' } }, ctx).ok).toBe(false);
+    s = host(s, { type: 'open_lobby' }, ctx);
+    for (const p of s.players) p.joinedAt = ctx.now;
+    s = host(s, { type: 'start' }, ctx);
+    expect(s.players.filter((p) => p.role === 'traitor')).toHaveLength(2);
+    const g = new Game(s, ctx);
+    g.toPhase('EYES_DOWN');
+    expect(g.s.phase!.round).toBe(1);
+    for (const p of g.s.players) {
+      const v = playerView(g.s, p.id, g.ctx.now).screen;
+      expect(v.type).toBe('eyesDown');
+      if (v.type === 'eyesDown') expect(v.marks != null).toBe(p.role === 'traitor');
+    }
+    g.next();
+    expect(g.phase).toBe('QUESTION_DISCUSS');
+  });
+
+  it('the rules describe eyes down instead of "they already know every answer"', async () => {
+    const { renderRules, rulesNumbers, defaultRulesFor } = await import('@/lib/rules');
+    const { publishedSession, makeCtx } = await import('./engine-helpers');
+    const s = publishedSession(8, makeCtx(1));
+    s.settings.briefingMode = 'eyes_down';
+    const text = JSON.stringify(renderRules(defaultRulesFor(s), rulesNumbers(s)));
+    expect(text).toContain('eyes down');
+    expect(text).not.toContain('They already know every answer');
+  });
+});

@@ -673,7 +673,7 @@ export function startCheck(s: GameState): CheckResult {
     if (n < 4) problems.push(`${t.name} has ${n} players; every team needs at least 4.`);
   }
   const traitors = nonRemoved(s).filter((p) => p.role === 'traitor').length;
-  if (traitors < 2) warnings.push(`Only ${traitors} traitor${traitors === 1 ? '' : 's'} left. Consider appointing a replacement.`);
+  if (traitors < 2 && !(s.settings.briefingMode === 'eyes_down')) warnings.push(`Only ${traitors} traitor${traitors === 1 ? '' : 's'} left. Consider appointing a replacement.`);
   return { ok: problems.length === 0, problems, warnings };
 }
 

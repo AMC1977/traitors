@@ -13,7 +13,7 @@ import {
   teamTraitors,
   traitorCap,
 } from './setup';
-import { addLog, bail, isHouse, nonRemoved, playerById } from './util';
+import { addLog, bail, isHouse, nonRemoved, playerById, rolesAtStart } from './util';
 
 /**
  * Rejection sampling: choose k distinct roster players uniformly; accept if every
@@ -39,7 +39,7 @@ export function drawTraitorIds(s: GameState, k: number, rng: Rng): string[] | nu
   return null;
 }
 
-function applyDraw(s: GameState, ctx: EngineCtx): void {
+export function applyDraw(s: GameState, ctx: EngineCtx): void {
   const k = effectiveTraitorCount(s);
   const ids = drawTraitorIds(s, k, ctx.rng);
   if (!ids) bail('validation', `${k} traitors cannot be drawn within the limits for these teams`);
@@ -101,7 +101,10 @@ export function publish(s: GameState, ctx: EngineCtx): void {
   if (!check.ok) bail('validation', check.problems.join(' '));
   const first = s.publish == null;
   const rolesExist = s.players.some((p) => p.role != null);
-  if (!rolesExist) {
+  if (rolesAtStart(s)) {
+    // Eyes down (MODIFICATIONS 4): roles are drawn on the night, at START.
+    for (const p of s.players) p.role = null;
+  } else if (!rolesExist) {
     applyDraw(s, ctx);
   } else {
     for (const p of s.players) if (p.role == null) p.role = 'faithful';
@@ -146,6 +149,7 @@ export function unpublish(s: GameState, ctx: EngineCtx): void {
 
 export function redrawRoles(s: GameState, ctx: EngineCtx): void {
   const rolesExist = s.players.some((p) => p.role != null);
+  if (rolesAtStart(s)) bail('not_allowed', 'With eyes down, roles are drawn when the game starts');
   if (!(s.status === 'published' || (s.status === 'setup' && rolesExist))) {
     bail('wrong_status', 'Roles can be redrawn only after a first publish and before the lobby opens');
   }

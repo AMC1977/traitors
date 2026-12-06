@@ -846,6 +846,8 @@ export interface RulesNumbers {
   traitorSpread?: 'free' | 'forced_one' | 'forced_mixed' | null;
   /** Teams: bonus for banishing a traitor (MODIFICATIONS 1). */
   traitorCatchBonus?: number;
+  /** Teams: how traitors learn the answers (MODIFICATIONS 4). */
+  briefingMode?: 'advance' | 'eyes_down';
   potTarget?: number;
   eyesDownSeconds?: number;
   traitors: number;

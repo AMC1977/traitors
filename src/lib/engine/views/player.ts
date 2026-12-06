@@ -122,7 +122,8 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
   if (state.status === 'published') {
     return {
       type: 'briefing',
-      role,
+      // Eyes down: roles are drawn on the night, so the briefing has none yet.
+      role: ownRole(state, me.id),
       teamName: team?.name ?? '',
       teamColour: team?.colour ?? '',
       teammates: teammateNames,

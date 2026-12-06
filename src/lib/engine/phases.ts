@@ -29,7 +29,7 @@ import {
   tableRecord,
   votingTeams,
 } from './votes';
-import { addLog, bail, clone, isHouse, livingMembers, maxPicks, playerById, teamById } from './util';
+import { addLog, bail, clone, isHouse, livingMembers, maxPicks, playerById, teamById, usesEyesDown } from './util';
 import { hash32 } from './rng';
 
 export interface StepTarget {
@@ -458,7 +458,11 @@ function exitAndChoose(s: GameState): StepTarget {
       return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[ph.round ?? 1] };
     case 'NEXT_UP': {
       const nu = ph.nextUp!;
-      if (nu.kind === 'round') return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[nu.round] };
+      if (nu.kind === 'round') {
+        // Teams with eyes down: the round card, then eyes down, then the questions.
+        if (usesEyesDown(s)) return { phase: 'EYES_DOWN', round: nu.round };
+        return { phase: 'QUESTION_DISCUSS', questionIndex: ROUND_FIRST_Q[nu.round] };
+      }
       if (nu.kind === 'table') return { phase: 'TABLE_DISCUSS', table: nu.table };
       if (nu.kind === 'tiebreak') return { phase: 'TIEBREAK_QUESTION' };
       if (nu.kind === 'splitsteal') return { phase: 'SPLITSTEAL_TALK' };

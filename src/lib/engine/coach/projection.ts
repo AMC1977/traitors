@@ -1,6 +1,6 @@
 import type { GameState, Ms, NextUpTarget, Phase, Projection, RoundNo, Settings, TableNo, TimerSettingKey, TimingFix } from '@/lib/types';
 import { ROUND_END, ROUND_FIRST_Q } from '../defaults';
-import { isHouse, listText, voteFloor } from '../util';
+import { isHouse, listText, usesEyesDown, voteFloor } from '../util';
 import { tableRecord } from '../votes';
 import { tiebreakBeatSeconds, tiebreakSeconds } from '../tiebreak';
 import { chooseSeconds, talkSeconds } from '../splitsteal';
@@ -104,7 +104,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[c.round ?? 1] });
     case 'NEXT_UP': {
       const nu = c.nextUp!;
-      if (nu.kind === 'round') return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
+      if (nu.kind === 'round') return usesEyesDown(s) && !isHouse(s) ? mk('EYES_DOWN', { round: nu.round }) : mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
       if (nu.kind === 'table') return mk('TABLE_DISCUSS', { table: nu.table });
       if (nu.kind === 'tiebreak') return mk('TIEBREAK_QUESTION');
       if (nu.kind === 'splitsteal') return mk('SPLITSTEAL_TALK');

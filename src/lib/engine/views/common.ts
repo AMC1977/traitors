@@ -79,7 +79,8 @@ export function aidIndex(state: GameState, playerId: string): OptionIndex | unde
  */
 export function eyesDownMarks(state: GameState, playerId: string): OptionIndex[] | undefined {
   const ph = state.phase;
-  if (state.settings.mode !== 'house' || state.status !== 'in_game' || !ph || ph.phase !== 'EYES_DOWN') return undefined;
+  const eyesDown = state.settings.mode === 'house' || state.settings.briefingMode === 'eyes_down';
+  if (!eyesDown || state.status !== 'in_game' || !ph || ph.phase !== 'EYES_DOWN') return undefined;
   const p = state.players.find((x) => x.id === playerId);
   if (!p || p.status !== 'active' || p.role !== 'traitor') return undefined;
   return (state.playQuestions ?? []).filter((q) => q.round === (ph.round ?? 1)).map((q) => q.correctIndex);
