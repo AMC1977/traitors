@@ -338,6 +338,8 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   targetRunMinutes: [5, 240],
 };
 const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught'];
+/** Coach target for a team party with eyes down (34:41 nominal for 8 players). */
+const EYES_DOWN_TARGET_MINUTES = 35;
 /** Optional settings that are not in DEFAULT_SETTINGS (house party). */
 const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
@@ -355,6 +357,12 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
       if (value !== (s.settings.briefingMode ?? 'advance')) {
         if (isHouse(s)) bail('not_allowed', 'A house party always uses eyes down');
         if (s.status !== 'setup' || s.publish != null) bail('wrong_status', 'How traitors learn the answers is fixed once the briefings have been published');
+        // Three eyes-down steps add about 2 1/4 minutes: move the coach's target with them,
+        // unless the host has set their own.
+        if (!('targetRunMinutes' in patch)) {
+          if (value === 'eyes_down' && next.targetRunMinutes === DEFAULT_SETTINGS.targetRunMinutes) next.targetRunMinutes = EYES_DOWN_TARGET_MINUTES;
+          if (value === 'advance' && next.targetRunMinutes === EYES_DOWN_TARGET_MINUTES) next.targetRunMinutes = DEFAULT_SETTINGS.targetRunMinutes;
+        }
       }
       rec[k] = value;
       continue;

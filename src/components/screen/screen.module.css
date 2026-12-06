@@ -564,3 +564,23 @@
 .houseRoleTraitor small { color: #ff4d55; }
 .houseRoleUnknown { border-color: rgba(255, 255, 255, 0.2); }
 .houseRoleUnknown small { color: var(--muted); }
+
+/* Catch bonus on a traitor's role reveal (teams) */
+.catchBonus { font-size: 2.2em; color: var(--gold); margin-top: 0.3em; animation: rise 0.8s ease-out 0.6s both; }
+
+/* End-of-game awards */
+.awards { display: flex; gap: 2em; justify-content: center; width: 100%; margin-top: 1.5em; }
+.awardsCompact { display: flex; gap: 1.2em; justify-content: center; width: 100%; max-width: 90em; margin-top: 1.2em; font-size: 0.62em; }
+.awardCard {
+  flex: 1;
+  max-width: 40em;
+  padding: 1.4em 1.6em;
+  border-radius: 1em;
+  background: rgba(255, 255, 255, 0.05);
+  border-top: 0.35em solid var(--gold);
+  text-align: center;
+}
+.awardTitle { text-transform: uppercase; letter-spacing: 0.2em; color: var(--gold); font-size: 1.7em; }
+.awardSub { font-size: 1.5em; color: var(--muted); margin-top: 0.3em; }
+.awardNames { font-family: Georgia, serif; font-size: 3.6em; margin-top: 0.4em; line-height: 1.15; overflow-wrap: anywhere; }
+.awardValue { font-size: 2em; color: var(--muted); margin-top: 0.3em; }

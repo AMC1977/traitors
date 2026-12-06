@@ -320,6 +320,10 @@
   border-style: solid;
   border-color: var(--accent);
 }
+.recruited {
+  color: var(--bad);
+  font-size: 30px;
+}
 .answerKey {
   list-style: none;
   margin: 0;

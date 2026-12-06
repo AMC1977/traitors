@@ -769,3 +769,20 @@ Store additions: `getQuestionUsage(): Promise<Record<string, Ms>>`, `recordQuest
 ### 17.10 Author page
 
 `/author` (public, no passcode): name the set, write 11 questions (text, four options, correct letter, knowable/unknowable, fun fact), save → code + edit link `/author/<CODE>?key=<editKey>` (only a hash of the key is stored). `POST /api/author/sets`, `GET/PUT /api/author/sets/[code]?key=`. Limits: 11 questions, field lengths as §14, request body ≤ 32 KB, at most 10 saves per minute per IP (in memory).
+
+---
+
+## 18. Modifications of 6 Dec 2026 (build notes)
+
+Product list and the owner's choices: `docs/MODIFICATIONS.md`. Where this section differs from §1–17, it wins.
+
+- **Catch bonus (1):** entering a TABLE_REVEAL `ROLE` beat for a banished traitor adds `settings.traitorCatchBonus` (default 150, teams only) to the team's pot and records `TeamTable.catchBonus`. Public from that beat (screen `tableReveal.teams[].catchBonus`, phone `verdict.result.catchBonus`). The rules gain "Catch a traitor and your team gets N bonus points." (left out when 0).
+- **Recruit (2):** after a `ROLE` beat at table 1 or 2 that leaves no active traitor, `maybeRecruit` makes one active faithful player (on a team with 3+ living) a traitor, chosen by `hash32(botSeed:recruit:table:id)`; `Player.recruitedAt`. Nothing public changes: `publicTraitorCount` stays, the screen never names them. Round cards after tables 1 and 2 (teams) last `roleCheckSeconds` (8) and carry `nextUp.roleCheck` for every active player (own role, `recruited`, and for a recruit under advance briefings the remaining questions with answers via `remainingBriefing`). Setting `recruitWhenAllCaught` (default true).
+- **Jury play (3):** banished players may answer (`Answer.jury = true`; never scored for the team; `JuryPanel.juryScore`). New input `jury_predict {table, target}` (kind `predict`, key `p<table>`), open from TABLE_DISCUSS through the main TABLE_VOTE of each later held table; a right guess (the named player banished at that table, or NOBODY when nobody was) adds 1 to that juror's detective `correct` (`predictionsCorrect`). `maxPicks` is never below 1 and excludes a juror who is an unrevealed traitor (11).
+- **Eyes down in teams (4):** `settings.briefingMode: 'advance' | 'eyes_down'` (setup only, before the first publish). With eyes down, publish leaves roles null and START draws them; NEXT_UP(round r) is followed by EYES_DOWN(r); `eyesDownMarks` serves living traitors as in house parties. Choosing it moves the coach target from 32 to 35 minutes unless the host set their own (8 players: 34:41 nominal).
+- **Question mix (5):** `questionKinds.ts` reads a kind from the wording; auto-fill and blind draws use at most 3 year questions, never two adjacent (blind draws: at most one per round), and spread kinds.
+- **Rules text (7):** placeholders `{traitorSpread}` ("every team has exactly one" when every valid draw is forced), `{traitorKnowledge}` (advance vs eyes down) and `{catchBonusLine}`; an item that renders empty is dropped.
+- **Awards and records (8, 9):** `FinalResults.awards` (most correct, most lone correct answers, most-voted faithful) at FINALE entry; a new `AWARDS` finale beat after WINNER (teams and house); `ended.awards`; `PlayerResultPublic.record` and a record sentence for anyone who did not win.
+- **Round 3 discussion (10):** `round3DiscussSeconds` (teams 45, house 60).
+- **Empty pool (13):** a team session created without a set gets the starter bank; auto-fill on an empty pool fails with a message.
+- Default 8-player team run: 32:26 nominal (target 32 minutes).
