@@ -1,6 +1,21 @@
 # 100 suggested questions for the bank
 
-Written 6 Dec 2026 after analysing the 112-question starter bank. **These are suggestions, not yet in the game.** They were written from general knowledge and have **not** been checked against sources; each needs a fact-check before it goes into `src/lib/questions/starter.ts`.
+Written 6 Dec 2026 after analysing the 112-question starter bank. **All 100 are now in the game** (`src/lib/questions/starter.ts`, after the original 112), fact-checked on 6 Dec 2026. The list below is the original draft; the bank has the checked wording.
+
+Changes made while checking:
+
+- 16 (islands): counts vary and Norway's widest count beats Sweden's, so the question now asks which country is "usually said" to have the most, and Norway is replaced by Greece.
+- 19 (capitals): asks for an "independent" country, since Nuuk in Greenland is further north.
+- 22 (Olympus Mons): about two and a half times Everest, not nearly three.
+- 35 (Statue of Liberty): the seven rays are said to stand for the seven seas and seven continents.
+- 40 (golf ball): options are now "About 100 / 350 / 800 / 1,500"; most balls have 300 to 500 dimples.
+- 54 (Northern Hemisphere): sources give 87 to 90%, so the answer is "Nearly 90%".
+- 81 (rhubarb): reworded to "Which of these is not a fruit, botanically speaking?"
+- 98 replaced: the bank already says White Christmas is the best-selling single, in a fun fact, so it would give the answer away. The new question is "Which song was the first to be played in space?" (Jingle Bells, Gemini 6).
+- 10 (Matthews): knighted just before his 50th birthday, not at 50.
+- No fun fact mentions a tie-break answer (1965 was removed from two).
+
+Checked against sources: 21 (Birmingham about 35 miles of canal, Venice about 26), 33 (10 million bricks, official fact sheet), 77 (broken laser pointer, $14.83), 83 (Oregon honey fungus, about 3.7 square miles), 13 (Gruffalo was a tiger), 72 (potatoes on Columbia, 1995), 78 (Mr. Potato Head, 1952).
 
 ## What the bank looks like now
 

@@ -11,7 +11,7 @@ import type {
   Settings,
   Team,
 } from '@/lib/types';
-import { SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
+import { CHRISTMAS, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { DEFAULT_SETTINGS, HOUSE_MAX_PLAYERS, HOUSE_TEAM, houseTraitorCount, TEAM_DEFAULTS } from './defaults';
 import { ZERO } from './fraction';
 import { parseQuestionRows } from './questionsParse';
@@ -337,11 +337,11 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   traitorCatchBonus: [0, 10000],
   targetRunMinutes: [5, 240],
 };
-const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught'];
+const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught', 'christmasQuestions'];
 /** Coach target for a team party with eyes down (34:41 nominal for 8 players). */
 const EYES_DOWN_TARGET_MINUTES = 35;
 /** Optional settings that are not in DEFAULT_SETTINGS (house party). */
-const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly'];
+const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly', 'christmasQuestions'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
 
 export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: EngineCtx): void {
@@ -579,8 +579,12 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
   };
   const kindCount = (k: QuestionKind) => s.slots.filter((_, j) => kindAt(j) === k).length;
   let slot = 0;
-  const take = (tag: 'knowable' | 'unknowable' | null, strict: boolean): string | null => {
-    const fits = s.questionPool.filter((x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null);
+  // Christmas questions off: skip them, and use one only when nothing else fits.
+  const noXmas = s.settings.christmasQuestions === false;
+  const take = (tag: 'knowable' | 'unknowable' | null, strict: boolean, xmas = !noXmas): string | null => {
+    const fits = s.questionPool.filter(
+      (x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null && (xmas || !x.themes.includes(CHRISTMAS)),
+    );
     const allowed = fits.filter((x) => {
       if (!strict || questionKind(x) !== 'year') return true;
       if (kindCount('year') >= MAX_YEAR_QUESTIONS) return false;
@@ -603,7 +607,8 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
       const knowable = roundSlots.filter((id) => id != null && byId.get(id)?.tag === 'knowable').length;
       if (knowable < 1) want = 'knowable';
     }
-    s.slots[i] = take(want, true) ?? take(null, true) ?? take(want, false) ?? take(null, false);
+    s.slots[i] =
+      take(want, true) ?? take(null, true) ?? take(want, false) ?? take(null, false) ?? (noXmas ? take(want, false, true) ?? take(null, false, true) : null);
   }
   addLog(s, ctx.now, 'auto_fill_slots', ctx.actor, { filled: s.slots.filter((x) => x != null).length });
 }
