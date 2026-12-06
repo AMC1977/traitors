@@ -1,6 +1,6 @@
 'use client';
 
-import type { PlayerResultPublic, PlayerScreen, PlayerView, PublicDetective, PublicHouseResult } from '@/lib/types';
+import type { PlayerRecord, PlayerResultPublic, PlayerScreen, PlayerView, PublicAward, PublicAwards, PublicDetective, PublicHouseResult } from '@/lib/types';
 import { Centre } from './Simple';
 import styles from './play.module.css';
 
@@ -28,9 +28,10 @@ function ResultCard({ r }: { r: PlayerResultPublic }) {
       <p className={styles.huge}>{r.holdsDisplay}</p>
       <p className={styles.muted}>points held</p>
       <p className={styles.big} style={{ fontSize: 26 }}>
-        {r.won ? 'You won' : r.rank != null ? `You placed ${ordinal(r.rank)}` : 'You hold nothing'}
+        {r.won ? 'You won' : r.rank != null ? `You placed ${ordinal(r.rank)}` : r.record ? 'Your game' : 'You hold nothing'}
       </p>
       {r.line && <p className={styles.text}>{r.line}</p>}
+      {r.record && <RecordRow record={r.record} />}
       {r.bestDetective && <p className={styles.text} style={{ fontWeight: 800 }}>You are the best detective.</p>}
     </div>
   );
@@ -51,7 +52,63 @@ function HouseResultCard({ r }: { r: PlayerResultPublic }) {
         </>
       )}
       {r.line && <p className={styles.text}>{r.line}</p>}
+      {r.record && <RecordRow record={r.record} />}
       {r.bestDetective && <p className={styles.text} style={{ fontWeight: 800 }}>You are the best detective.</p>}
+    </div>
+  );
+}
+
+/** The player's own record as a small stats row (MODIFICATIONS 9). */
+function RecordRow({ record }: { record: PlayerRecord }) {
+  const stats: { value: string; label: string }[] = [
+    { value: `${record.correct}/${record.answered}`, label: 'answers right' },
+  ];
+  if (record.juryCorrect > 0) stats.push({ value: String(record.juryCorrect), label: 'right on the jury' });
+  stats.push({ value: String(record.votesCast), label: record.votesCast === 1 ? 'vote cast' : 'votes cast' });
+  if (record.votesCast > 0) stats.push({ value: record.votedForTraitor ? 'Yes' : 'No', label: 'voted for a traitor' });
+  return (
+    <ul className={styles.stats} aria-label="Your record">
+      {stats.map((st) => (
+        <li key={st.label} className={styles.stat}>
+          <span className={styles.statValue}>{st.value}</span>
+          <span className={styles.statLabel}>{st.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function names(list: string[]): string {
+  if (list.length <= 1) return list.join('');
+  return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+
+/** End-of-game awards for individuals (MODIFICATIONS 8). */
+function AwardsList({ awards }: { awards: PublicAwards | null | undefined }) {
+  if (!awards) return null;
+  const rows: { title: string; award: PublicAward; unit: (n: number) => string }[] = [];
+  if (awards.mostCorrect) rows.push({ title: 'Most correct answers', award: awards.mostCorrect, unit: (n) => String(n) });
+  if (awards.loneCorrect) rows.push({ title: 'Best lone answers', award: awards.loneCorrect, unit: (n) => String(n) });
+  if (awards.mostVotedInnocent)
+    rows.push({ title: 'Most-suspected innocent', award: awards.mostVotedInnocent, unit: (n) => `${n} ${n === 1 ? 'vote' : 'votes'}` });
+  const shown = rows.filter((r) => r.award.names.length > 0);
+  if (shown.length === 0) return null;
+  return (
+    <div>
+      <p className={styles.kicker} style={{ marginBottom: 8 }}>
+        Awards
+      </p>
+      <ul className={styles.list}>
+        {shown.map((r) => (
+          <li key={r.title} className={styles.row}>
+            <span style={{ minWidth: 0 }}>
+              <span className={styles.muted}>{r.title}: </span>
+              {names(r.award.names)}
+            </span>
+            <span className={styles.rowValue}>({r.unit(r.award.value)})</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -115,6 +172,7 @@ function HouseEnded({ view, e, h }: { view: PlayerView; e: EndedData; h: PublicH
         {outcomeLine(h) && <p className={styles.text}>{outcomeLine(h)}</p>}
       </div>
       <HouseResultCard r={e.myResult} />
+      <AwardsList awards={e.awards} />
       <div>
         <p className={styles.kicker} style={{ marginBottom: 8 }}>
           Everyone&apos;s role
@@ -148,6 +206,7 @@ export function EndedScreen({ view, e }: { view: PlayerView; e: EndedData }) {
           <h1 className={styles.big}>Game over</h1>
         </div>
         <HouseResultCard r={e.myResult} />
+        <AwardsList awards={e.awards} />
         <p className={styles.status}>{detectiveLine(e.detective)}</p>
       </>
     );
@@ -180,11 +239,8 @@ export function EndedScreen({ view, e }: { view: PlayerView; e: EndedData }) {
           ))}
         </ol>
       </div>
-      <p className={styles.status}>
-        {e.detective.awarded && e.detective.winnerName
-          ? `Best detective: ${e.detective.winnerName}${e.detective.correct != null ? `, with ${e.detective.correct} right` : ''}.`
-          : 'No best detective this time.'}
-      </p>
+      <AwardsList awards={e.awards} />
+      <p className={styles.status}>{detectiveLine(e.detective)}</p>
     </>
   );
 }

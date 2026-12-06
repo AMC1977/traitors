@@ -969,3 +969,31 @@
   font-size: 1.05em;
   line-height: 1;
 }
+
+/* End screen: own record (MODIFICATIONS 9) */
+.stats {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 76px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--card2);
+}
+.statValue {
+  font-size: 20px;
+  font-weight: 800;
+}
+.statLabel {
+  font-size: 13px;
+  color: var(--muted);
+}
