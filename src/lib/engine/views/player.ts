@@ -17,6 +17,7 @@ import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
 import { windowOpen } from '../playerActions';
 import { hostPhoneCoach, safeNextLabel } from '../coach';
+import { playerRecord, publicAwards, recordLine } from '../awards';
 import { houseStartCheck } from '../house';
 import { isConnected } from '../util';
 import {
@@ -73,7 +74,9 @@ function houseResult(state: GameState, me: Player, role: Role): PlayerResultPubl
   else if (won) line = `Every traitor was caught. The faithful share the pot of ${holds}. You won!`;
   else if (role === 'traitor') line = 'You were banished, so you hold nothing.';
   else line = 'The pot reached the target, but a traitor survived and took it.';
-  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
+  const record = me.status === 'watcher' ? null : playerRecord(state, me.id);
+  if (record && !won) line += ` ${recordLine(record)}`;
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner, record };
 }
 
 function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic {
@@ -98,7 +101,10 @@ function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic 
   if (tiePending) line += ' You are tied for first: a tie-break question decides it.';
   else if (r?.won) line += ' You won!';
   const won = tiePending ? false : r?.won ?? false;
-  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
+  // MODIFICATIONS 9: nobody leaves with just "You hold nothing": add their own record.
+  const record = me.status === 'watcher' ? null : playerRecord(state, me.id);
+  if (record && !won) line += ` ${recordLine(record)}`;
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner, record };
 }
 
 function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
@@ -341,13 +347,21 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
     }
     case 'ENDED':
       if (isHouseState(state)) {
-        return { type: 'ended', myResult: myResult(state, me, role), leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state) };
+        return {
+          type: 'ended',
+          myResult: myResult(state, me, role),
+          leaderboard: [],
+          detective: publicDetective(state),
+          house: publicHouseResult(state),
+          awards: publicAwards(state, state.finalResults?.awards),
+        };
       }
       return {
         type: 'ended',
         myResult: myResult(state, me, role),
         leaderboard: publicLeaderboard(state),
         detective: publicDetective(state),
+        awards: publicAwards(state, state.finalResults?.awards),
       };
   }
 }

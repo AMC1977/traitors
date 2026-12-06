@@ -22,6 +22,7 @@ import { FAMILY_SAFE, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { STARTER_QUESTIONS } from '@/lib/questions/starter';
 import { DEMO_QUESTIONS } from '@/lib/questions/demo';
 import { computeDetective } from './finale';
+import { computeAwards } from './awards';
 import { cmp, display, div, ZERO } from './fraction';
 import { HOUSE_MAX_PLAYERS, HOUSE_MIN_PLAYERS, houseTraitorCount } from './defaults';
 import { hash32, randInt, shuffle } from './rng';
@@ -391,6 +392,7 @@ export function buildHouseFinaleBeats(s: GameState): FinaleBeat[] {
     { kind: 'TARGET', teamId: null, units: 2 },
     ...order.map((id) => ({ kind: 'PLAYER_ROLE' as const, teamId: null, playerId: id, units: 1 })),
     { kind: 'WINNER', teamId: null, units: 1 },
+    { kind: 'AWARDS', teamId: null, units: 1 },
     { kind: 'DETECTIVE', teamId: null, units: 1 },
   ];
 }
@@ -446,5 +448,5 @@ export function computeHouseResults(s: GameState, at: Ms): FinalResults {
     winnerIds,
     revealOrder: houseRevealOrder(s),
   };
-  return { computedAt: at, house, teams, leaderboard: [], detective: computeDetective(s), players, decidedBy: null };
+  return { computedAt: at, awards: computeAwards(s), house, teams, leaderboard: [], detective: computeDetective(s), players, decidedBy: null };
 }

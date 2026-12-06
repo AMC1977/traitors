@@ -194,6 +194,7 @@ function buildFinaleBeats(s: GameState): FinaleBeat[] {
   beats.push(
     { kind: 'LEADERBOARD', teamId: null, units: 3 },
     { kind: 'WINNER', teamId: null, units: 1 },
+    { kind: 'AWARDS', teamId: null, units: 1 },
     { kind: 'DETECTIVE', teamId: null, units: 1 },
   );
   return beats;
@@ -591,6 +592,8 @@ function describeStep(s: GameState, beatOnly: boolean): string {
         return 'Show the leaderboard';
       case 'WINNER':
         return 'Announce the winner';
+      case 'AWARDS':
+        return 'Show the awards';
       case 'DETECTIVE':
         return 'Announce best detective';
     }

@@ -9,6 +9,7 @@ import type {
 } from '@/lib/types';
 import { cmp, display, div, ZERO } from './fraction';
 import { playerById } from './util';
+import { computeAwards } from './awards';
 
 export function computeDetective(s: GameState): DetectiveResult {
   const jurors = s.players.filter((p) => p.status === 'banished');
@@ -102,5 +103,5 @@ export function computeFinalResults(s: GameState, at: Ms): FinalResults {
     return { playerId: p.id, holds: { ...e.points }, display: e.display, rank: e.rank, won: e.winner };
   });
 
-  return { computedAt: at, teams, leaderboard: entries, detective: computeDetective(s), players };
+  return { computedAt: at, awards: computeAwards(s), teams, leaderboard: entries, detective: computeDetective(s), players };
 }

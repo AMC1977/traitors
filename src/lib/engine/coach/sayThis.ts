@@ -186,6 +186,9 @@ export function sayThis(screen: ScreenView): string[] {
         case 'WINNER':
           lines.push(...winnerLines(st.leaderboard ?? []));
           break;
+        case 'AWARDS':
+          lines.push(...awardLines(st.awards ?? null));
+          break;
         case 'DETECTIVE':
           lines.push(...detectiveLines(st.detective));
           break;
@@ -266,6 +269,8 @@ export function sayThis(screen: ScreenView): string[] {
         else if (cur) lines.push(`${cur.name}, are you a traitor?`);
       } else if (st.beat === 'WINNER') {
         lines.push(...houseWinnerLines(st.outcome, st.winnerNames, st.potDisplay));
+      } else if (st.beat === 'AWARDS') {
+        lines.push(...awardLines(st.awards ?? null));
       } else if (st.beat === 'DETECTIVE') {
         lines.push(...detectiveLines(st.detective));
       }
@@ -296,6 +301,16 @@ function winnerLines(board: { label: string; display: number; winner: boolean; k
     return [`The winner is ${w.label} with ${w.display}.`];
   }
   return [`A shared win for ${joinNames(winners.map((w) => w.label))}, with ${winners[0].display} each.`];
+}
+
+function awardLines(a: { mostCorrect: { names: string[]; value: number } | null; loneCorrect: { names: string[]; value: number } | null; mostVotedInnocent: { names: string[]; value: number } | null } | null): string[] {
+  if (!a) return [];
+  const out: string[] = [];
+  if (a.mostCorrect) out.push(`Most correct answers: ${joinNames(a.mostCorrect.names)}, with ${a.mostCorrect.value}.`);
+  if (a.loneCorrect) out.push(`Best lone answers, the only one on their team to get it right: ${joinNames(a.loneCorrect.names)}, ${a.loneCorrect.value} ${a.loneCorrect.value === 1 ? 'time' : 'times'}.`);
+  if (a.mostVotedInnocent) out.push(`Most-suspected innocent: ${joinNames(a.mostVotedInnocent.names)}, with ${a.mostVotedInnocent.value} ${a.mostVotedInnocent.value === 1 ? 'vote' : 'votes'}. Sorry!`);
+  if (out.length === 0) out.push('No awards this time.');
+  return out;
 }
 
 function houseWinnerLines(outcome: 'short' | 'traitors' | 'faithful' | null, names: string[] | null, pot: number): string[] {

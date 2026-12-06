@@ -342,6 +342,8 @@ export interface Answer {
   seq?: number;
   /** Device that sent the stored input (seq counters are per device). */
   deviceId?: string | null;
+  /** Given by a banished player: counts for their jury score only, never the team (MODIFICATIONS 3). */
+  jury?: boolean;
 }
 
 /** SERVER/HOST ONLY. Locked once cast (one per player, table, stage). */

@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   traitorCatchBonus: 150,
   recruitWhenAllCaught: true,
   round3DiscussSeconds: 45,
-  roleCheckSeconds: 10,
+  roleCheckSeconds: 8,
   briefingMode: 'advance',
 };
 

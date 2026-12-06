@@ -74,8 +74,8 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'TABLE_REVEAL':
         return (1 + 4 * votingCount(s, c.table!)) * set.revealBeatSeconds;
       case 'FINALE':
-        if (isHouse(s)) return (2 + s.players.filter((p) => p.status === 'active').length + 2) * set.finaleBeatSeconds;
-        return c.resume ? 2 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
+        if (isHouse(s)) return (2 + s.players.filter((p) => p.status === 'active').length + 3) * set.finaleBeatSeconds;
+        return c.resume ? 3 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 6) * set.finaleBeatSeconds;
       case 'TIEBREAK_QUESTION':
         return tiebreakSeconds(set);
       case 'TIEBREAK_REVEAL':

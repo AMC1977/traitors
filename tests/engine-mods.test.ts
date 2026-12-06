@@ -49,3 +49,54 @@ describe('MODIFICATIONS 1: catching a traitor adds 150 to the pot', () => {
     expect(sawAfter).toBe(true);
   });
 });
+
+describe('MODIFICATIONS 8 and 9: awards and each player\'s record', () => {
+  it('names the most correct, the lone correct answer and the most-voted innocent, shown from the AWARDS beat', async () => {
+    const { playerView } = await import('@/lib/engine');
+    const g = Game.start(8, 5);
+    const red = g.team(0);
+    const star = red.find((n) => g.s.players.find((p) => p.name === n)!.role === 'faithful')!;
+    // Question 1: only `star` is right on Red (a lone correct answer); question 2: star and one more.
+    g.toPhase('QUESTION_ANSWER', 0);
+    for (const n of red) g.answer(n, n === star);
+    g.toPhase('QUESTION_ANSWER', 1);
+    for (const n of red) g.answer(n, n === star || n === red.find((x) => x !== star));
+    // Round table 1: Red piles its votes on star, who is faithful.
+    g.toPhase('TABLE_VOTE');
+    for (const n of red) if (n !== star) g.vote(n, star);
+    g.toPhase('FINALE');
+    const awards = g.s.finalResults!.awards!;
+    expect(awards.mostCorrect!.playerIds).toEqual([g.pid(star)]);
+    expect(awards.loneCorrect!.playerIds).toEqual([g.pid(star)]);
+    expect(awards.mostVotedInnocent!.playerIds).toEqual([g.pid(star)]);
+    let shownBefore = false;
+    let shownAt = false;
+    while (g.phase === 'FINALE') {
+      const st = screenView(g.s, g.ctx.now).stage;
+      const kind = g.s.phase!.finaleBeats![g.s.phase!.beatIndex!].kind;
+      if (st.type === 'finale' && st.awards) {
+        if (kind === 'WINNER' || kind === 'LEADERBOARD') shownBefore = true;
+        if (kind === 'AWARDS') shownAt = st.awards.mostCorrect!.names[0] === star;
+      }
+      g.next();
+    }
+    expect(shownBefore).toBe(false);
+    expect(shownAt).toBe(true);
+    const v = playerView(g.s, g.pid(star), g.ctx.now);
+    expect(v.screen.type === 'ended' && v.screen.awards?.loneCorrect?.names).toEqual([star]);
+    const rec = v.screen.type === 'ended' ? v.screen.myResult.record : null;
+    expect(rec).toMatchObject({ answered: 2, correct: 2 });
+  });
+
+  it('a faithful player who holds nothing sees their record instead of a bare "You hold nothing"', async () => {
+    const { playerView } = await import('@/lib/engine');
+    const g = Game.start(8, 6);
+    g.toPhase('ENDED');
+    const loser = g.s.finalResults!.players.find((r) => !r.won && g.s.players.find((p) => p.id === r.playerId)!.role === 'faithful');
+    if (!loser) return; // every faithful player won this seed
+    const v = playerView(g.s, loser.playerId, g.ctx.now);
+    const line = v.screen.type === 'ended' ? v.screen.myResult.line : '';
+    expect(line).toMatch(/right|did not answer/);
+    expect(line).toMatch(/vote/);
+  });
+});
