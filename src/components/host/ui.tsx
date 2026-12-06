@@ -130,6 +130,23 @@ export function nameLookup(view: HostView) {
   return (id: string) => (id === 'nobody' ? 'Nobody' : m.get(id) ?? 'Unknown');
 }
 
+/**
+ * Players recruited as traitors during play (MODIFICATIONS 2), from the event log's 'recruit'
+ * entries. HostPlayer does not carry recruitedAt; the log holds the last 200 entries, which covers
+ * a whole game in practice. Empty for a redacted (house) view.
+ */
+export function recruitedIds(view: HostView): Set<string> {
+  const out = new Set<string>();
+  if (view.redacted) return out;
+  for (const l of view.log) {
+    const id = l.action === 'recruit' ? l.detail.playerId : null;
+    if (typeof id === 'string') out.add(id);
+  }
+  // A recruit is a traitor now; drop anything the log says that the roster does not back up.
+  for (const id of out) if (view.players.find((p) => p.id === id)?.role !== 'traitor') out.delete(id);
+  return out;
+}
+
 export const PHASE_LABEL: Record<Phase, string> = {
   LOBBY: 'Lobby',
   BRIEFING: 'Briefing',
