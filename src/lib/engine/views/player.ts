@@ -55,8 +55,7 @@ export const HOW_TO_WIN: Record<Role, string> = {
   traitor: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours.",
 };
 
-export const RECRUIT_HOW_TO_WIN =
-  "You have been recruited. You are now a traitor. Nobody knows, and the other traitors are gone. Survive to the end and your team's pot is yours.";
+export const RECRUIT_HOW_TO_WIN = "Nobody knows, and the other traitors are gone. Survive to the end and your team's pot is yours.";
 
 export const HOUSE_HOW_TO_WIN: Record<Role, string> = {
   faithful: 'You are faithful. Use what the traitors know, get the pot to the target, then find them before the end.',

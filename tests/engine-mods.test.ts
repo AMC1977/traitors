@@ -243,3 +243,37 @@ describe('MODIFICATIONS 4: eyes down in a team party', () => {
     expect(text).not.toContain('They already know every answer');
   });
 });
+
+describe('MODIFICATIONS 2: the recruit is chosen only after every reveal', () => {
+  it('never recruits a player who was voted out at the same round table', () => {
+    let blueFaithfulWouldHaveBeenPicked = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = Game.start(8, seed);
+      // Round table 1: Blue banishes its traitor; Red's traitor stays.
+      const tB = traitorOf(g, 1);
+      g.toPhase('TABLE_VOTE');
+      for (const n of g.team(1)) if (n !== tB) g.vote(n, tB);
+      g.toPhase('NEXT_UP');
+      expect(g.s.players.some((p) => p.recruitedAt != null)).toBe(false);
+      // Round table 2: Red (revealed first) banishes the last traitor while Blue has voted out a
+      // faithful player whose verdict comes after.
+      const tA = traitorOf(g, 0);
+      const fB = faithfulOf(g, 1);
+      g.toPhase('TABLE_VOTE');
+      for (const n of g.team(0)) if (n !== tA) g.vote(n, tA);
+      for (const n of g.team(1)) if (n !== fB) g.vote(n, fB);
+      g.toPhase('NEXT_UP');
+      const recruits = g.s.players.filter((p) => p.recruitedAt != null);
+      expect(recruits.length).toBeLessThanOrEqual(1);
+      for (const r of recruits) {
+        expect(r.status).toBe('active');
+        expect(r.name).not.toBe(fB);
+      }
+      // Only Red caught a traitor at round table 2.
+      const t2 = g.s.tables.find((t) => t.table === 2)!;
+      expect(t2.teams.filter((t) => t.catchBonus).map((t) => t.teamId)).toEqual([g.s.teams[0].id]);
+      if (g.s.players.find((p) => p.name === fB)!.role === 'faithful') blueFaithfulWouldHaveBeenPicked++;
+    }
+    expect(blueFaithfulWouldHaveBeenPicked).toBe(40);
+  });
+});

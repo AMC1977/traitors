@@ -261,7 +261,6 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
         }
       }
       addLog(s, at, 'role_reveal', actor, { playerId: p.id });
-      if (p.role === 'traitor') maybeRecruit(s, ph.table!, at, actor);
     }
   } else if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) {
     const beat = ph.finaleBeats[ph.beatIndex];
@@ -280,7 +279,7 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
 }
 
 /**
- * MODIFICATIONS 2: when the last traitor in play has just been revealed after round table 1 or 2,
+ * MODIFICATIONS 2: when round table 1 or 2 ends with no traitor left in play,
  * one living faithful player on a team that can still vote is secretly made a traitor. The choice
  * is a fixed hash of the session seed, so every replay agrees; nothing public changes.
  */
@@ -496,6 +495,9 @@ function exitAndChoose(s: GameState): StepTarget {
       resolveRevote(s, t!);
       return { phase: 'TABLE_REVEAL', table: t };
     case 'TABLE_REVEAL':
+      // Only once every verdict of this round table is out, so a recruit can never be someone
+      // already voted out and still waiting for their reveal.
+      if (t! < 3) maybeRecruit(s, t!, s.phase!.startedAt, 'system');
       if (t! < 3) return roundStart(s, (t! + 1) as RoundNo);
       return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
     case 'FINALE':
