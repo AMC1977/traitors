@@ -78,6 +78,8 @@ export type RoundNo = 1 | 2 | 3;
 export type GameMode = 'teams' | 'house';
 /** Theme label that marks a question suitable for a family table. */
 export const FAMILY_SAFE = 'family-safe';
+/** Theme on Christmas questions (the starter bank uses it). */
+export const CHRISTMAS = 'christmas';
 /** Round tables: 1 after round 1, 2 after round 2, 3 = the final vote after round 3. */
 export type TableNo = 1 | 2 | 3;
 export type OptionIndex = 0 | 1 | 2 | 3;
@@ -160,6 +162,8 @@ export interface Settings {
   eyesDownSeconds?: number; // 45
   /** House blind draw: family-safe questions only. */
   familySafeOnly?: boolean; // true
+  /** Blind draw and auto-fill: include Christmas-themed questions. Absent = true. */
+  christmasQuestions?: boolean; // true
 
   /** Teams (MODIFICATIONS 1): points added to a team's pot when it banishes a traitor. 0 = off. */
   traitorCatchBonus?: number; // 150

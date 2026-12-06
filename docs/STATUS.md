@@ -77,6 +77,11 @@ The 700 target is untested with real people. In bot rehearsals pots landed betwe
 
 From two play-throughs of the team game: `docs/MODIFICATIONS.md` (the list and the owner's choices), build notes in TECH_SPEC §18. In short: +150 for catching a traitor; a secret recruit once every traitor is caught; jurors keep answering and predict banishments; eyes down as an option for team parties; at most three year questions a game; 29 new estimation and "which is true" questions (bank 112); honest rules text for forced draws; end-of-game awards and each player's record; 45 s discussion in round 3; per-juror pick limits; new team sessions start with the starter bank. A default team game is now 32:26 (target 32), or 34:41 with eyes down (target 35).
 
+## Question bank and Christmas toggle (6 Dec)
+
+- The 100 suggested questions in `docs/QUESTION_SUGGESTIONS.md` were fact-checked and added: the starter bank is now 212 (61 knowable, 29%), all family-safe. New ids follow the old ones, so the usage history of the first 112 is kept.
+- New setting `christmasQuestions` (absent = on). The console has an **Include Christmas questions** tick box on the house party Questions tab and a **Christmas questions** tick box next to **Fill empty slots** for team parties. When off, the blind draw and auto-fill skip questions themed `christmas` (auto-fill uses one only if nothing else fits; the blind draw ignores the setting if fewer than 11 would remain). Slots the host fills by hand are not touched.
+
 ## Live database lessons (5 Dec)
 
 - Every answer on the live site failed with `column s.inputs_max_at does not exist`: the ordered submit functions were installed but that column was not. Tests and browser runs had only ever used the file store. Fixes: run `supabase/schema.sql` (safe to re-run); the store now falls back to the plain submit when a function's column is missing; and the console runs a **database self-check** (every expected table, column and function, in `src/lib/store/schemaCheck.ts`) and shows a problem message on the sessions list and in every session's coach when anything is missing. Functions are checked by the read-only `traitors_schema_check()` helper at the end of `schema.sql`; columns by empty selects, which work even before that helper is installed.
@@ -86,7 +91,7 @@ From two play-throughs of the team game: `docs/MODIFICATIONS.md` (the list and t
 
 ## Testing
 
-- `npm test` runs 339 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
+- `npm test` runs 367 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
 - An overnight deep test (rules fuzzing, security, browsers, load and a fact-check) found issues that were all fixed in commits `5e824a4` to `27b0a55`. The testers' scripts are in the session scratchpad and will not survive into a new session; the important cases were adopted into `tests/engine-fixes.test.ts`.
 - **Final retest (1 Dec):** 400 fuzzed games with no endless tie-breaks, 0 lost acknowledged taps out of about 120,000, a monotonic poll cursor (equal cursors always gave identical views across about 7,400 responses), 27 of 27 targeted cases and 0 leaks. It found two last issues, both fixed in the commit after `3c515f4`: an on-time tap could get a false 409 because the store re-timed inputs past the deadline (now capped at deadline − 1 ms, first input per slot only), and an identical resend of a vote or decision returned a false "Too late" (now 200).
 - **Input timing in one line:** each input is stored with `at = max(arrival, last stored + 1)` but never past its window's deadline, so the fold order is deterministic and an acknowledged on-time tap always counts. The view cursor is `inputs_rev × 1,000,000 + rev`.

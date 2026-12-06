@@ -93,7 +93,8 @@ function sourceLine(view: HostView): string {
   const src = view.houseSource ?? { kind: 'blind', sealed: null };
   if (src.kind === 'demo' || view.session.isRehearsal) return 'Demo questions (rehearsal only)';
   if (src.kind === 'sealed') return src.sealed ? `Sealed set "${src.sealed.name}" (code ${src.sealed.code})` : 'Sealed set (not loaded)';
-  return view.settings.familySafeOnly === false ? 'Blind draw from the whole bank' : 'Blind draw, family-safe questions only';
+  const base = view.settings.familySafeOnly === false ? 'Blind draw from the whole bank' : 'Blind draw, family-safe questions only';
+  return view.settings.christmasQuestions === false ? `${base}, no Christmas questions` : base;
 }
 
 function PartyTab({ view, act, setTab }: TabProps & { setTab: (t: SetupTab) => void }) {
@@ -188,6 +189,7 @@ function SourceTab({ view, act }: TabProps) {
   }
 
   const familySafe = view.settings.familySafeOnly !== false;
+  const christmas = view.settings.christmasQuestions !== false;
   const sealed = src.kind === 'sealed' ? src.sealed : null;
 
   return (
@@ -237,6 +239,18 @@ function SourceTab({ view, act }: TabProps) {
               <span>
                 <strong>Family-safe questions only</strong>{' '}
                 <span className={`${s.muted} ${s.small}`}>Recommended when children are playing.</span>
+              </span>
+            </label>
+            <label className={s.check}>
+              <input
+                type="checkbox"
+                checked={christmas}
+                disabled={!editable}
+                onChange={(e) => act({ type: 'update_settings', patch: { christmasQuestions: e.target.checked } })}
+              />
+              <span>
+                <strong>Include Christmas questions</strong>{' '}
+                <span className={`${s.muted} ${s.small}`}>Turn off for a party at any other time of year.</span>
               </span>
             </label>
             <p className={`${s.muted} ${s.small}`}>

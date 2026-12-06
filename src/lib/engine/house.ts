@@ -18,7 +18,7 @@ import type {
   Rng,
   TeamFinale,
 } from '@/lib/types';
-import { FAMILY_SAFE, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
+import { CHRISTMAS, FAMILY_SAFE, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { STARTER_QUESTIONS } from '@/lib/questions/starter';
 import { DEMO_QUESTIONS } from '@/lib/questions/demo';
 import { computeDetective } from './finale';
@@ -133,17 +133,22 @@ const DEMO_IDS = new Set(DEMO_QUESTIONS.map((q) => q.id));
 /**
  * 11 questions for a blind draw, in slot order: rounds 1 and 2 get 1 knowable + 3 unknowable
  * (random order), round 3 gets 3 unknowable. Least recently used first (never used before
- * anything used), ties at random. Family-safe only when asked, unless fewer than 11 qualify.
+ * anything used), ties at random. Family-safe only when asked, and without Christmas questions
+ * when asked, unless fewer than 11 qualify.
  */
 export function blindDraw(
   bank: readonly Question[],
-  opts: { familySafeOnly: boolean; usage: Record<string, Ms> },
+  opts: { familySafeOnly: boolean; christmas?: boolean; usage: Record<string, Ms> },
   rng: Rng,
 ): Question[] {
   let pool = bank.filter((q) => !DEMO_IDS.has(q.id) && questionProblem(q) == null);
   if (opts.familySafeOnly) {
     const safe = pool.filter((q) => q.themes.includes(FAMILY_SAFE));
     if (safe.length >= SLOT_COUNT) pool = safe;
+  }
+  if (opts.christmas === false) {
+    const plain = pool.filter((q) => !q.themes.includes(CHRISTMAS));
+    if (plain.length >= SLOT_COUNT) pool = plain;
   }
   // Random tie-break first, then a stable sort by last use (never used = -1).
   const ordered = shuffle(pool, rng).sort((a, b) => (opts.usage[a.id] ?? -1) - (opts.usage[b.id] ?? -1));
@@ -240,7 +245,11 @@ function fillQuestions(s: GameState, ctx: EngineCtx, opts: HouseStartOpts | unde
     if (problems.length > 0) bail('validation', `Sealed set: ${problems.join(' ')}`);
   } else {
     s.questionPool = clone(
-      blindDraw(STARTER_QUESTIONS, { familySafeOnly: s.settings.familySafeOnly !== false, usage: opts?.questionUsage ?? {} }, ctx.rng),
+      blindDraw(STARTER_QUESTIONS, {
+          familySafeOnly: s.settings.familySafeOnly !== false,
+          christmas: s.settings.christmasQuestions !== false,
+          usage: opts?.questionUsage ?? {},
+        }, ctx.rng),
     );
   }
   s.slots = Array.from({ length: SLOT_COUNT }, (_, i) => s.questionPool[i]?.id ?? null);
