@@ -175,6 +175,7 @@ function stageOf(state: GameState): ScreenStage {
           const p = state.players.find((x) => x.id === (tt.outcome as { playerId: string }).playerId);
           const role = p ? publicRole(p) : null;
           if (role) entry.role = role;
+          if (tt.catchBonus) entry.catchBonus = tt.catchBonus;
         }
         teams.push(entry);
       }

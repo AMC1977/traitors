@@ -257,6 +257,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
           banishedRole: banished && reached(bi, beatIndexOf(beats, 'ROLE', me.teamId)) ? publicRole(banished) : null,
           youWereBanished: banishedId === me.id,
         };
+        if (reached(bi, beatIndexOf(beats, 'ROLE', me.teamId)) && tt.catchBonus) result.catchBonus = tt.catchBonus;
       }
       return { type: 'verdict', table: ph.table!, voting, result };
     }

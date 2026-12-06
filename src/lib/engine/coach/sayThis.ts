@@ -125,6 +125,7 @@ export function sayThis(screen: ScreenView): string[] {
         case 'ROLE':
           if (cur?.banishedName && cur.role) {
             lines.push(`${cur.banishedName} was ${cur.role === 'traitor' ? 'a traitor' : 'faithful'}.`);
+            if (cur.catchBonus) lines.push(`${name} caught a traitor: ${cur.catchBonus} points added to the pot.`);
             lines.push(`${cur.banishedName}, welcome to the jury.`);
           } else {
             lines.push('Look at the big screen.');

@@ -842,6 +842,8 @@ export interface RulesNumbers {
   mode?: GameMode;
   /** Teams: whether the draw puts a traitor in every team (MODIFICATIONS 7). null = generic page. */
   traitorSpread?: 'free' | 'forced_one' | 'forced_mixed' | null;
+  /** Teams: bonus for banishing a traitor (MODIFICATIONS 1). */
+  traitorCatchBonus?: number;
   potTarget?: number;
   eyesDownSeconds?: number;
   traitors: number;

@@ -11,7 +11,8 @@ const Q: TiebreakQuestion = { id: 'tb_test', text: 'Zebra tie-break question?', 
 /** A human game with a fixed tie-break question. */
 function game(seed = 1): Game {
   const g = Game.start(8, seed);
-  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number' } };
+  // Pots stay level (nobody answers) so first place ties; the catch bonus would break that.
+  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number', traitorCatchBonus: 0 } };
   return g;
 }
 

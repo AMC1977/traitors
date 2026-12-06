@@ -242,6 +242,16 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
       addLog(s, at, 'banish', actor, { playerId: p.id, table: ph.table });
     } else if (beat.kind === 'ROLE' && p.status === 'banished' && p.roleRevealedAt == null) {
       p.roleRevealedAt = at;
+      // MODIFICATIONS 1: catching a traitor adds a bonus to the team's pot, shown with the role.
+      const bonus = isHouse(s) ? 0 : s.settings.traitorCatchBonus ?? 0;
+      if (p.role === 'traitor' && bonus > 0) {
+        const team = teamById(s, tt.teamId);
+        if (team) {
+          team.pot = add(team.pot, { num: bonus, den: 1 });
+          tt.catchBonus = bonus;
+          addLog(s, at, 'catch_bonus', actor, { teamId: team.id, points: bonus });
+        }
+      }
       if (p.role === 'traitor') {
         for (const j of s.juryPicks) {
           const limit = maxPicks(s, j.juryPlayerId);

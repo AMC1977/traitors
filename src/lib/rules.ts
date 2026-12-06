@@ -16,6 +16,7 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
         'After each question the screen shows how many of your team got it right. It never shows who.',
         'After rounds 1 and 2 your team votes. Banish one teammate or vote for nobody. A banished player\'s role is revealed to the room.',
         'Banished players stop answering, so every banishment costs your team points.',
+        '{catchBonusLine}',
         'After round 3 your team chooses: end the game, or banish one more.',
       ],
     },
@@ -114,6 +115,7 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     round3Multiplier: s.round3Multiplier,
     mode: s.mode ?? 'teams',
     traitorSpread: state ? traitorSpread(state) : null,
+    traitorCatchBonus: s.traitorCatchBonus ?? 0,
     potTarget: s.potTarget ?? 700,
     eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
@@ -130,6 +132,10 @@ function value(key: keyof RulesNumbers, n: RulesNumbers): string {
 export function renderRules(template: RulesTemplate, numbers: RulesNumbers): RulesTemplate {
   const sub = (text: string) =>
     text.replace(/\{(\w+)\}/g, (m, key: string) => {
+      if (key === 'catchBonusLine') {
+        const n = numbers.traitorCatchBonus ?? 0;
+        return n > 0 ? `Catch a traitor and your team gets ${n} bonus points.` : '';
+      }
       if (key === 'traitorSpread') {
         const spread = numbers.traitorSpread;
         if (spread === 'forced_one') return 'With teams this size, every team has exactly one.';
@@ -143,6 +149,7 @@ export function renderRules(template: RulesTemplate, numbers: RulesNumbers): Rul
       return key in numbers ? value(key as keyof RulesNumbers, numbers) : m;
     });
   return {
-    sections: template.sections.map((sec) => ({ title: sub(sec.title), items: sec.items.map(sub) })),
+    // A line that renders empty (a switched-off rule) is left out.
+    sections: template.sections.map((sec) => ({ title: sub(sec.title), items: sec.items.map(sub).filter((i) => i.trim() !== '') })),
   };
 }
