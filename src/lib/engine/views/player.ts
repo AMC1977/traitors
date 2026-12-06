@@ -15,7 +15,7 @@ import { nextUpLabel, tiebreakPending } from '../phases';
 import { splitStealPending } from '../splitsteal';
 import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
-import { windowOpen } from '../playerActions';
+import { predictionOptions, predictionTable, windowOpen } from '../playerActions';
 import { hostPhoneCoach, safeNextLabel } from '../coach';
 import { playerRecord, publicAwards, recordLine } from '../awards';
 import { houseStartCheck } from '../house';
@@ -160,7 +160,9 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       const i = ph.questionIndex!;
       const q = state.playQuestions![i];
       const stage = ph.phase === 'QUESTION_DISCUSS' ? 'discuss' : 'answer';
-      const mine = readOnly ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
+      // Jurors keep answering for their own score (MODIFICATIONS 3).
+      const juror = me.status === 'banished';
+      const mine = readOnly && !juror ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
       const out: Extract<PlayerScreen, { type: 'question' }> = {
         type: 'question',
         number: i + 1,
@@ -169,10 +171,11 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         text: q.text,
         options: [q.options[0], q.options[1], q.options[2], q.options[3]],
         stage,
-        canAnswer: stage === 'answer' && !readOnly && windowOpen(ph, now),
+        canAnswer: stage === 'answer' && (!readOnly || juror) && windowOpen(ph, now),
         myAnswer: mine ? mine.option : null,
-        readOnly,
+        readOnly: readOnly && !juror,
       };
+      if (juror) out.juryAnswer = true;
       const aid = aidIndex(state, me.id);
       if (aid !== undefined) out.aidCorrectIndex = aid;
       return out;
@@ -181,7 +184,8 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       const i = ph.questionIndex!;
       const q = state.playQuestions![i];
       const correctIndex = revealedCorrectIndex(state, i)!;
-      const mine = readOnly ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
+      const juror = me.status === 'banished';
+      const mine = readOnly && !juror ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
       const res = state.questionResults.find((r) => r.questionIndex === i)?.teams.find((t) => t.teamId === me.teamId);
       return {
         type: 'questionResult',
@@ -192,7 +196,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         correctIndex,
         funFact: q.funFact,
         myAnswer: mine ? mine.option : null,
-        myCorrect: readOnly ? null : mine != null && mine.option === correctIndex,
+        myCorrect: readOnly && !(juror && mine) ? null : mine != null && mine.option === correctIndex,
         readOnly,
         teamCorrect: res?.correct ?? 0,
         teamLiving: res?.living ?? 0,
@@ -388,6 +392,13 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
         .map((p) => ({ id: p.id, name: p.name, teamId: t.id, teamName: t.name, colour: t.colour })),
     ),
     myPicks: pick ? pick.suspectIds.slice() : [],
+    juryScore: state.answers.filter((a) => a.playerId === me.id && a.jury && a.correct && revealedCorrectIndex(state, a.questionIndex) != null).length,
+    prediction: (() => {
+      const t = predictionTable(state, me);
+      if (t == null) return null;
+      const mine = (state.juryPredictions ?? []).find((x) => x.juryPlayerId === me.id && x.table === t);
+      return { table: t, options: predictionOptions(state).map((o) => ({ target: o, label: voteLabel(state, o) })), myTarget: mine ? mine.target : null };
+    })(),
   };
 }
 

@@ -7,6 +7,7 @@ import type {
   PlayerFinalResult,
   TeamFinale,
 } from '@/lib/types';
+import { NOBODY } from '@/lib/types';
 import { cmp, display, div, ZERO } from './fraction';
 import { playerById } from './util';
 import { computeAwards } from './awards';
@@ -18,11 +19,13 @@ export function computeDetective(s: GameState): DetectiveResult {
   const scores = jurors.map((j) => {
     const pick = s.juryPicks.find((x) => x.juryPlayerId === j.id);
     const ids = pick?.suspectIds ?? [];
+    const predictions = predictionsRight(s, j.id);
     return {
       juryPlayerId: j.id,
-      correct: ids.filter((id) => traitorIds.has(id)).length,
+      correct: ids.filter((id) => traitorIds.has(id)).length + predictions,
       picks: ids.length,
       lockedAt: pick ? pick.updatedAt : null,
+      predictionsCorrect: predictions,
     };
   });
   const max = scores.reduce((m, x) => Math.max(m, x.correct), 0);
@@ -31,6 +34,19 @@ export function computeDetective(s: GameState): DetectiveResult {
     .filter((x) => x.correct === max)
     .sort((a, b) => (a.lockedAt ?? Infinity) - (b.lockedAt ?? Infinity))[0];
   return { awarded: true, winnerId: best.juryPlayerId, scores };
+}
+
+/** Banishment predictions that came true (MODIFICATIONS 3): the named player, or nobody, at that table. */
+export function predictionsRight(s: GameState, jurorId: string): number {
+  let n = 0;
+  for (const p of s.juryPredictions ?? []) {
+    if (p.juryPlayerId !== jurorId) continue;
+    const rec = s.tables.find((t) => t.table === p.table);
+    if (!rec || rec.teams.some((tt) => tt.voting && tt.outcome == null)) continue;
+    const banished = rec.teams.flatMap((tt) => (tt.outcome?.kind === 'banish' ? [tt.outcome.playerId] : []));
+    if (p.target === NOBODY ? banished.length === 0 : banished.includes(p.target)) n += 1;
+  }
+  return n;
 }
 
 /** Steal, leaderboard and detective (TECH_SPEC 5.7), computed at FINALE entry. */

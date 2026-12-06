@@ -120,7 +120,11 @@ function canUndoInputs(s: GameState): boolean {
   const newChoice = (s.splitSteal?.picks ?? []).some(
     (c) => c.at >= since && !snapPicks.some((d) => d.playerId === c.playerId && d.at === c.at && d.choice === c.choice),
   );
-  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice);
+  const snapPredictions = snap.juryPredictions ?? [];
+  const newPrediction = (s.juryPredictions ?? []).some(
+    (p) => p.at >= since && !snapPredictions.some((q) => q.juryPlayerId === p.juryPlayerId && q.table === p.table && q.at === p.at && q.target === p.target),
+  );
+  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice || newPrediction);
 }
 
 function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {

@@ -100,3 +100,47 @@ describe('MODIFICATIONS 8 and 9: awards and each player\'s record', () => {
     expect(line).toMatch(/vote/);
   });
 });
+
+describe('MODIFICATIONS 3: banished players keep playing', () => {
+  it('a juror answers for their own score, predicts the next banishment, and a right guess counts for detective', async () => {
+    const { playerView } = await import('@/lib/engine');
+    const g = Game.start(8, 7);
+    const red = g.team(0);
+    const juror = faithfulOf(g, 0);
+    banishAtTable1(g, 0, juror);
+    g.toPhase('QUESTION_ANSWER', 4);
+    g.act(juror, { type: 'answer', questionIndex: 4, option: g.correct(4) });
+    g.toPhase('QUESTION_REVEAL', 4);
+    const jv = playerView(g.s, g.pid(juror), g.ctx.now);
+    expect(jv.screen.type === 'questionResult' && jv.screen.myCorrect).toBe(true);
+    expect(jv.jury!.juryScore).toBe(1);
+    // Round table 2: predict, then the team banishes exactly that player.
+    g.toPhase('TABLE_DISCUSS');
+    const target = g.team(0).find((n) => n !== juror)!;
+    const pv = playerView(g.s, g.pid(juror), g.ctx.now);
+    expect(pv.jury!.prediction!.table).toBe(2);
+    expect(pv.jury!.prediction!.options.map((o) => o.label)).toContain('Nobody');
+    expect(pv.jury!.prediction!.options.map((o) => o.label)).not.toContain(juror);
+    g.act(juror, { type: 'jury_predict', table: 2, target: g.pid(target) });
+    // Too early for table 3; a living player cannot predict.
+    expect(g.tryAct(juror, { type: 'jury_predict', table: 3, target: 'nobody' }).ok).toBe(false);
+    expect(g.tryAct(target, { type: 'jury_predict', table: 2, target: 'nobody' }).ok).toBe(false);
+    g.toPhase('TABLE_VOTE');
+    for (const n of g.team(0)) if (n !== target) g.vote(n, target);
+    g.toPhase('FINALE');
+    const score = g.s.finalResults!.detective.scores.find((x) => x.juryPlayerId === g.pid(juror))!;
+    expect(score.predictionsCorrect).toBe(1);
+    expect(score.correct).toBeGreaterThanOrEqual(1);
+    expect(red.length).toBe(4);
+  });
+
+  it('a juror can always name at least one suspect, and a hidden traitor juror does not count themself', async () => {
+    const { playerView } = await import('@/lib/engine');
+    const g = Game.start(8, 8);
+    const tA = traitorOf(g, 0);
+    banishAtTable1(g, 0, tA);
+    g.until((x) => x.phase === 'TABLE_REVEAL' && x.s.phase!.tableBeats![x.s.phase!.beatIndex!].kind === 'NAME' && x.s.phase!.tableBeats![x.s.phase!.beatIndex!].teamId === x.s.teams[0].id);
+    // Banished, role not yet revealed: one other traitor is hidden from them.
+    expect(playerView(g.s, g.pid(tA), g.ctx.now).jury!.maxPicks).toBe(1);
+  });
+});
