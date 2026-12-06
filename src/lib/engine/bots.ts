@@ -103,7 +103,7 @@ function taskFor(s: GameState): { candidates: Player[]; act: BotTask } | null {
         }),
         act: (p, at, rng) => {
           const living = s.players.filter((x) => x.status === 'active' && x.id !== p.id).map((x) => x.id);
-          recordJuryPicks(s, p, shuffle(living, rng).slice(0, Math.min(limit, living.length)), at, 'bot');
+          recordJuryPicks(s, p, shuffle(living, rng).slice(0, Math.min(maxPicks(s, p.id), living.length)), at, 'bot');
         },
       };
     }

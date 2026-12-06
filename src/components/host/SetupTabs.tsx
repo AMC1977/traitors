@@ -313,11 +313,13 @@ function TeamsTab({ view, act }: TabProps) {
 
 // ---------------------------------------------------------------------------
 
-const TIMERS: { key: TimerSettingKey; label: string; min: number; max: number }[] = [
+const TIMERS: { key: TimerSettingKey; label: string; min: number; max: number; fallback?: (st: Settings) => number }[] = [
   { key: 'briefingSeconds', label: 'Briefing (rules on the big screen)', min: 10, max: 600 },
   { key: 'rolesSeconds', label: 'Role check', min: 10, max: 300 },
   { key: 'nextUpSeconds', label: 'Next-up card', min: 2, max: 30 },
-  { key: 'discussSeconds', label: 'Question discussion', min: 5, max: 300 },
+  { key: 'roleCheckSeconds', label: 'Round card after round tables 1 and 2 (everyone checks their role)', min: 3, max: 60, fallback: () => 8 },
+  { key: 'discussSeconds', label: 'Question discussion (rounds 1 and 2)', min: 5, max: 300 },
+  { key: 'round3DiscussSeconds', label: 'Question discussion (round 3)', min: 5, max: 300, fallback: (st) => st.discussSeconds },
   { key: 'answerSeconds', label: 'Answer window', min: 5, max: 120 },
   { key: 'revealSeconds', label: 'Question reveal', min: 3, max: 120 },
   { key: 'tableDiscussSeconds', label: 'Round table discussion (tables 1 and 2)', min: 10, max: 600 },
@@ -334,19 +336,47 @@ function SettingsTab({ view, act }: TabProps) {
   const setup = view.session.status === 'setup';
   const ended = view.session.status === 'ended';
   const patch = (p: Partial<Settings>) => act({ type: 'update_settings', patch: p });
-  const toggle = (key: 'autoRun' | 'manualReveals' | 'answerAid' | 'soundOn', label: string, help: string) => (
+  const toggle = (key: 'autoRun' | 'manualReveals' | 'answerAid' | 'soundOn' | 'recruitWhenAllCaught', label: string, help: string) => (
     <label className={s.check}>
-      <input type="checkbox" checked={st[key]} disabled={ended} onChange={(e) => patch({ [key]: e.target.checked })} />
+      <input type="checkbox" checked={st[key] ?? true} disabled={ended} onChange={(e) => patch({ [key]: e.target.checked })} />
       <span>
         <strong>{label}</strong> <span className={`${s.muted} ${s.small}`}>{help}</span>
       </span>
     </label>
   );
+  const briefingMode = st.briefingMode ?? 'advance';
+  // The server refuses a change once the briefings have been published.
+  const modeEditable = setup && !view.publish;
+  const BRIEFING_MODES = [
+    { id: 'advance', title: 'Private link the day before', help: 'Traitors read the answers in advance.' },
+    { id: 'eyes_down', title: 'Eyes down on the night', help: "Roles are drawn at the start; traitors see each round's answers just before it." },
+  ] as const;
   return (
     <div className={s.grid2}>
       <div className={s.card}>
         <h2 className={s.h2}>Game</h2>
         <div className={s.stack}>
+          <div className={s.label}>
+            How traitors learn the answers
+            <div className={s.modeChoice} role="radiogroup" aria-label="How traitors learn the answers" style={{ marginBottom: 0 }}>
+              {BRIEFING_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={briefingMode === m.id}
+                  disabled={!modeEditable}
+                  className={briefingMode === m.id ? s.modeOptionActive : s.modeOption}
+                  style={!modeEditable && briefingMode !== m.id ? { opacity: 0.5, cursor: 'default' } : !modeEditable ? { cursor: 'default' } : undefined}
+                  onClick={() => briefingMode !== m.id && patch({ briefingMode: m.id })}
+                >
+                  <strong>{m.title}</strong>
+                  <span className={s.small}>{m.help}</span>
+                </button>
+              ))}
+            </div>
+            {!modeEditable && <span className={`${s.muted} ${s.small}`}>Fixed once the briefings have been published.</span>}
+          </div>
           <label className={s.label}>
             Traitors
             <select
@@ -372,6 +402,16 @@ function SettingsTab({ view, act }: TabProps) {
             </label>
           </div>
           {!setup && <p className={`${s.muted} ${s.small}`}>Traitor count and points are fixed once the briefings are published.</p>}
+          <label className={s.label}>
+            Bonus for banishing a traitor (0 = off)
+            <NumberField value={st.traitorCatchBonus ?? 150} min={0} max={10000} disabled={ended} onCommit={(v) => patch({ traitorCatchBonus: v })} />
+            <span className={`${s.muted} ${s.small}`}>Added to the team&apos;s pot when its banished player is revealed as a traitor.</span>
+          </label>
+          {toggle(
+            'recruitWhenAllCaught',
+            'Secretly recruit a new traitor when every traitor has been caught',
+            'After round table 1 or 2, one faithful player becomes a traitor; they find out when they check their role.',
+          )}
           <label className={s.label}>
             If first place is tied
             <select
@@ -404,7 +444,7 @@ function SettingsTab({ view, act }: TabProps) {
               <tr key={t.key}>
                 <td>{t.label}</td>
                 <td>
-                  <NumberField value={st[t.key] ?? 0} min={t.min} max={t.max} disabled={ended} onCommit={(v) => patch({ [t.key]: v })} />
+                  <NumberField value={st[t.key] ?? t.fallback?.(st) ?? 0} min={t.min} max={t.max} disabled={ended} onCommit={(v) => patch({ [t.key]: v })} />
                 </td>
               </tr>
             ))}
@@ -656,8 +696,11 @@ function PublishTab({ view, act }: TabProps) {
   const team = teamLookup(view);
   const check = view.publishCheck;
   const players = view.players.filter((p) => p.status !== 'removed');
+  // Eyes down (MODIFICATIONS 4): the links carry the rules only; roles are drawn at Start.
+  const eyesDown = view.settings.briefingMode === 'eyes_down';
   const canAppoint =
-    status === 'published' || status === 'lobby' || (status === 'in_game' && (view.phase?.phase === 'BRIEFING' || view.phase?.phase === 'ROLES'));
+    (!eyesDown && (status === 'published' || status === 'lobby')) ||
+    (status === 'in_game' && (view.phase?.phase === 'BRIEFING' || view.phase?.phase === 'ROLES'));
 
   async function copy(key: string, text: string) {
     if (await copyText(text)) {
@@ -666,7 +709,9 @@ function PublishTab({ view, act }: TabProps) {
     }
   }
   const message = (link: string) =>
-    `Here is your private link for ${view.session.name}. Open it alone and tell nobody what it says: ${link}`;
+    eyesDown
+      ? `Here is your link for ${view.session.name}. It has the rules, and it is how you join on the night: ${link}`
+      : `Here is your private link for ${view.session.name}. Open it alone and tell nobody what it says: ${link}`;
 
   return (
     <>
@@ -674,10 +719,17 @@ function PublishTab({ view, act }: TabProps) {
         <h2 className={s.h2}>Briefings</h2>
         {status === 'setup' && (
           <>
-            <p className={s.muted}>
-              Publishing draws the roles, locks the questions and creates a private link for every player. Publish at least a
-              day ahead so traitors can learn their 11 answers.
-            </p>
+            {eyesDown ? (
+              <p className={s.muted}>
+                Publishing locks the questions and creates a link for every player. The links carry the rules only. Roles are
+                drawn when you press Start, and traitors see each round&apos;s answers just before it.
+              </p>
+            ) : (
+              <p className={s.muted}>
+                Publishing draws the roles, locks the questions and creates a private link for every player. Publish at least a
+                day ahead so traitors can learn their 11 answers.
+              </p>
+            )}
             {check.problems.length > 0 && (
               <ul className={s.problems}>
                 {check.problems.map((p) => (
@@ -696,7 +748,7 @@ function PublishTab({ view, act }: TabProps) {
               <button className={s.btnPrimary} disabled={!check.ok} onClick={() => act({ type: 'publish' })}>
                 {view.publish ? 'Publish briefings again' : 'Publish briefings'}
               </button>
-              {view.publish && (
+              {view.publish && !eyesDown && (
                 <button
                   className={s.btnDanger}
                   onClick={() => {
@@ -707,15 +759,15 @@ function PublishTab({ view, act }: TabProps) {
                   Redraw roles
                 </button>
               )}
-              {view.publish && <span className={`${s.muted} ${s.small}`}>Republishing keeps the roles already drawn.</span>}
+              {view.publish && !eyesDown && <span className={`${s.muted} ${s.small}`}>Republishing keeps the roles already drawn.</span>}
             </div>
           </>
         )}
         {status === 'published' && (
           <>
             <p>
-              Briefings are live. Send each player their link below.
-              {view.publish?.questionsChanged && ' Traitors see a notice that the questions changed.'}
+              {eyesDown ? 'Links are live. Send each player their link below. Roles are drawn when you press Start.' : 'Briefings are live. Send each player their link below.'}
+              {!eyesDown && view.publish?.questionsChanged && ' Traitors see a notice that the questions changed.'}
             </p>
             <div className={s.row}>
               <button
@@ -727,20 +779,28 @@ function PublishTab({ view, act }: TabProps) {
               >
                 Unpublish to edit
               </button>
-              <button
-                className={s.btnDanger}
-                onClick={() => {
-                  if (window.confirm('Redraw every role? Traitors who already read their briefing will no longer be traitors.'))
-                    void act({ type: 'redraw_roles' });
-                }}
-              >
-                Redraw roles
-              </button>
+              {!eyesDown && (
+                <button
+                  className={s.btnDanger}
+                  onClick={() => {
+                    if (window.confirm('Redraw every role? Traitors who already read their briefing will no longer be traitors.'))
+                      void act({ type: 'redraw_roles' });
+                  }}
+                >
+                  Redraw roles
+                </button>
+              )}
               <div className={s.spacer} />
               <button
                 className={s.btnPrimary}
                 onClick={() => {
-                  if (window.confirm('Open the lobby? Traitor briefings with answers disappear from phones, and this cannot be undone.'))
+                  if (
+                    window.confirm(
+                      eyesDown
+                        ? 'Open the lobby? Phones switch from the rules to the game, and this cannot be undone.'
+                        : 'Open the lobby? Traitor briefings with answers disappear from phones, and this cannot be undone.',
+                    )
+                  )
                     void act({ type: 'open_lobby' });
                 }}
               >
@@ -757,9 +817,13 @@ function PublishTab({ view, act }: TabProps) {
             <span className={s.badgeGold}>
               Links opened: {view.linksOpened.opened} of {view.linksOpened.total}
             </span>
-            <span className={s.badgeGold}>
-              Traitors briefed: {view.traitorsBriefed.opened} of {view.traitorsBriefed.total}
-            </span>
+            {eyesDown && !view.session.startedAt ? (
+              <span className={s.badge}>Roles are drawn when you press Start</span>
+            ) : !eyesDown ? (
+              <span className={s.badgeGold}>
+                Traitors briefed: {view.traitorsBriefed.opened} of {view.traitorsBriefed.total}
+              </span>
+            ) : null}
             {canAppoint && (
               <button
                 className={s.btnSmall}

@@ -1,7 +1,7 @@
 import type { ChecklistItem, CoachMessage, CoachOutput, GameState, Ms } from '@/lib/types';
 import { describeNext, nextUpLabel } from '../phases';
 import { publishCheck, rosterPlayers, slottedQuestions, teamSize } from '../setup';
-import { isConnected, isHouse, listText, playerById } from '../util';
+import { isConnected, isHouse, listText, playerById, rolesAtStart } from '../util';
 import { houseSource, houseStartCheck } from '../house';
 import { tableRecord } from '../votes';
 import { eligibleGuessers } from '../tiebreak';
@@ -316,7 +316,8 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
     }
   }
   const early = state.status === 'lobby' || (state.status === 'in_game' && (ph?.phase === 'BRIEFING' || ph?.phase === 'ROLES'));
-  if (!house && early && traitors.length < 2) {
+  const drawn = !rolesAtStart(state) || state.status === 'in_game';
+  if (!house && drawn && early && traitors.length < 2) {
     out.push({
       id: 'traitor-short',
       severity: 'action',
@@ -349,7 +350,7 @@ function messages(state: GameState, now: Ms, fixId: string | null, lateText: str
 function forYourEyes(state: GameState, now: Ms): string[] {
   const ph = state.phase;
   const out: string[] = [];
-  if (state.status === 'lobby' && !isHouse(state)) {
+  if (state.status === 'lobby' && !isHouse(state) && !rolesAtStart(state)) {
     const traitors = state.players.filter((p) => p.status !== 'removed' && p.role === 'traitor');
     if (traitors.length < 2) {
       out.push(`Only ${traitors.length} traitor${traitors.length === 1 ? ' is' : 's are'} here. Consider appointing a replacement.`);

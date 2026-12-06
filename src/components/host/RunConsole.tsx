@@ -7,7 +7,7 @@ import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { fmtDateTime } from './api';
-import { InlineEdit, PHASE_LABEL, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { InlineEdit, PHASE_LABEL, recruitedIds, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import { goClass, RejoinList } from './YourMove';
 import s from './host.module.css';
 
@@ -69,7 +69,11 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
               <button
                 className={s.btnHuge}
                 onClick={() => {
-                  if (window.confirm('Open the lobby? Traitor briefings with answers disappear from phones.')) void act({ type: 'open_lobby' });
+                  const msg =
+                    view.settings.briefingMode === 'eyes_down'
+                      ? 'Open the lobby? Phones switch from the rules to the game. Roles are drawn when you press Start.'
+                      : 'Open the lobby? Traitor briefings with answers disappear from phones.';
+                  if (window.confirm(msg)) void act({ type: 'open_lobby' });
                 }}
               >
                 Open the lobby
@@ -317,8 +321,12 @@ function PlayersPanel({ view, act }: TabProps) {
   const ended = status === 'ended';
   const pending = view.joinRequests.filter((r) => r.status === 'pending');
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'Unknown';
+  const recruited = recruitedIds(view);
+  // With eyes down there are no roles to replace until START draws them.
+  const eyesDown = view.settings.briefingMode === 'eyes_down';
   const canAppoint =
-    status === 'published' || status === 'lobby' || (status === 'in_game' && (view.phase?.phase === 'BRIEFING' || view.phase?.phase === 'ROLES'));
+    (!eyesDown && (status === 'published' || status === 'lobby')) ||
+    (status === 'in_game' && (view.phase?.phase === 'BRIEFING' || view.phase?.phase === 'ROLES'));
   const order = { active: 0, watcher: 1, banished: 2, removed: 3 } as const;
   const players = [...view.players].sort(
     (a, b) => view.teams.findIndex((t) => t.id === a.teamId) - view.teams.findIndex((t) => t.id === b.teamId) || order[a.status] - order[b.status],
@@ -361,7 +369,14 @@ function PlayersPanel({ view, act }: TabProps) {
                     {p.isBot && <span className={s.badge}>bot</span>}
                     {p.addedLate && <span className={s.badge}>late</span>}
                   </td>
-                  <td style={{ minWidth: 70 }}>{held ? <RoleText role={p.role} /> : <span className={s.muted}>•••</span>}</td>
+                  <td style={{ minWidth: 70 }}>
+                    {held ? <RoleText role={p.role} /> : <span className={s.muted}>•••</span>}
+                    {held && recruited.has(p.id) && (
+                      <span className={s.badge} title="Made a traitor during the game, after every traitor had been caught">
+                        recruited
+                      </span>
+                    )}
+                  </td>
                   <td>
                     {p.status !== 'removed' && !ended && (
                       <button

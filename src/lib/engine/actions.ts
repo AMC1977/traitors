@@ -12,7 +12,7 @@ import { computeFix, nominalRunSeconds } from './coach/projection';
 import { advance, undoCutoffs } from './phases';
 import { applyOne } from './inputs';
 import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
-import { appointReplacement, buildPlayQuestions, openLobby, publish, redrawRoles, unpublish } from './publish';
+import { applyDraw, appointReplacement, buildPlayQuestions, openLobby, publish, redrawRoles, unpublish } from './publish';
 import { HOUSE_NAME_MAX } from './defaults';
 import { prepareHouseStart, setHostPin, setHouseSource } from './house';
 import type { HouseStartOpts } from './house';
@@ -39,7 +39,7 @@ import {
 } from './setup';
 import { runTick } from './tick';
 import { PRESENCE_WRITE_MS, QUICK_REHEARSAL_SETTINGS } from './defaults';
-import { addLog, bail, bump, clone, EngineError, fail, isHouse, listText, ok, playerById } from './util';
+import { addLog, bail, bump, clone, EngineError, fail, isHouse, listText, ok, playerById, rolesAtStart } from './util';
 
 const MAX_PENDING_PER_PLAYER = 3;
 const MAX_PENDING_PER_SESSION = 20;
@@ -120,7 +120,11 @@ function canUndoInputs(s: GameState): boolean {
   const newChoice = (s.splitSteal?.picks ?? []).some(
     (c) => c.at >= since && !snapPicks.some((d) => d.playerId === c.playerId && d.at === c.at && d.choice === c.choice),
   );
-  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice);
+  const snapPredictions = snap.juryPredictions ?? [];
+  const newPrediction = (s.juryPredictions ?? []).some(
+    (p) => p.at >= since && !snapPredictions.some((q) => q.juryPlayerId === p.juryPlayerId && q.table === p.table && q.at === p.at && q.target === p.target),
+  );
+  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice || newPrediction);
 }
 
 function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
@@ -209,6 +213,11 @@ function start(s: GameState, force: boolean, ctx: EngineCtx, opts?: HostActionOp
   const missing = s.players.filter((p) => p.status === 'active' && p.joinedAt == null);
   if (missing.length > 0 && !force) {
     bail('confirm_required', `Not joined yet: ${listText(missing.map((p) => p.name))}. Start anyway? They stay in the game and can still join from their link.`);
+  }
+  if (rolesAtStart(s)) {
+    // Eyes down (MODIFICATIONS 4): draw now, among the players who are here.
+    applyDraw(s, ctx);
+    if (s.publish) s.publish.rolesDrawnAt = ctx.now;
   }
   addLog(s, ctx.now, 'start', ctx.actor, { force, missing: missing.length });
   advance(s, ctx.now, ctx.actor);

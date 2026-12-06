@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { JuryPanel as JuryData } from '@/lib/types';
+import type { JuryPanel as JuryData, VoteTarget } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import styles from './play.module.css';
 
@@ -39,6 +39,11 @@ export function JuryPanel({ jury, act, house = false }: { jury: JuryData; act: A
           You are now on the jury
         </h2>
         <p className={styles.text}>{jury.myRole === 'traitor' ? 'You were a traitor.' : 'You were faithful.'}</p>
+        {jury.juryScore != null && (
+          <p className={styles.text} style={{ fontWeight: 800 }}>
+            Your jury score: {jury.juryScore}
+          </p>
+        )}
         {jury.sharesTeamResult &&
           (house ? (
             <p className={styles.muted}>If the pot reaches the target and every traitor is caught, you still win.</p>
@@ -46,10 +51,9 @@ export function JuryPanel({ jury, act, house = false }: { jury: JuryData; act: A
             <p className={styles.muted}>You still share your team&apos;s result if it finishes clean.</p>
           ))}
       </div>
+      {jury.prediction && <Prediction key={jury.prediction.table} prediction={jury.prediction} act={act} />}
       {!jury.canPick ? (
         <p className={styles.text}>{names.length ? `Your picks are locked: ${names.join(', ')}.` : 'Your picks are locked. You named nobody.'}</p>
-      ) : jury.maxPicks <= 0 ? (
-        <p className={styles.muted}>Every traitor has been revealed. There is nobody left to pick.</p>
       ) : (
         <>
           <p className={styles.muted}>
@@ -85,5 +89,47 @@ export function JuryPanel({ jury, act, house = false }: { jury: JuryData; act: A
         </>
       )}
     </section>
+  );
+}
+
+type PredictionData = NonNullable<JuryData['prediction']>;
+
+/** "Who will round table N banish?" One tap picks; changeable while it is open. */
+function Prediction({ prediction, act }: { prediction: PredictionData; act: Act }) {
+  const [pending, setPending] = useState<VoteTarget | null>(null);
+  const inFlight = useRef(0);
+  const current = pending ?? prediction.myTarget;
+
+  const choose = async (target: VoteTarget) => {
+    if (target === current) return;
+    setPending(target);
+    inFlight.current++;
+    await act({ type: 'jury_predict', table: prediction.table, target });
+    inFlight.current--;
+    if (inFlight.current === 0) setPending(null); // then the server's choice takes over
+  };
+
+  const chosen = prediction.options.find((o) => o.target === current);
+  return (
+    <div>
+      <p className={styles.kicker} style={{ marginBottom: 4 }}>
+        Who will round table {prediction.table} banish?
+      </p>
+      <p className={styles.muted} style={{ marginBottom: 8 }}>
+        Guess right for a point on your detective score. You can change your guess until the vote closes.
+      </p>
+      <div className={styles.options}>
+        {prediction.options.map((o) => {
+          const on = o.target === current;
+          return (
+            <button key={o.target} className={`${styles.pick} ${on ? styles.pickOn : ''}`} onClick={() => void choose(o.target)} aria-pressed={on}>
+              <span className={styles.box}>{on ? '✓' : ''}</span>
+              <span style={{ flex: 1 }}>{o.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className={styles.status}>{chosen ? `Your guess: ${chosen.label}.` : 'Tap one to guess.'}</p>
+    </div>
   );
 }

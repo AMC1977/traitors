@@ -73,6 +73,10 @@ The 700 target is untested with real people. In bot rehearsals pots landed betwe
 - A traitor who leaves (is removed) during the finale holds nothing and is not revealed.
 - Traitors see answers only in their pre-party briefing; the in-game answer aid exists but is off by default.
 
+## Modifications (6 Dec)
+
+From two play-throughs of the team game: `docs/MODIFICATIONS.md` (the list and the owner's choices), build notes in TECH_SPEC §18. In short: +150 for catching a traitor; a secret recruit once every traitor is caught; jurors keep answering and predict banishments; eyes down as an option for team parties; at most three year questions a game; 29 new estimation and "which is true" questions (bank 112); honest rules text for forced draws; end-of-game awards and each player's record; 45 s discussion in round 3; per-juror pick limits; new team sessions start with the starter bank. A default team game is now 32:26 (target 32), or 34:41 with eyes down (target 35).
+
 ## Live database lessons (5 Dec)
 
 - Every answer on the live site failed with `column s.inputs_max_at does not exist`: the ordered submit functions were installed but that column was not. Tests and browser runs had only ever used the file store. Fixes: run `supabase/schema.sql` (safe to re-run); the store now falls back to the plain submit when a function's column is missing; and the console runs a **database self-check** (every expected table, column and function, in `src/lib/store/schemaCheck.ts`) and shows a problem message on the sessions list and in every session's coach when anything is missing. Functions are checked by the read-only `traitors_schema_check()` helper at the end of `schema.sql`; columns by empty selects, which work even before that helper is installed.

@@ -61,6 +61,11 @@ export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
           );
         })}
       </div>
+      {q.juryAnswer && (
+        <p className={`${styles.muted} ${styles.small}`} style={{ textAlign: 'center', margin: 0 }}>
+          Jury answer: this counts for your own jury score, not the team.
+        </p>
+      )}
       <p className={styles.status} aria-live="polite">
         {status}
       </p>
@@ -70,8 +75,11 @@ export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
 
 /** QUESTION_REVEAL. */
 export function QuestionResultScreen({ r, house = null }: { r: ResultData; house?: PlayerView['house'] }) {
+  // A juror who answered gets myCorrect although the screen is read-only (MODIFICATIONS 3).
+  const juryAnswered = r.readOnly && r.myAnswer != null && r.myCorrect != null;
+  const showMine = !r.readOnly || juryAnswered;
   let mine: string | null = null;
-  if (!r.readOnly) {
+  if (showMine) {
     if (r.myAnswer == null) mine = 'You did not answer in time.';
     else if (r.myCorrect) mine = `You got it right with ${OPTION_LETTERS[r.myAnswer]}.`;
     else mine = `Not this time. You chose ${OPTION_LETTERS[r.myAnswer]}.`;
@@ -88,18 +96,23 @@ export function QuestionResultScreen({ r, house = null }: { r: ResultData; house
           if (i === r.correctIndex) cls.push(styles.optCorrect);
           else {
             cls.push(styles.optLocked);
-            if (!r.readOnly && r.myAnswer === i) cls.push(styles.optWrong);
+            if (showMine && r.myAnswer === i) cls.push(styles.optWrong);
           }
           return (
             <div key={i} className={cls.join(' ')}>
               <span className={styles.letter}>{OPTION_LETTERS[i]}</span>
               <span>{text}</span>
-              {!r.readOnly && r.myAnswer === i && <span className={styles.optMark}>You</span>}
+              {showMine && r.myAnswer === i && <span className={styles.optMark}>You</span>}
             </div>
           );
         })}
       </div>
       {mine && <p className={styles.big} style={{ fontSize: 24, textAlign: 'center' }}>{mine}</p>}
+      {juryAnswered && (
+        <p className={`${styles.muted} ${styles.small}`} style={{ textAlign: 'center', margin: 0 }}>
+          {r.myCorrect ? 'A point for your jury score.' : 'Your jury score stays the same.'}
+        </p>
+      )}
       <div className={`${styles.card} ${styles.cardAccent}`} style={{ textAlign: 'center' }}>
         {house ? (
           <p className={styles.text}>

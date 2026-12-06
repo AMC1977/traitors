@@ -90,7 +90,7 @@ describe('finale: steal, split, leaderboard', () => {
   it('a full game to ENDED: finale beats reveal surviving traitors, then the leaderboard', () => {
     const g = Game.start(8, 6);
     g.toPhase('FINALE');
-    expect(g.s.phase!.finaleBeats!.map((b) => b.units).reduce((x, y) => x + y, 0)).toBe(15);
+    expect(g.s.phase!.finaleBeats!.map((b) => b.units).reduce((x, y) => x + y, 0)).toBe(16); // 15 + AWARDS
     const traitors = g.s.players.filter((p) => p.role === 'traitor');
     expect(traitors.every((p) => p.roleRevealedAt == null)).toBe(true);
     const scr = screenView(g.s, g.ctx.now);

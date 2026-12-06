@@ -19,6 +19,8 @@ import { isBeatStep, restartStepTimer } from './phases';
 import { recomputeAfterLeaver } from './splitsteal';
 import { bankQuestion, overlapsSession } from './tiebreak';
 import { shuffle } from './rng';
+import { MAX_YEAR_QUESTIONS, questionKind } from './questionKinds';
+import type { QuestionKind } from './questionKinds';
 import { addLog, bail, isHouse, nonRemoved, normName, playerById, teamById, validName } from './util';
 
 // ---------------------------------------------------------------------------
@@ -330,9 +332,14 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   lobbyBudgetSeconds: [0, 3600],
   eyesDownSeconds: [5, 300],
   potTarget: [50, 100000],
+  round3DiscussSeconds: [5, 600],
+  roleCheckSeconds: [3, 60],
+  traitorCatchBonus: [0, 10000],
   targetRunMinutes: [5, 240],
 };
-const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly'];
+const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught'];
+/** Coach target for a team party with eyes down (34:41 nominal for 8 players). */
+const EYES_DOWN_TARGET_MINUTES = 35;
 /** Optional settings that are not in DEFAULT_SETTINGS (house party). */
 const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
@@ -345,6 +352,21 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
   for (const [key, value] of Object.entries(patch)) {
     const k = key as keyof Settings;
     if (!(k in DEFAULT_SETTINGS) && !EXTRA_KEYS.includes(k)) bail('validation', `Unknown setting ${key}`);
+    if (k === 'briefingMode') {
+      if (value !== 'advance' && value !== 'eyes_down') bail('validation', 'briefingMode must be advance or eyes_down');
+      if (value !== (s.settings.briefingMode ?? 'advance')) {
+        if (isHouse(s)) bail('not_allowed', 'A house party always uses eyes down');
+        if (s.status !== 'setup' || s.publish != null) bail('wrong_status', 'How traitors learn the answers is fixed once the briefings have been published');
+        // Three eyes-down steps add about 2 1/4 minutes: move the coach's target with them,
+        // unless the host has set their own.
+        if (!('targetRunMinutes' in patch)) {
+          if (value === 'eyes_down' && next.targetRunMinutes === DEFAULT_SETTINGS.targetRunMinutes) next.targetRunMinutes = EYES_DOWN_TARGET_MINUTES;
+          if (value === 'advance' && next.targetRunMinutes === EYES_DOWN_TARGET_MINUTES) next.targetRunMinutes = DEFAULT_SETTINGS.targetRunMinutes;
+        }
+      }
+      rec[k] = value;
+      continue;
+    }
     if (k === 'mode') {
       if ((value ?? 'teams') !== (s.settings.mode ?? 'teams')) bail('not_allowed', 'The party type is fixed when the session is created');
       continue;
@@ -545,16 +567,34 @@ export function moveSlot(s: GameState, from: number, to: number, ctx: EngineCtx)
 
 export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
   requireSetup(s);
+  if (s.questionPool.length === 0) bail('validation', 'There are no questions to choose from. Load a question set (the starter bank is fine) first.');
   const byId = new Map(s.questionPool.map((q) => [q.id, q] as const));
   const used = new Set(s.slots.filter((x): x is string => x != null && byId.has(x)));
   s.slots = s.slots.map((id) => (id != null && byId.has(id) ? id : null));
-  const take = (tag: 'knowable' | 'unknowable' | null): string | null => {
-    const q = s.questionPool.find((x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null);
-    if (!q) return null;
-    used.add(q.id);
-    return q.id;
+  // MODIFICATIONS 5: at most three year questions, never two in a row, and kinds spread out.
+  const kindAt = (j: number): QuestionKind | null => {
+    const id = s.slots[j];
+    const q = id != null ? byId.get(id) : undefined;
+    return q ? questionKind(q) : null;
+  };
+  const kindCount = (k: QuestionKind) => s.slots.filter((_, j) => kindAt(j) === k).length;
+  let slot = 0;
+  const take = (tag: 'knowable' | 'unknowable' | null, strict: boolean): string | null => {
+    const fits = s.questionPool.filter((x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null);
+    const allowed = fits.filter((x) => {
+      if (!strict || questionKind(x) !== 'year') return true;
+      if (kindCount('year') >= MAX_YEAR_QUESTIONS) return false;
+      return kindAt(slot - 1) !== 'year' && kindAt(slot + 1) !== 'year';
+    });
+    // The least-used kind so far wins; pool order breaks ties.
+    let best: Question | undefined;
+    for (const x of allowed) if (!best || kindCount(questionKind(x)) < kindCount(questionKind(best))) best = x;
+    if (!best) return null;
+    used.add(best.id);
+    return best.id;
   };
   for (let i = 0; i < SLOT_COUNT; i++) {
+    slot = i;
     if (s.slots[i] != null) continue;
     const round = SLOT_ROUNDS[i];
     let want: 'knowable' | 'unknowable' = 'unknowable';
@@ -563,7 +603,7 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
       const knowable = roundSlots.filter((id) => id != null && byId.get(id)?.tag === 'knowable').length;
       if (knowable < 1) want = 'knowable';
     }
-    s.slots[i] = take(want) ?? take(null);
+    s.slots[i] = take(want, true) ?? take(null, true) ?? take(want, false) ?? take(null, false);
   }
   addLog(s, ctx.now, 'auto_fill_slots', ctx.actor, { filled: s.slots.filter((x) => x != null).length });
 }
@@ -641,7 +681,7 @@ export function startCheck(s: GameState): CheckResult {
     if (n < 4) problems.push(`${t.name} has ${n} players; every team needs at least 4.`);
   }
   const traitors = nonRemoved(s).filter((p) => p.role === 'traitor').length;
-  if (traitors < 2) warnings.push(`Only ${traitors} traitor${traitors === 1 ? '' : 's'} left. Consider appointing a replacement.`);
+  if (traitors < 2 && !(s.settings.briefingMode === 'eyes_down')) warnings.push(`Only ${traitors} traitor${traitors === 1 ? '' : 's'} left. Consider appointing a replacement.`);
   return { ok: problems.length === 0, problems, warnings };
 }
 

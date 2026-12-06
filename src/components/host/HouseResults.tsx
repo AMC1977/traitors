@@ -5,6 +5,7 @@ import type { OkResponse } from '@/lib/types';
 import { api, errorText } from './api';
 import { PotBar } from './HouseRun';
 import { nameLookup, RoleText, TabProps } from './ui';
+import { AwardsCard } from './ResultsView';
 import s from './host.module.css';
 
 const OUTCOME_TEXT = {
@@ -115,6 +116,8 @@ export function HouseResults({ view }: TabProps) {
           </div>
         </div>
       )}
+
+      {!locked && fr && <AwardsCard awards={fr.awards} name={name} house />}
 
       {!locked && (
         <div className={s.card}>
