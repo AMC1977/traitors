@@ -66,6 +66,9 @@ export function phaseDurationMs(
   phase: Phase,
   table: TableNo | null,
   beatUnits = 1,
+  questionIndex: number | null = null,
+  nextUp: NextUpTarget | null = null,
+  teams = true,
 ): number | null {
   const s = settings;
   switch (phase) {
@@ -77,10 +80,13 @@ export function phaseDurationMs(
     case 'ROLES':
       return s.rolesSeconds * 1000;
     case 'NEXT_UP':
+      // Round cards after round tables 1 and 2 carry everyone's role check (teams).
+      if (teams && nextUp?.kind === 'round' && nextUp.round > 1) return Math.max(s.nextUpSeconds, s.roleCheckSeconds ?? s.nextUpSeconds) * 1000;
       return s.nextUpSeconds * 1000;
     case 'EYES_DOWN':
       return (s.eyesDownSeconds ?? 45) * 1000;
     case 'QUESTION_DISCUSS':
+      if (questionIndex != null && SLOT_ROUNDS[questionIndex] === 3) return (s.round3DiscussSeconds ?? s.discussSeconds) * 1000;
       return s.discussSeconds * 1000;
     case 'QUESTION_ANSWER':
       return s.answerSeconds * 1000;
@@ -237,8 +243,10 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
     } else if (beat.kind === 'ROLE' && p.status === 'banished' && p.roleRevealedAt == null) {
       p.roleRevealedAt = at;
       if (p.role === 'traitor') {
-        const limit = maxPicks(s);
-        for (const j of s.juryPicks) if (j.suspectIds.length > limit) j.suspectIds = j.suspectIds.slice(0, limit);
+        for (const j of s.juryPicks) {
+          const limit = maxPicks(s, j.juryPlayerId);
+          if (j.suspectIds.length > limit) j.suspectIds = j.suspectIds.slice(0, limit);
+        }
       }
       addLog(s, at, 'role_reveal', actor, { playerId: p.id });
     }
@@ -273,7 +281,13 @@ export function restartStepTimer(s: GameState, at: Ms): void {
   let units = 1;
   if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) units = ph.finaleBeats[ph.beatIndex].units;
   const votesBeat = ph.phase === 'TABLE_REVEAL' && ph.beatIndex != null && ph.tableBeats?.[ph.beatIndex]?.kind === 'VOTES';
-  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : phaseDurationMs(s.settings, ph.phase, ph.table, units), at);
+  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : stepDuration(s, units), at);
+}
+
+/** The normal length of the current step (or beat) under the current settings. */
+function stepDuration(s: GameState, units = 1): number | null {
+  const ph = s.phase!;
+  return phaseDurationMs(s.settings, ph.phase, ph.table, units, ph.questionIndex, ph.nextUp, !isHouse(s));
 }
 
 export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): void {
@@ -284,7 +298,7 @@ export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): vo
   // The verdict always follows the vote totals after a short fixed beat, even
   // with manual reveals, so the host never has to press for it.
   const votesBeat = ph.phase === 'TABLE_REVEAL' && ph.tableBeats?.[index]?.kind === 'VOTES';
-  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : phaseDurationMs(s.settings, ph.phase, ph.table, units), at);
+  setStepTimer(s, votesBeat ? VOTES_TO_VERDICT_MS : stepDuration(s, units), at);
   s.rev += 1;
   applyBeatEffects(s, at, actor);
   addLog(s, at, 'beat', actor, {
@@ -391,7 +405,7 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
     ph.beatIndex = first;
     enterBeat(s, first, at, actor);
   } else {
-    setStepTimer(s, phaseDurationMs(s.settings, target.phase, table), at);
+    setStepTimer(s, stepDuration(s), at);
   }
 }
 

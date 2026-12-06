@@ -366,7 +366,7 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
     banishedAtTable: me.banishedAtTable ?? 1,
     sharesTeamResult: role === 'faithful',
     canPick,
-    maxPicks: publicMaxPicks(state),
+    maxPicks: publicMaxPicks(state, me.id),
     candidates: state.teams.flatMap((t) =>
       state.players
         .filter((p) => p.teamId === t.id && p.status === 'active' && p.id !== me.id)

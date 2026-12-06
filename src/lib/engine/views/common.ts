@@ -131,10 +131,12 @@ export function revealedRoles(state: GameState): RevealedRole[] {
   return out.sort((a, b) => a.at - b.at || a.idx - b.idx).map((x) => x.r);
 }
 
-/** Revealed traitors subtracted from the public count. */
-export function publicMaxPicks(state: GameState): number {
+/** Revealed traitors subtracted from the public count, and the viewer themself if a hidden traitor. Never below 1. */
+export function publicMaxPicks(state: GameState, viewerId: string | null = null): number {
   const revealed = state.players.filter((p) => publicRole(p) === 'traitor').length;
-  return Math.max(0, (state.publicTraitorCount ?? 0) - revealed);
+  let n = (state.publicTraitorCount ?? 0) - revealed;
+  if (viewerId && ownRole(state, viewerId) === 'traitor' && publicRole(state.players.find((p) => p.id === viewerId)!) == null) n -= 1;
+  return Math.max(1, n);
 }
 
 export function teamHistory(state: GameState, teamId: string): HistoryItem[] {

@@ -160,6 +160,21 @@ export interface Settings {
   eyesDownSeconds?: number; // 45
   /** House blind draw: family-safe questions only. */
   familySafeOnly?: boolean; // true
+
+  /** Teams (MODIFICATIONS 1): points added to a team's pot when it banishes a traitor. 0 = off. */
+  traitorCatchBonus?: number; // 150
+  /** Teams (MODIFICATIONS 2): once every traitor in play is caught, secretly recruit a faithful player. */
+  recruitWhenAllCaught?: boolean; // true
+  /** Round 3 question discussion (MODIFICATIONS 10). Absent = discussSeconds. */
+  round3DiscussSeconds?: number; // teams 45, house 60
+  /** Teams: the round card after round tables 1 and 2 carries a role check for every living player. */
+  roleCheckSeconds?: number; // 12
+  /**
+   * Teams (MODIFICATIONS 4): 'advance' = roles drawn at publish, traitors read the answers in their
+   * briefing link; 'eyes_down' = roles drawn at START and traitors see each round's answers in an
+   * EYES_DOWN step before it, as in house parties. Fixed once the briefings are published.
+   */
+  briefingMode?: 'advance' | 'eyes_down'; // 'advance'
 }
 
 /** Settings keys that are timers (seconds) and may be changed by a coach timing fix. */
@@ -177,7 +192,9 @@ export type TimerSettingKey =
   | 'finalDecisionSeconds'
   | 'revealBeatSeconds'
   | 'finaleBeatSeconds'
-  | 'eyesDownSeconds';
+  | 'eyesDownSeconds'
+  | 'round3DiscussSeconds'
+  | 'roleCheckSeconds';
 
 // ---------------------------------------------------------------------------
 // Questions
@@ -288,6 +305,8 @@ export interface Player {
   isBot: boolean;
   /** House: the one player who hosts from their phone. */
   isHost?: boolean;
+  /** Teams: made a traitor during play after every traitor in play was caught (MODIFICATIONS 2). */
+  recruitedAt?: Ms | null;
   /**
    * Rehearsal only: the simulated player acts by itself in tick. Absent = true for bots.
    * Set false by `set_auto_play`, or automatically when the player's own phone acts.
@@ -420,6 +439,8 @@ export interface TeamTable {
   revoteOptions: VoteTarget[] | null;
   revoteTally: TallyEntry[] | null;
   outcome: TableOutcome | null;
+  /** Points added to the pot for banishing a traitor (from the ROLE beat), else absent/null. */
+  catchBonus?: number | null;
 }
 
 export interface TableRecord {
@@ -464,7 +485,10 @@ export interface TeamFinale {
 
 export interface DetectiveScore {
   juryPlayerId: string;
+  /** Traitor picks that were right, plus banishment predictions that came true. */
   correct: number;
+  /** Of `correct`, how many were banishment predictions (MODIFICATIONS 3). */
+  predictionsCorrect?: number;
   picks: number;
   lockedAt: Ms | null;
 }
@@ -485,6 +509,42 @@ export interface PlayerFinalResult {
   won: boolean;
 }
 
+/** One end-of-game award (MODIFICATIONS 8): the player(s) sharing it and the score behind it. */
+export interface Award {
+  playerIds: string[];
+  value: number;
+}
+
+export interface Awards {
+  /** Most correct answers, counting answers given while living. */
+  mostCorrect: Award | null;
+  /** Most times the only one on their team to get a question right. */
+  loneCorrect: Award | null;
+  /** The faithful player who received the most banishment votes in total. */
+  mostVotedInnocent: Award | null;
+}
+
+export interface PublicAward {
+  names: string[];
+  value: number;
+}
+export interface PublicAwards {
+  mostCorrect: PublicAward | null;
+  loneCorrect: PublicAward | null;
+  mostVotedInnocent: PublicAward | null;
+}
+
+/** SERVER/HOST ONLY until FINALE. A juror's guess at who a later round table banishes (MODIFICATIONS 3). */
+export interface JuryPrediction {
+  juryPlayerId: string;
+  table: TableNo;
+  /** A player id, or NOBODY. */
+  target: VoteTarget;
+  at: Ms;
+  seq?: number;
+  deviceId?: string | null;
+}
+
 /** Computed once at FINALE entry (jury picks lock at that moment). */
 /** House only. */
 export interface HouseResult {
@@ -501,6 +561,8 @@ export interface HouseResult {
 
 export interface FinalResults {
   computedAt: Ms;
+  /** End-of-game awards (absent in older sessions). */
+  awards?: Awards | null;
   /** House sessions only. */
   house?: HouseResult | null;
   teams: TeamFinale[];
@@ -657,7 +719,7 @@ export interface TableBeat {
 }
 
 /** TARGET and PLAYER_ROLE are house only. */
-export type FinaleBeatKind = 'INTRO' | 'ASK' | 'PAUSE' | 'VERDICT' | 'POT' | 'LEADERBOARD' | 'WINNER' | 'DETECTIVE' | 'TARGET' | 'PLAYER_ROLE';
+export type FinaleBeatKind = 'INTRO' | 'ASK' | 'PAUSE' | 'VERDICT' | 'POT' | 'LEADERBOARD' | 'WINNER' | 'AWARDS' | 'DETECTIVE' | 'TARGET' | 'PLAYER_ROLE';
 export interface FinaleBeat {
   kind: FinaleBeatKind;
   /** Set for ASK/PAUSE/VERDICT/POT. */
@@ -873,6 +935,8 @@ export interface GameState {
   houseSource?: HouseQuestionSource | null;
   /** House: 4-digit PIN that makes a phone the host ("I'm the host"). Shown only on the console. */
   hostPin?: string | null;
+  /** Jurors' banishment predictions (MODIFICATIONS 3). */
+  juryPredictions?: JuryPrediction[];
 }
 
 export interface HouseQuestionSource {
@@ -1042,7 +1106,8 @@ export type PlayerScreen =
    */
   | {
       type: 'briefing';
-      role: Role;
+      /** null when roles are drawn on the night (briefingMode 'eyes_down'). */
+      role: Role | null;
       teamName: string;
       teamColour: string;
       teammates: string[];
@@ -1064,7 +1129,17 @@ export type PlayerScreen =
       confirmed: boolean;
       replacementBriefing: BriefingQuestion[] | null;
     }
-  | { type: 'nextUp'; target: NextUpTarget; label: string }
+  | {
+      type: 'nextUp';
+      target: NextUpTarget;
+      label: string;
+      /**
+       * Teams, round cards after round tables 1 and 2, every living player: "hold to check your role".
+       * `recruited` and `briefing` (remaining questions with answers) only for a player recruited as a
+       * traitor since their last check; identical layout for everyone otherwise.
+       */
+      roleCheck?: RoleCheck | null;
+    }
   /**
    * QUESTION_DISCUSS / QUESTION_ANSWER. No correct answer. `aidCorrectIndex`
    * is present ONLY for a living traitor with settings.answerAid on; absent otherwise.
@@ -1082,6 +1157,8 @@ export type PlayerScreen =
       myAnswer: OptionIndex | null;
       readOnly: boolean;
       aidCorrectIndex?: OptionIndex;
+      /** A juror answering for their own jury score only (MODIFICATIONS 3). */
+      juryAnswer?: boolean;
     }
   /** QUESTION_REVEAL. Correct answer now public. Own answer only. */
   | {
@@ -1093,7 +1170,7 @@ export type PlayerScreen =
       correctIndex: OptionIndex;
       funFact: string | null;
       myAnswer: OptionIndex | null;
-      /** null when readOnly. */
+      /** null when readOnly (a juror who answered gets true/false). */
       myCorrect: boolean | null;
       readOnly: boolean;
       teamCorrect: number;
@@ -1142,12 +1219,21 @@ export type PlayerScreen =
         banishedName: string | null;
         banishedRole: Role | null;
         youWereBanished: boolean;
+        /** Points added for catching a traitor (from the ROLE beat). */
+        catchBonus?: number | null;
       } | null;
     }
   /** FINALE. myResult null until the LEADERBOARD beat. */
   | { type: 'finale'; myResult: PlayerResultPublic | null }
   /** ENDED. */
-  | { type: 'ended'; myResult: PlayerResultPublic; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective; house?: PublicHouseResult | null }
+  | {
+      type: 'ended';
+      myResult: PlayerResultPublic;
+      leaderboard: PublicLeaderboardEntry[];
+      detective: PublicDetective;
+      house?: PublicHouseResult | null;
+      awards?: PublicAwards | null;
+    }
   /**
    * TIEBREAK_QUESTION. Everyone sees the question (never the answer). Members of a tied party
    * (inParty) enter a number; others "watch the big screen". myGuess is own only.
@@ -1263,9 +1349,34 @@ export interface HostPanel {
   screenPath: string;
 }
 
+/** The role check on a round card (teams). */
+export interface RoleCheck {
+  role: Role;
+  howToWin: string;
+  /** This player was recruited as a traitor since the game started. */
+  recruited: boolean;
+  /** Recruit with advance briefings only: the questions still to come, with answers. */
+  briefing: BriefingQuestion[] | null;
+}
+
+/** A player's own record, for the end screen (MODIFICATIONS 9). */
+export interface PlayerRecord {
+  /** Questions answered while living, and how many were right. */
+  answered: number;
+  correct: number;
+  /** Jury answers (after banishment) that were right. */
+  juryCorrect: number;
+  /** Banishment votes cast. */
+  votesCast: number;
+  /** Cast at least one banishment vote for a traitor. */
+  votedForTraitor: boolean;
+}
+
 export interface PlayerResultPublic {
   /** Own role (the game is over). */
   role: Role;
+  /** Own record (absent from older servers). */
+  record?: PlayerRecord | null;
   holdsDisplay: number;
   rank: number | null;
   won: boolean;
@@ -1285,8 +1396,12 @@ export interface JuryPanel {
   sharesTeamResult: boolean;
   /** True until FINALE is entered. */
   canPick: boolean;
-  /** publicTraitorCount minus traitors already revealed. */
+  /** Traitors still hidden from this juror (at least 1 while picks are open). */
   maxPicks: number;
+  /** Correct answers given since banishment (MODIFICATIONS 3). */
+  juryScore?: number;
+  /** A banishment prediction is open (round-table discussion or vote of a later table). */
+  prediction?: { table: TableNo; options: { target: VoteTarget; label: string }[]; myTarget: VoteTarget | null } | null;
   candidates: { id: string; name: string; teamId: string; teamName: string; colour: string }[];
   myPicks: string[];
 }
@@ -1405,6 +1520,8 @@ export type ScreenStage =
         nameShown: boolean;
         banishedName?: string | null;
         role?: Role;
+        /** Points for catching a traitor, from the ROLE beat. */
+        catchBonus?: number | null;
       }[];
     }
   | { type: 'finalDecision'; teams: { teamId: string; eligible: boolean; chosen: number; living: number }[] }
@@ -1422,8 +1539,10 @@ export type ScreenStage =
       leaderboard: PublicLeaderboardEntry[] | null;
       showWinner: boolean;
       detective: PublicDetective | null;
+      /** From the AWARDS beat. */
+      awards?: PublicAwards | null;
     }
-  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective; house?: PublicHouseResult | null }
+  | { type: 'ended'; leaderboard: PublicLeaderboardEntry[]; detective: PublicDetective; house?: PublicHouseResult | null; awards?: PublicAwards | null }
   /** EYES_DOWN (house): "Eyes down. Study your phone." */
   | { type: 'eyesDown'; round: RoundNo; label: string }
   /**
@@ -1440,6 +1559,7 @@ export type ScreenStage =
       outcome: 'short' | 'traitors' | 'faithful' | null;
       winnerNames: string[] | null;
       detective: PublicDetective | null;
+      awards?: PublicAwards | null;
     }
   /** TIEBREAK_QUESTION: the question (no answer) and how many in each tied party have submitted. */
   | {
@@ -1819,10 +1939,12 @@ export type PlayerAction =
   /** TIEBREAK_QUESTION, tied parties only. Finite, |value| <= 1e12. Changeable until the window closes. */
   | { type: 'tiebreak_guess'; value: number; seq?: number }
   /** SPLITSTEAL_CHOOSE, tied parties only. Changeable until the window closes. */
-  | { type: 'split_steal_choice'; choice: SplitStealChoice; seq?: number };
+  | { type: 'split_steal_choice'; choice: SplitStealChoice; seq?: number }
+  /** Jurors: who a later round table will banish (player id or NOBODY). Changeable until its vote closes. */
+  | { type: 'jury_predict'; table: TableNo; target: VoteTarget; seq?: number };
 
 /** Which input slot an action fills (a later input for the same slot replaces an earlier one). */
-export type PendingInputKind = 'role' | 'answer' | 'vote' | 'final' | 'splitsteal' | 'tiebreak' | 'jury';
+export type PendingInputKind = 'role' | 'answer' | 'vote' | 'final' | 'splitsteal' | 'tiebreak' | 'jury' | 'predict';
 
 /**
  * A validated player input waiting in the per-player inputs store, folded into the
@@ -1831,7 +1953,7 @@ export type PendingInputKind = 'role' | 'answer' | 'vote' | 'final' | 'splitstea
 export interface PendingInput {
   playerId: string;
   kind: PendingInputKind;
-  /** 'role' | 'q<index>' | 't<table>:<main|revote>' | 'final' | 'splitsteal' | 'tiebreak' | 'jury'. */
+  /** 'role' | 'q<index>' | 't<table>:<main|revote>' | 'final' | 'splitsteal' | 'tiebreak' | 'jury' | 'p<table>'. */
   key: string;
   /** The validated action as sent (including seq). */
   value: PlayerAction;

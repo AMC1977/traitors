@@ -114,8 +114,15 @@ export function listText(items: string[]): string {
   return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
 }
 
-/** Jury pick limit: public traitor count minus traitors already revealed. */
-export function maxPicks(s: GameState): number {
+/**
+ * Jury pick limit: public traitor count minus traitors already revealed, minus the juror
+ * themself if they are a traitor not yet revealed (MODIFICATIONS 11). Never below 1 while picks
+ * are open, so a juror always has someone to name (MODIFICATIONS 3; a recruit may be hiding).
+ */
+export function maxPicks(s: GameState, jurorId: string | null = null): number {
   const revealed = s.players.filter((p) => p.role === 'traitor' && p.roleRevealedAt != null).length;
-  return Math.max(0, (s.publicTraitorCount ?? 0) - revealed);
+  let n = (s.publicTraitorCount ?? 0) - revealed;
+  const me = jurorId ? s.players.find((p) => p.id === jurorId) : undefined;
+  if (me && me.role === 'traitor' && me.roleRevealedAt == null) n -= 1;
+  return Math.max(1, n);
 }

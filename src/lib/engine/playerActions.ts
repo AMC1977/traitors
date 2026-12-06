@@ -149,7 +149,7 @@ export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], a
     const target = s.players.find((x) => x.id === id);
     if (!target || target.status !== 'active' || id === p.id) bail('validation', 'You can only pick living players');
   }
-  const limit = maxPicks(s);
+  const limit = maxPicks(s, p.id);
   if (suspectIds.length > limit) bail('validation', `You can pick at most ${limit}`);
   const existing = s.juryPicks.find((j) => j.juryPlayerId === p.id);
   if (existing && isStale({ seq: existing.seq, at: existing.updatedAt, deviceId: existing.deviceId }, seq, at, deviceId)) return 'stale';

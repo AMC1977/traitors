@@ -51,11 +51,12 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'ROLES':
         return set.rolesSeconds;
       case 'NEXT_UP':
+        if (!isHouse(s) && c.nextUp?.kind === 'round' && c.nextUp.round > 1) return Math.max(set.nextUpSeconds, set.roleCheckSeconds ?? set.nextUpSeconds);
         return set.nextUpSeconds;
       case 'EYES_DOWN':
         return set.eyesDownSeconds ?? 45;
       case 'QUESTION_DISCUSS':
-        return set.discussSeconds;
+        return c.q != null && c.q >= 8 ? set.round3DiscussSeconds ?? set.discussSeconds : set.discussSeconds;
       case 'QUESTION_ANSWER':
         return set.answerSeconds;
       case 'QUESTION_REVEAL':
@@ -223,6 +224,7 @@ export function projectRun(state: GameState, now: Ms, settings?: Settings): Proj
 const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'tableDiscussSeconds', floor: 60, label: 'round-table discussion' },
   { key: 'discussSeconds', floor: 25, label: 'question discussion' },
+  { key: 'round3DiscussSeconds', floor: 30, label: 'round 3 discussion' },
   { key: 'finalDiscussSeconds', floor: 30, label: 'final-vote discussion' },
   { key: 'revealSeconds', floor: 10, label: 'question reveals' },
   { key: 'finaleBeatSeconds', floor: 6, label: 'finale beats' },
@@ -230,6 +232,7 @@ const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'revealBeatSeconds', floor: 4, label: 'vote-reveal beats' },
   { key: 'voteSeconds', floor: 20, label: 'voting' },
   { key: 'eyesDownSeconds', floor: 30, label: 'eyes down' },
+  { key: 'roleCheckSeconds', floor: 6, label: 'the role-check cards' },
 ];
 
 /** The coach's timing fix when the run is projected late, else null. */

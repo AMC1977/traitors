@@ -330,9 +330,12 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   lobbyBudgetSeconds: [0, 3600],
   eyesDownSeconds: [5, 300],
   potTarget: [50, 100000],
+  round3DiscussSeconds: [5, 600],
+  roleCheckSeconds: [3, 60],
+  traitorCatchBonus: [0, 10000],
   targetRunMinutes: [5, 240],
 };
-const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly'];
+const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught'];
 /** Optional settings that are not in DEFAULT_SETTINGS (house party). */
 const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
@@ -345,6 +348,15 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
   for (const [key, value] of Object.entries(patch)) {
     const k = key as keyof Settings;
     if (!(k in DEFAULT_SETTINGS) && !EXTRA_KEYS.includes(k)) bail('validation', `Unknown setting ${key}`);
+    if (k === 'briefingMode') {
+      if (value !== 'advance' && value !== 'eyes_down') bail('validation', 'briefingMode must be advance or eyes_down');
+      if (value !== (s.settings.briefingMode ?? 'advance')) {
+        if (isHouse(s)) bail('not_allowed', 'A house party always uses eyes down');
+        if (s.status !== 'setup' || s.publish != null) bail('wrong_status', 'How traitors learn the answers is fixed once the briefings have been published');
+      }
+      rec[k] = value;
+      continue;
+    }
     if (k === 'mode') {
       if ((value ?? 'teams') !== (s.settings.mode ?? 'teams')) bail('not_allowed', 'The party type is fixed when the session is created');
       continue;
@@ -545,6 +557,7 @@ export function moveSlot(s: GameState, from: number, to: number, ctx: EngineCtx)
 
 export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
   requireSetup(s);
+  if (s.questionPool.length === 0) bail('validation', 'There are no questions to choose from. Load a question set (the starter bank is fine) first.');
   const byId = new Map(s.questionPool.map((q) => [q.id, q] as const));
   const used = new Set(s.slots.filter((x): x is string => x != null && byId.has(x)));
   s.slots = s.slots.map((id) => (id != null && byId.has(id) ? id : null));

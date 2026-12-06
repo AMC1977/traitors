@@ -27,7 +27,13 @@ export const DEFAULT_SETTINGS: Settings = {
   answerAid: false,
   soundOn: true,
   lobbyBudgetSeconds: 180,
-  targetRunMinutes: 31,
+  // 32:20 nominal for 8 players since the longer round 3 discussion and the role-check cards.
+  targetRunMinutes: 32,
+  traitorCatchBonus: 150,
+  recruitWhenAllCaught: true,
+  round3DiscussSeconds: 45,
+  roleCheckSeconds: 10,
+  briefingMode: 'advance',
 };
 
 /** House party defaults, applied over DEFAULT_SETTINGS at creation (TECH_SPEC 17.1). */
@@ -41,6 +47,7 @@ export const HOUSE_SETTINGS: Partial<Settings> = {
   familySafeOnly: true,
   lobbyBudgetSeconds: 120,
   targetRunMinutes: 32,
+  round3DiscussSeconds: 60,
 };
 
 export const HOUSE_TEAM = { name: 'Table', colour: '#c9a227' } as const;
@@ -73,6 +80,8 @@ export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
   splitStealChooseSeconds: 10,
   tiebreakSeconds: 15,
   eyesDownSeconds: 10,
+  round3DiscussSeconds: 12,
+  roleCheckSeconds: 6,
 };
 
 export function defaultSettings(mode: 'teams' | 'house' = 'teams'): Settings {
