@@ -45,6 +45,11 @@ export function briefingQuestions(state: GameState): BriefingQuestion[] {
   }));
 }
 
+/** A recruited traitor's answers: the questions from `round` onwards (MODIFICATIONS 2). */
+export function remainingBriefing(state: GameState, round: number): BriefingQuestion[] {
+  return briefingQuestions(state).filter((q) => q.round >= round);
+}
+
 /** Correct index of question i only once it is public (reveal entered, or game ended). */
 export function revealedCorrectIndex(state: GameState, i: number): OptionIndex | null {
   const pq = state.playQuestions?.[i];

@@ -24,6 +24,7 @@ import {
   aidIndex,
   beatIndexOf,
   briefingQuestions,
+  remainingBriefing,
   ownRole,
   publicDetective,
   publicLeaderboard,
@@ -53,6 +54,9 @@ export const HOW_TO_WIN: Record<Role, string> = {
   faithful: 'You are faithful. Score well, and find your traitor before the end.',
   traitor: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours.",
 };
+
+export const RECRUIT_HOW_TO_WIN =
+  "You have been recruited. You are now a traitor. Nobody knows, and the other traitors are gone. Survive to the end and your team's pot is yours.";
 
 export const HOUSE_HOW_TO_WIN: Record<Role, string> = {
   faithful: 'You are faithful. Use what the traitors know, get the pot to the target, then find them before the end.',
@@ -144,8 +148,21 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         confirmed: me.roleConfirmedAt != null,
         replacementBriefing: me.replacementTraitor && role === 'traitor' ? briefingQuestions(state) : null,
       };
-    case 'NEXT_UP':
-      return { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+    case 'NEXT_UP': {
+      const out: Extract<PlayerScreen, { type: 'nextUp' }> = { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+      // Round cards after round tables 1 and 2 (teams): every living player can check their role.
+      const nu = ph.nextUp!;
+      if (!isHouseState(state) && nu.kind === 'round' && nu.round > 1 && me.status === 'active') {
+        const recruited = me.recruitedAt != null && role === 'traitor';
+        out.roleCheck = {
+          role,
+          howToWin: recruited ? RECRUIT_HOW_TO_WIN : HOW_TO_WIN[role],
+          recruited,
+          briefing: recruited && (state.settings.briefingMode ?? 'advance') === 'advance' ? remainingBriefing(state, nu.round) : null,
+        };
+      }
+      return out;
+    }
     case 'EYES_DOWN': {
       const ed = eyesDownQuestions(state);
       const round = ed?.round ?? 1;

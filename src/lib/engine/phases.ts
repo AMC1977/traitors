@@ -30,6 +30,7 @@ import {
   votingTeams,
 } from './votes';
 import { addLog, bail, clone, isHouse, livingMembers, maxPicks, playerById, teamById } from './util';
+import { hash32 } from './rng';
 
 export interface StepTarget {
   phase: Phase;
@@ -260,6 +261,7 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
         }
       }
       addLog(s, at, 'role_reveal', actor, { playerId: p.id });
+      if (p.role === 'traitor') maybeRecruit(s, ph.table!, at, actor);
     }
   } else if (ph.phase === 'FINALE' && ph.finaleBeats && ph.beatIndex != null) {
     const beat = ph.finaleBeats[ph.beatIndex];
@@ -275,6 +277,26 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
       }
     }
   }
+}
+
+/**
+ * MODIFICATIONS 2: when the last traitor in play has just been revealed after round table 1 or 2,
+ * one living faithful player on a team that can still vote is secretly made a traitor. The choice
+ * is a fixed hash of the session seed, so every replay agrees; nothing public changes.
+ */
+function maybeRecruit(s: GameState, table: TableNo, at: Ms, actor: Actor): void {
+  if (isHouse(s) || s.settings.recruitWhenAllCaught === false || table >= 3) return;
+  if (s.players.some((p) => p.status === 'active' && p.role === 'traitor')) return;
+  const floor = 3;
+  const teamsOk = new Set(s.teams.filter((t) => livingMembers(s, t.id).length >= floor).map((t) => t.id));
+  const pool = s.players.filter((p) => p.status === 'active' && p.role === 'faithful' && teamsOk.has(p.teamId));
+  if (pool.length === 0) return;
+  const pick = pool
+    .map((p) => ({ p, k: hash32(`${s.botSeed}:recruit:${table}:${p.id}`) }))
+    .sort((a, b) => a.k - b.k || (a.p.id < b.p.id ? -1 : 1))[0].p;
+  pick.role = 'traitor';
+  pick.recruitedAt = at;
+  addLog(s, at, 'recruit', actor, { playerId: pick.id, table });
 }
 
 function setStepTimer(s: GameState, durationMs: number | null, at: Ms): void {
