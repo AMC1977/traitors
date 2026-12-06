@@ -1745,6 +1745,8 @@ export interface HostPlayer {
   banishedAtTable: TableNo | null;
   /** House host. */
   isHost?: boolean;
+  /** Teams: secretly recruited as a traitor during play (MODIFICATIONS 2). False when redacted. */
+  recruited?: boolean;
 }
 
 /** Who has / has not acted in the current input phase. */
