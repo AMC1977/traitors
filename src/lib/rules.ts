@@ -1,7 +1,7 @@
 import type { GameState, RulesNumbers, RulesTemplate } from '@/lib/types';
 import { SLOT_COUNT } from '@/lib/types';
 import { DEFAULT_SETTINGS } from '@/lib/engine/defaults';
-import { effectiveTeamCount, effectiveTraitorCount } from '@/lib/engine/setup';
+import { effectiveTeamCount, effectiveTraitorCount, teamSize, traitorCap } from '@/lib/engine/setup';
 
 /** SPEC section 5 default wording, with session numbers as placeholders. */
 export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
@@ -10,7 +10,7 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
       title: 'How to play',
       items: [
         "You are in a team. Answer questions on your phone to build your team's pot.",
-        'There are {traitors} traitors. They already know every answer. You are not told which teams they are in, and your team might have none.',
+        'There are {traitors} traitors. They already know every answer. {traitorSpread}',
         'Traitors do not know each other.',
         'There are {questions} questions in three rounds, the last worth {round3Multiplier}x. For each question your team has {discussSeconds} seconds to talk it over, then {answerSeconds} seconds to answer in secret. Your answer is your own. You do not have to follow the team.',
         'After each question the screen shows how many of your team got it right. It never shows who.',
@@ -40,6 +40,18 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
     },
   ],
 };
+
+/**
+ * MODIFICATIONS 7: when every valid draw gives each team exactly its cap (two teams of four with
+ * two traitors, for example), "your team might have none" is false, so the rules say so.
+ */
+export function traitorSpread(state: GameState): 'free' | 'forced_one' | 'forced_mixed' {
+  if (state.settings.mode === 'house' || state.teams.length === 0) return 'free';
+  const k = state.publicTraitorCount ?? effectiveTraitorCount(state);
+  const caps = state.teams.map((t) => traitorCap(teamSize(state, t.id)));
+  if (caps.reduce((a, b) => a + b, 0) !== k || caps.some((c) => c === 0)) return 'free';
+  return caps.every((c) => c === 1) ? 'forced_one' : 'forced_mixed';
+}
 
 /** SPEC 9 house rules wording, with session numbers as placeholders. */
 export const DEFAULT_HOUSE_RULES_TEMPLATE: RulesTemplate = {
@@ -101,6 +113,7 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     finalDecisionSeconds: s.finalDecisionSeconds,
     round3Multiplier: s.round3Multiplier,
     mode: s.mode ?? 'teams',
+    traitorSpread: state ? traitorSpread(state) : null,
     potTarget: s.potTarget ?? 700,
     eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
@@ -117,6 +130,12 @@ function value(key: keyof RulesNumbers, n: RulesNumbers): string {
 export function renderRules(template: RulesTemplate, numbers: RulesNumbers): RulesTemplate {
   const sub = (text: string) =>
     text.replace(/\{(\w+)\}/g, (m, key: string) => {
+      if (key === 'traitorSpread') {
+        const spread = numbers.traitorSpread;
+        if (spread === 'forced_one') return 'With teams this size, every team has exactly one.';
+        if (spread === 'forced_mixed') return 'With teams this size, every team has at least one.';
+        return 'You are not told which teams they are in, and your team might have none.';
+      }
       if (key === 'traitorsHouse') {
         const t = numbers.traitors;
         return t === 0 ? 'One or two of you are traitors.' : t === 1 ? 'One of you is a traitor.' : `${t} of you are traitors.`;

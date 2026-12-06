@@ -840,6 +840,8 @@ export interface RulesTemplate {
 export interface RulesNumbers {
   /** Absent = teams. */
   mode?: GameMode;
+  /** Teams: whether the draw puts a traitor in every team (MODIFICATIONS 7). null = generic page. */
+  traitorSpread?: 'free' | 'forced_one' | 'forced_mixed' | null;
   potTarget?: number;
   eyesDownSeconds?: number;
   traitors: number;

@@ -19,6 +19,8 @@ import { isBeatStep, restartStepTimer } from './phases';
 import { recomputeAfterLeaver } from './splitsteal';
 import { bankQuestion, overlapsSession } from './tiebreak';
 import { shuffle } from './rng';
+import { MAX_YEAR_QUESTIONS, questionKind } from './questionKinds';
+import type { QuestionKind } from './questionKinds';
 import { addLog, bail, isHouse, nonRemoved, normName, playerById, teamById, validName } from './util';
 
 // ---------------------------------------------------------------------------
@@ -561,13 +563,30 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
   const byId = new Map(s.questionPool.map((q) => [q.id, q] as const));
   const used = new Set(s.slots.filter((x): x is string => x != null && byId.has(x)));
   s.slots = s.slots.map((id) => (id != null && byId.has(id) ? id : null));
-  const take = (tag: 'knowable' | 'unknowable' | null): string | null => {
-    const q = s.questionPool.find((x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null);
-    if (!q) return null;
-    used.add(q.id);
-    return q.id;
+  // MODIFICATIONS 5: at most three year questions, never two in a row, and kinds spread out.
+  const kindAt = (j: number): QuestionKind | null => {
+    const id = s.slots[j];
+    const q = id != null ? byId.get(id) : undefined;
+    return q ? questionKind(q) : null;
+  };
+  const kindCount = (k: QuestionKind) => s.slots.filter((_, j) => kindAt(j) === k).length;
+  let slot = 0;
+  const take = (tag: 'knowable' | 'unknowable' | null, strict: boolean): string | null => {
+    const fits = s.questionPool.filter((x) => !used.has(x.id) && (tag == null || x.tag === tag) && questionProblem(x) == null);
+    const allowed = fits.filter((x) => {
+      if (!strict || questionKind(x) !== 'year') return true;
+      if (kindCount('year') >= MAX_YEAR_QUESTIONS) return false;
+      return kindAt(slot - 1) !== 'year' && kindAt(slot + 1) !== 'year';
+    });
+    // The least-used kind so far wins; pool order breaks ties.
+    let best: Question | undefined;
+    for (const x of allowed) if (!best || kindCount(questionKind(x)) < kindCount(questionKind(best))) best = x;
+    if (!best) return null;
+    used.add(best.id);
+    return best.id;
   };
   for (let i = 0; i < SLOT_COUNT; i++) {
+    slot = i;
     if (s.slots[i] != null) continue;
     const round = SLOT_ROUNDS[i];
     let want: 'knowable' | 'unknowable' = 'unknowable';
@@ -576,7 +595,7 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
       const knowable = roundSlots.filter((id) => id != null && byId.get(id)?.tag === 'knowable').length;
       if (knowable < 1) want = 'knowable';
     }
-    s.slots[i] = take(want) ?? take(null);
+    s.slots[i] = take(want, true) ?? take(null, true) ?? take(want, false) ?? take(null, false);
   }
   addLog(s, ctx.now, 'auto_fill_slots', ctx.actor, { filled: s.slots.filter((x) => x != null).length });
 }
