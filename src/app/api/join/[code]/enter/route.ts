@@ -1,5 +1,6 @@
 import type { HouseEnterResponse } from '@/lib/types';
-import { houseEnter } from '@/lib/engine';
+import { houseEnter, withHostOrigin } from '@/lib/engine';
+import { requestOrigin } from '@/lib/server/origin';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { makeCtx, runSession } from '@/lib/server/session';
@@ -51,7 +52,9 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
         const out = houseEnter(s, { name, deviceId, asHost }, makeCtx(now, 'system'));
         if (!out.result.ok) return out.result;
         if (out.needsApproval) return { ok: true, state: s, extra: { needsApproval: true, playerId: out.playerId! } };
-        return { ok: true, state: out.result.state, extra: { token: out.token! } };
+        // The host's own join is recorded for the console (where the party is hosted from).
+        const next = asHost && out.playerId ? withHostOrigin(out.result.state, requestOrigin(req, now), out.playerId) : out.result.state;
+        return { ok: true, state: next, extra: { token: out.token! } };
       },
       store,
       { forceSync: true },

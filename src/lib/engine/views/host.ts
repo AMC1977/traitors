@@ -1,4 +1,5 @@
 import type { GameState, HostPlayer, HostView, LivePanel, Ms } from '@/lib/types';
+import { originsOf } from '../origins';
 import { OPTION_LETTERS } from '@/lib/types';
 import { defaultRulesFor } from '@/lib/rules';
 import { TIEBREAK_QUESTIONS } from '@/lib/questions/tiebreak';
@@ -244,6 +245,7 @@ function fullHostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolea
       startedAt: state.startedAt,
       endedAt: state.endedAt,
     },
+    origins: clone(originsOf(state)),
     settings: clone(state.settings),
     effective: {
       teamCount: effectiveTeamCount(state),
