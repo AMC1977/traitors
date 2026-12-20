@@ -66,7 +66,10 @@ describe('scoring (75-point cases)', () => {
     g.answer(a1, true);
     g.answer(a2, true);
     g.answer(a3, true);
-    expect(g.tryAct(a4, { type: 'answer', questionIndex: 4, option: 0 }).ok).toBe(false);
+    // MODIFICATIONS 3: a juror may answer, for their own jury score only; it never counts for the team.
+    expect(g.tryAct(a4, { type: 'answer', questionIndex: 4, option: g.correct(4) }).ok).toBe(true);
+    g.act(a4, { type: 'answer', questionIndex: 4, option: g.correct(4) });
+    expect(g.s.answers.find((a) => a.playerId === g.pid(a4) && a.questionIndex === 4)!.jury).toBe(true);
     g.next();
     const r4 = g.s.questionResults.find((r) => r.questionIndex === 4)!.teams[0];
     expect(r4.correct).toBe(3);

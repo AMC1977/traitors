@@ -4,6 +4,7 @@ import { addLog, bail, maxPicks } from './util';
 import { partyOf, recordGuessValue } from './tiebreak';
 import { splitStealPartyOf } from './splitsteal';
 import type { SplitStealChoice } from '@/lib/types';
+import { NOBODY } from '@/lib/types';
 
 /** Outcome of recording one input. 'stale' = older than the stored input for the slot (ignored). */
 export type RecordResult = 'changed' | 'unchanged' | 'stale';
@@ -54,7 +55,9 @@ export function recordAnswer(s: GameState, p: Player, i: number, option: OptionI
     if (passed || (ph?.phase === 'QUESTION_ANSWER' && ph.questionIndex === i)) bail('too_late', 'Answers for that question are closed');
     bail('wrong_phase', 'Answers are not open');
   }
-  if (p.status !== 'active') bail('not_allowed', 'You cannot answer');
+  // Jurors keep answering for their own score (MODIFICATIONS 3); it never counts for the team.
+  const jury = p.status === 'banished';
+  if (p.status !== 'active' && !jury) bail('not_allowed', 'You cannot answer');
   if (!windowOpen(ph, at)) bail('too_late', 'Answers for that question are closed');
   const pq = s.playQuestions![i];
   const correct = option === pq.correctIndex;
@@ -70,9 +73,9 @@ export function recordAnswer(s: GameState, p: Player, i: number, option: OptionI
     if (deviceId) existing.deviceId = deviceId;
     else delete existing.deviceId;
   } else {
-    s.answers.push({ playerId: p.id, questionIndex: i, option, at, correct, ...(seq ? { seq } : {}), ...(deviceId ? { deviceId } : {}) });
+    s.answers.push({ playerId: p.id, questionIndex: i, option, at, correct, ...(seq ? { seq } : {}), ...(deviceId ? { deviceId } : {}), ...(jury ? { jury: true } : {}) });
   }
-  addLog(s, at, 'answer', actor, { playerId: p.id, question: i, option });
+  addLog(s, at, 'answer', actor, { playerId: p.id, question: i, option, jury });
   return 'changed';
 }
 
@@ -149,7 +152,7 @@ export function recordJuryPicks(s: GameState, p: Player, suspectIds: string[], a
     const target = s.players.find((x) => x.id === id);
     if (!target || target.status !== 'active' || id === p.id) bail('validation', 'You can only pick living players');
   }
-  const limit = maxPicks(s);
+  const limit = maxPicks(s, p.id);
   if (suspectIds.length > limit) bail('validation', `You can pick at most ${limit}`);
   const existing = s.juryPicks.find((j) => j.juryPlayerId === p.id);
   if (existing && isStale({ seq: existing.seq, at: existing.updatedAt, deviceId: existing.deviceId }, seq, at, deviceId)) return 'stale';
@@ -220,5 +223,50 @@ export function recordSplitStealChoice(s: GameState, p: Player, choice: SplitSte
     ss.picks.push({ playerId: p.id, choice, at, ...(seq ? { seq } : {}), ...(deviceId ? { deviceId } : {}) });
   }
   addLog(s, at, 'split_steal_choice', actor, { playerId: p.id, choice });
+  return 'changed';
+}
+
+/** The round table a juror can currently predict, or null (MODIFICATIONS 3). */
+export function predictionTable(s: GameState, p: Player): TableNo | null {
+  const ph = s.phase;
+  if (s.status !== 'in_game' || !ph || p.status !== 'banished') return null;
+  const t = ph.table;
+  if (t == null || t <= (p.banishedAtTable ?? 0)) return null;
+  const rec = s.tables.find((r) => r.table === t);
+  if (!rec?.held) return null;
+  // Open through the discussion (and, for the final vote, the end-or-banish choice) until the main vote closes.
+  const open = ph.phase === 'TABLE_DISCUSS' || ph.phase === 'FINAL_DECISION' || ph.phase === 'FINAL_DECISION_REVEAL' || ph.phase === 'TABLE_VOTE';
+  if (!open || rec.teams.every((tt) => tt.mainTally != null)) return null;
+  if (ph.phase === 'FINAL_DECISION_REVEAL' && !rec.teams.some((tt) => tt.voting)) return null;
+  return t;
+}
+
+/** Who a juror may name: any living player, or nobody. */
+export function predictionOptions(s: GameState): VoteTarget[] {
+  return [...s.players.filter((x) => x.status === 'active').map((x) => x.id), NOBODY];
+}
+
+export function recordPrediction(s: GameState, p: Player, table: TableNo, target: VoteTarget, at: Ms, actor: Actor, seq = 0, deviceId: string | null = null): RecordResult {
+  if (p.status !== 'banished') bail('not_allowed', 'Only the jury makes predictions');
+  const open = predictionTable(s, p);
+  if (open == null) bail('wrong_phase', 'Predictions are not open');
+  if (table !== open) bail('too_late', 'That round table has closed');
+  if (s.phase!.phase === 'TABLE_VOTE' && !windowOpen(s.phase, at)) bail('too_late', 'Predictions are closed');
+  if (!predictionOptions(s).includes(target)) bail('validation', 'Pick a living player or nobody');
+  const list = (s.juryPredictions = s.juryPredictions ?? []);
+  const existing = list.find((x) => x.juryPlayerId === p.id && x.table === table);
+  if (isStale(existing, seq, at, deviceId)) return 'stale';
+  if (existing) {
+    if (existing.target === target && existing.at === at && (existing.seq ?? 0) === seq) return 'unchanged';
+    existing.target = target;
+    existing.at = at;
+    if (seq) existing.seq = seq;
+    else delete existing.seq;
+    if (deviceId) existing.deviceId = deviceId;
+    else delete existing.deviceId;
+  } else {
+    list.push({ juryPlayerId: p.id, table, target, at, ...(seq ? { seq } : {}), ...(deviceId ? { deviceId } : {}) });
+  }
+  addLog(s, at, 'jury_predict', actor, { playerId: p.id, table });
   return 'changed';
 }

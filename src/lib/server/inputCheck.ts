@@ -40,6 +40,10 @@ export function inputCounted(s: GameState, input: PendingInput): boolean {
       const r = s.tiebreak?.guesses.find((x) => x.playerId === input.playerId);
       return kept(r, r?.value === a.value);
     }
+    case 'jury_predict': {
+      const r = (s.juryPredictions ?? []).find((x) => x.juryPlayerId === input.playerId && x.table === a.table);
+      return kept(r, r?.target === a.target);
+    }
     default:
       return false;
   }
@@ -84,6 +88,8 @@ export function slotFilled(s: GameState, input: PendingInput): boolean {
       return !!s.splitSteal?.picks.some((x) => x.playerId === input.playerId);
     case 'tiebreak_guess':
       return !!s.tiebreak?.guesses.some((x) => x.playerId === input.playerId);
+    case 'jury_predict':
+      return (s.juryPredictions ?? []).some((x) => x.juryPlayerId === input.playerId && x.table === a.table);
     default:
       return false;
   }

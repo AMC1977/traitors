@@ -35,8 +35,7 @@ import {
   recordSplitStealChoice,
   recordTiebreakGuess,
   recordVote,
-  type RecordResult,
-} from './playerActions';
+  type RecordResult, recordPrediction } from './playerActions';
 import { runTick, tick } from './tick';
 import { addLog, bail, clone, EngineError } from './util';
 
@@ -59,6 +58,8 @@ export function inputSlot(action: PlayerAction): { kind: PendingInputKind; key: 
       return { kind: 'tiebreak', key: 'tiebreak' };
     case 'jury_picks':
       return { kind: 'jury', key: 'jury' };
+    case 'jury_predict':
+      return { kind: 'predict', key: `p${action.table}` };
     default:
       return bail('bad_request', 'Unknown action');
   }
@@ -95,6 +96,9 @@ export function applyAction(s: GameState, p: Player, action: PlayerAction, at: M
       break;
     case 'split_steal_choice':
       r = recordSplitStealChoice(s, p, action.choice, at, actor, seq, deviceId);
+      break;
+    case 'jury_predict':
+      r = recordPrediction(s, p, action.table, action.target, at, actor, seq, deviceId);
       break;
     default:
       return bail('bad_request', 'Unknown action');

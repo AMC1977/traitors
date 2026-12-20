@@ -210,7 +210,10 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
         key: 'setup:publish',
         level: 'steady',
         text: 'At the party, open the lobby',
-        sub: 'Traitor briefings with answers disappear from phones when you do.',
+        sub:
+          view.settings.briefingMode === 'eyes_down'
+            ? 'Phones switch from the rules to the game. Roles are drawn when you press Start.'
+            : 'Traitor briefings with answers disappear from phones when you do.',
         buttons: onGoSetup ? [{ label: 'Go there', onClick: () => onGoSetup('publish') }] : [],
       };
     }

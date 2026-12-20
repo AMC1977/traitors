@@ -55,8 +55,9 @@ export async function POST(req: Request): Promise<Response> {
     } else {
       const name = requireString(body, 'name', { max: 60 });
       let questions: Question[] | undefined;
-      const setId = body.questionSetId;
-      if (typeof setId === 'string' && setId) {
+      // No set chosen: start with the starter bank, so auto-fill has something to work with.
+      const setId = typeof body.questionSetId === 'string' && body.questionSetId ? body.questionSetId : 'starter';
+      if (setId) {
         const set = await findQuestionSet(store, setId);
         if (!set) throw new ApiFailure('not_found', 'Question set not found.');
         questions = set.questions;

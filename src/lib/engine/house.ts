@@ -18,14 +18,16 @@ import type {
   Rng,
   TeamFinale,
 } from '@/lib/types';
-import { FAMILY_SAFE, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
+import { CHRISTMAS, FAMILY_SAFE, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { STARTER_QUESTIONS } from '@/lib/questions/starter';
 import { DEMO_QUESTIONS } from '@/lib/questions/demo';
 import { computeDetective } from './finale';
+import { computeAwards } from './awards';
 import { cmp, display, div, ZERO } from './fraction';
 import { HOUSE_MAX_PLAYERS, HOUSE_MIN_PLAYERS, houseTraitorCount } from './defaults';
 import { hash32, randInt, shuffle } from './rng';
 import { addPlayer, questionProblem } from './setup';
+import { MAX_YEAR_QUESTIONS, questionKind, yearRuleBroken } from './questionKinds';
 import { addLog, bail, bump, clone, EngineError, fail, isHouse, normName, ok, playerById, validName } from './util';
 
 export const SEALED_PREFIX = 'sealed_';
@@ -131,11 +133,12 @@ const DEMO_IDS = new Set(DEMO_QUESTIONS.map((q) => q.id));
 /**
  * 11 questions for a blind draw, in slot order: rounds 1 and 2 get 1 knowable + 3 unknowable
  * (random order), round 3 gets 3 unknowable. Least recently used first (never used before
- * anything used), ties at random. Family-safe only when asked, unless fewer than 11 qualify.
+ * anything used), ties at random. Family-safe only when asked, and without Christmas questions
+ * when asked, unless fewer than 11 qualify.
  */
 export function blindDraw(
   bank: readonly Question[],
-  opts: { familySafeOnly: boolean; usage: Record<string, Ms> },
+  opts: { familySafeOnly: boolean; christmas?: boolean; usage: Record<string, Ms> },
   rng: Rng,
 ): Question[] {
   let pool = bank.filter((q) => !DEMO_IDS.has(q.id) && questionProblem(q) == null);
@@ -143,22 +146,46 @@ export function blindDraw(
     const safe = pool.filter((q) => q.themes.includes(FAMILY_SAFE));
     if (safe.length >= SLOT_COUNT) pool = safe;
   }
+  if (opts.christmas === false) {
+    const plain = pool.filter((q) => !q.themes.includes(CHRISTMAS));
+    if (plain.length >= SLOT_COUNT) pool = plain;
+  }
   // Random tie-break first, then a stable sort by last use (never used = -1).
   const ordered = shuffle(pool, rng).sort((a, b) => (opts.usage[a.id] ?? -1) - (opts.usage[b.id] ?? -1));
-  const knowable = ordered.filter((q) => q.tag === 'knowable');
-  const unknowable = ordered.filter((q) => q.tag === 'unknowable');
+  // MODIFICATIONS 5: at most three year questions in the draw.
+  let years = 0;
+  const capped = ordered.filter((q) => {
+    if (questionKind(q) !== 'year') return true;
+    years += 1;
+    return years <= MAX_YEAR_QUESTIONS;
+  });
+  const knowable = capped.filter((q) => q.tag === 'knowable');
+  const unknowable = capped.filter((q) => q.tag === 'unknowable');
   const k = knowable.slice(0, 2);
   const u = unknowable.slice(0, 9);
   // Top up from whatever is left when one tag runs short.
   const used = new Set([...k, ...u].map((q) => q.id));
-  const rest = ordered.filter((q) => !used.has(q.id));
+  const rest = capped.filter((q) => !used.has(q.id));
   while (k.length < 2 && rest.length > 0) k.push(rest.shift()!);
   while (u.length < 9 && rest.length > 0) u.push(rest.shift()!);
   if (k.length < 2 || u.length < 9) bail('validation', 'The question bank is too small for a blind draw');
-  const r1 = shuffle([k[0], u[0], u[1], u[2]], rng);
-  const r2 = shuffle([k[1], u[3], u[4], u[5]], rng);
-  const r3 = [u[6], u[7], u[8]];
-  return [...r1, ...r2, ...r3];
+  // At most one year question per round, then shuffle within rounds until none sit side by side.
+  const uYears = u.filter((q) => questionKind(q) === 'year');
+  const uOther = u.filter((q) => questionKind(q) !== 'year');
+  const roundU = [3, 3, 3].map((n) => {
+    const picked: Question[] = [];
+    if (uYears.length > 0) picked.push(uYears.shift()!);
+    while (picked.length < n && uOther.length > 0) picked.push(uOther.shift()!);
+    while (picked.length < n && uYears.length > 0) picked.push(uYears.shift()!);
+    return picked;
+  });
+  let best: Question[] = [];
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const order = [...shuffle([k[0], ...roundU[0]], rng), ...shuffle([k[1], ...roundU[1]], rng), ...shuffle(roundU[2], rng)];
+    best = order;
+    if (!yearRuleBroken(order)) break;
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +245,11 @@ function fillQuestions(s: GameState, ctx: EngineCtx, opts: HouseStartOpts | unde
     if (problems.length > 0) bail('validation', `Sealed set: ${problems.join(' ')}`);
   } else {
     s.questionPool = clone(
-      blindDraw(STARTER_QUESTIONS, { familySafeOnly: s.settings.familySafeOnly !== false, usage: opts?.questionUsage ?? {} }, ctx.rng),
+      blindDraw(STARTER_QUESTIONS, {
+          familySafeOnly: s.settings.familySafeOnly !== false,
+          christmas: s.settings.christmasQuestions !== false,
+          usage: opts?.questionUsage ?? {},
+        }, ctx.rng),
     );
   }
   s.slots = Array.from({ length: SLOT_COUNT }, (_, i) => s.questionPool[i]?.id ?? null);
@@ -370,6 +401,7 @@ export function buildHouseFinaleBeats(s: GameState): FinaleBeat[] {
     { kind: 'TARGET', teamId: null, units: 2 },
     ...order.map((id) => ({ kind: 'PLAYER_ROLE' as const, teamId: null, playerId: id, units: 1 })),
     { kind: 'WINNER', teamId: null, units: 1 },
+    { kind: 'AWARDS', teamId: null, units: 1 },
     { kind: 'DETECTIVE', teamId: null, units: 1 },
   ];
 }
@@ -425,5 +457,5 @@ export function computeHouseResults(s: GameState, at: Ms): FinalResults {
     winnerIds,
     revealOrder: houseRevealOrder(s),
   };
-  return { computedAt: at, house, teams, leaderboard: [], detective: computeDetective(s), players, decidedBy: null };
+  return { computedAt: at, awards: computeAwards(s), house, teams, leaderboard: [], detective: computeDetective(s), players, decidedBy: null };
 }

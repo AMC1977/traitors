@@ -1,6 +1,7 @@
 'use client';
 
-import type { NextUpTarget, PlayerView } from '@/lib/types';
+import type { NextUpTarget, PlayerView, RoleCheck } from '@/lib/types';
+import { RoleCheckHold } from './RoleScreen';
 import { RulesView } from '@/components/rules/RulesView';
 import { useRules } from '@/components/rules/useRules';
 import styles from './play.module.css';
@@ -137,7 +138,17 @@ export function ListenScreen({ traitorCount }: { traitorCount: number }) {
   );
 }
 
-export function NextUpScreen({ target, label, house = false }: { target: NextUpTarget; label: string; house?: boolean }) {
+export function NextUpScreen({
+  target,
+  label,
+  house = false,
+  roleCheck = null,
+}: {
+  target: NextUpTarget;
+  label: string;
+  house?: boolean;
+  roleCheck?: RoleCheck | null;
+}) {
   const hint =
     house && target.kind === 'table'
       ? target.table === 3
@@ -157,6 +168,7 @@ export function NextUpScreen({ target, label, house = false }: { target: NextUpT
   return (
     <Centre kicker="Next up" title={label}>
       <p className={styles.muted}>{hint}</p>
+      {roleCheck && <RoleCheckHold check={roleCheck} />}
     </Centre>
   );
 }

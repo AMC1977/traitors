@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { AnswerSpread, PublicHouseResult, PublicLeaderboardEntry, PublicTeam, Role, ScreenStage, ScreenView } from '@/lib/types';
+import type { AnswerSpread, PublicAwards, PublicHouseResult, PublicLeaderboardEntry, PublicTeam, Role, ScreenStage, ScreenView } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
@@ -91,7 +91,7 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
       if (st.beat === 'VERDICT' && cur) sound = cur.traitorNames && cur.traitorNames.length > 0 ? 'traitor' : 'faithful';
       if (st.beat === 'POT' && cur) sound = cur.heldBy && cur.heldBy !== 'team' ? 'steal' : 'reveal';
       if (st.beat === 'WINNER') sound = 'fanfare';
-      if (st.beat === 'DETECTIVE') sound = 'reveal';
+      if (st.beat === 'DETECTIVE' || st.beat === 'AWARDS') sound = 'reveal';
       if (st.beat === 'LEADERBOARD') sound = 'card';
       return { key: `fi:${st.beat}:${st.currentTeamId ?? ''}`, sound };
     }
@@ -124,7 +124,7 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
       // PLAYER_ROLE: the role sound plays when the card turns (HouseRoleCard), not here.
       if (st.beat === 'PLAYER_ROLE') sound = 'card';
       if (st.beat === 'WINNER') sound = st.outcome === 'traitors' ? 'steal' : st.outcome === 'faithful' ? 'fanfare' : 'banish';
-      if (st.beat === 'DETECTIVE') sound = 'reveal';
+      if (st.beat === 'DETECTIVE' || st.beat === 'AWARDS') sound = 'reveal';
       return { key: `hf:${st.beat}:${cur?.name ?? ''}`, sound };
     }
     default:
@@ -183,8 +183,7 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
   const st = v.stage;
   const house = isHouse(v);
   const showStrip =
-    ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp'].includes(st.type) ||
-    (house && st.type === 'eyesDown');
+    ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp', 'eyesDown'].includes(st.type);
   const timed = !!v.timer && (v.timer.endsAt != null || v.timer.paused);
   const urgent = remaining != null && remaining <= 5000 && (st.type === 'question' || st.type === 'tableVote' || st.type === 'finalDecision');
 
@@ -386,6 +385,7 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
         <div className={s.enter} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           <div className={s.kicker}>Final results</div>
           <Leaderboard entries={st.leaderboard} showWinner />
+          {st.awards !== undefined && <AwardCards awards={st.awards} compact />}
           <Detective d={st.detective} />
         </div>
       );
@@ -700,6 +700,9 @@ function TableReveal({ v, st }: { v: ScreenView; st: Stage<'tableReveal'> }) {
               {t.role && (
                 <div className={t.role === 'traitor' ? s.roleTraitor : s.roleFaithful}>{t.role === 'traitor' ? 'A traitor' : 'Faithful'}</div>
               )}
+              {t.role && t.catchBonus != null && t.catchBonus > 0 && (
+                <div className={s.catchBonus}>+{fmt(t.catchBonus)} for catching a traitor</div>
+              )}
             </div>
           );
         })}
@@ -782,9 +785,8 @@ function Leaderboard({ entries, showWinner }: { entries: PublicLeaderboardEntry[
             {e.label}
             <small>{e.kind === 'traitor' ? 'Traitor, took the pot' : e.memberNames.join(', ')}</small>
           </span>
-          <span className={s.lbPoints}>
-            <CountUp from={0} value={e.display} delayMs={(entries.length - 1 - i) * 350} />
-          </span>
+          {/* Final totals, shown as they are: a count-up from 0 would briefly rank the winner below the runner-up. */}
+          <span className={s.lbPoints}>{e.display}</span>
         </div>
       ))}
     </div>
@@ -816,6 +818,14 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
         <div className={s.kicker}>The finale</div>
         <h1 className={s.titleGold}>Is there a traitor among you?</h1>
         <div className={s.sub}>Team by team, the truth comes out.</div>
+      </div>
+    );
+  }
+  if (st.beat === 'AWARDS') {
+    return (
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <div className={s.kicker}>The awards</div>
+        <AwardCards awards={st.awards ?? null} />
       </div>
     );
   }
@@ -889,6 +899,46 @@ function Finale({ v, st }: { v: ScreenView; st: Stage<'finale'> }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** End-of-game awards (MODIFICATIONS 8): three titled cards. `compact` for the final results page. */
+function AwardCards({ awards, house = false, compact = false }: { awards: PublicAwards | null; house?: boolean; compact?: boolean }) {
+  const cards = [
+    { key: 'mostCorrect', title: 'Most correct answers', sub: null, award: awards?.mostCorrect ?? null, what: (n: number) => plural(n, 'right answer', 'right answers') },
+    {
+      key: 'loneCorrect',
+      title: 'Best lone answers',
+      sub: house ? 'The only one at the table to get it right' : 'The only one on their team to get it right',
+      award: awards?.loneCorrect ?? null,
+      what: (n: number) => plural(n, 'time', 'times'),
+    },
+    { key: 'mostVotedInnocent', title: 'Most-suspected innocent', sub: null, award: awards?.mostVotedInnocent ?? null, what: (n: number) => plural(n, 'vote', 'votes') },
+  ];
+  if (cards.every((c) => !c.award)) {
+    return <div className={`${s.detective} ${s.enter}`}>No awards this time.</div>;
+  }
+  return (
+    <div className={compact ? s.awardsCompact : s.awards}>
+      {cards.map((c, i) => (
+        <div key={c.key} className={`${s.awardCard} ${s.enter}`} style={{ animationDelay: compact ? undefined : `${0.2 + i * 0.5}s` }}>
+          <div className={s.awardTitle}>{c.title}</div>
+          {c.sub && !compact && <div className={s.awardSub}>{c.sub}</div>}
+          {c.award ? (
+            <>
+              <div className={s.awardNames}>{andList(c.award.names)}</div>
+              <div className={s.awardValue}>{c.what(c.award.value)}</div>
+            </>
+          ) : (
+            <div className={s.awardValue}>Nobody this time</div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -1388,6 +1438,7 @@ function HouseTableReveal({ st }: { st: Stage<'tableReveal'> }) {
             ))}
           {t.banishedName && t.nameShown && !t.role && st.beat === 'PAUSE' && <div className={s.suspense}>{t.banishedName} was…</div>}
           {t.role && <div className={t.role === 'traitor' ? s.roleTraitor : s.roleFaithful}>{t.role === 'traitor' ? 'A traitor' : 'Faithful'}</div>}
+          {t.role && t.catchBonus != null && t.catchBonus > 0 && <div className={s.catchBonus}>+{fmt(t.catchBonus)} for catching a traitor</div>}
         </div>
       </div>
     </div>
@@ -1574,6 +1625,15 @@ function HouseFinale({ v, st }: { v: ScreenView; st: Stage<'houseFinale'> }) {
     );
   }
 
+  if (st.beat === 'AWARDS') {
+    return (
+      <div style={col}>
+        <div className={s.kicker}>{partyName}: the awards</div>
+        <AwardCards awards={st.awards ?? null} house />
+      </div>
+    );
+  }
+
   // WINNER and DETECTIVE (and anything after).
   return (
     <div style={col}>
@@ -1602,6 +1662,7 @@ function HouseEnded({ v, st, house }: { v: ScreenView; st: Stage<'ended'>; house
       <HouseRolesRow
         players={house.roles.map((r) => ({ name: r.name, role: r.role, dim: r.status !== 'active', note: statusNote(r.status) }))}
       />
+      {st.awards !== undefined && <AwardCards awards={st.awards} house compact />}
       <Detective d={st.detective} house />
     </div>
   );

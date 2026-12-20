@@ -48,7 +48,7 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
     case 'role':
       return <RoleScreen role={s.role} howToWin={s.howToWin} confirmed={s.confirmed} replacementBriefing={s.replacementBriefing} act={act} />;
     case 'nextUp':
-      return <NextUpScreen target={s.target} label={s.label} house={house} />;
+      return <NextUpScreen target={s.target} label={s.label} house={house} roleCheck={s.roleCheck ?? null} />;
     case 'question':
       return <QuestionScreen q={s} act={act} />;
     case 'questionResult':

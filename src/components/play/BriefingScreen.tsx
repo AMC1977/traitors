@@ -21,16 +21,24 @@ export function BriefingScreen({ view, b }: { view: PlayerView; b: BriefingData 
           <strong style={{ color: b.teamColour }}>{b.teamName}</strong>
           {b.teammates.length > 0 ? ` with ${b.teammates.join(', ')}.` : '.'}
         </p>
-        <p className={styles.big} style={{ marginTop: 16 }}>
-          {b.role === 'traitor' ? 'You are a traitor.' : 'You are faithful.'}
-        </p>
-        <p className={styles.text} style={{ marginTop: 8 }}>
-          {b.role === 'traitor'
-            ? 'Below are all 11 questions with the right answers. Learn them before the party. Your phone will give you no help during the game, and these answers disappear when the lobby opens.'
-            : 'Score well, and find your traitor before the end.'}
-        </p>
+        {b.role === null ? (
+          <p className={styles.text} style={{ marginTop: 16 }}>
+            Your role is drawn when the game starts. Traitors see the answers during a short eyes down before each round.
+          </p>
+        ) : (
+          <>
+            <p className={styles.big} style={{ marginTop: 16 }}>
+              {b.role === 'traitor' ? 'You are a traitor.' : 'You are faithful.'}
+            </p>
+            <p className={styles.text} style={{ marginTop: 8 }}>
+              {b.role === 'traitor'
+                ? 'Below are all 11 questions with the right answers. Learn them before the party. Your phone will give you no help during the game, and these answers disappear when the lobby opens.'
+                : 'Score well, and find your traitor before the end.'}
+            </p>
+          </>
+        )}
         <p className={styles.muted} style={{ marginTop: 8 }}>
-          There {traitors === 1 ? 'is 1 traitor' : `are ${traitors} traitors`} in this game. Nobody knows who the others are.
+          There {traitors === 1 ? 'is 1 traitor' : `are ${traitors} traitors`} in this game. {b.role === null ? 'Nobody will know who they are.' : 'Nobody knows who the others are.'}
         </p>
       </div>
       <a className={styles.link} href={`/rules/${encodeURIComponent(view.joinCode)}`}>

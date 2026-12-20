@@ -14,6 +14,7 @@ import {
   tick,
 } from '@/lib/engine';
 import { computeHouseResults, drawHouseTraitors } from '@/lib/engine/house';
+import { questionKind, yearRuleBroken } from '@/lib/engine/questionKinds';
 import { STARTER_QUESTIONS } from '@/lib/questions/starter';
 import { DEMO_QUESTIONS } from '@/lib/questions/demo';
 import { mulberry32 } from '@/lib/engine/rng';
@@ -179,7 +180,9 @@ describe('house party: blind draw', () => {
   it('falls back to the least recently used when everything has been used', () => {
     const all = STARTER_QUESTIONS.filter((q) => q.themes.includes(FAMILY_SAFE));
     const u = usage(all, T0 + 10);
-    const old = all.filter((q) => q.tag === 'unknowable').slice(0, 9).concat(all.filter((q) => q.tag === 'knowable').slice(0, 2));
+    // Oldest: questions that also satisfy the year rule (MODIFICATIONS 5), so the draw can take them all.
+    const notYear = (q: Question) => questionKind(q) !== 'year';
+    const old = all.filter((q) => q.tag === 'unknowable' && notYear(q)).slice(0, 9).concat(all.filter((q) => q.tag === 'knowable' && notYear(q)).slice(0, 2));
     for (const q of old) u[q.id] = T0;
     const qs = blindDraw(STARTER_QUESTIONS, { familySafeOnly: true, usage: u }, mulberry32(2));
     expect(new Set(qs.map((q) => q.id))).toEqual(new Set(old.map((q) => q.id)));
@@ -459,5 +462,59 @@ describe('house party: a real phone in a rehearsal (iPhone checklist)', () => {
     for (let i = 0; i < 2000 && s.status !== 'ended'; i++) s = tick(s, (now += 1000), rng);
     expect(s.status).toBe('ended');
     expect((now - T0) / 60000).toBeLessThan(15);
+  });
+});
+
+describe('rules text for forced draws (MODIFICATIONS 7)', () => {
+  it('says every team has one when two teams of four share two traitors, and keeps "might have none" otherwise', async () => {
+    const { renderRules, rulesNumbers, defaultRulesFor } = await import('@/lib/rules');
+    const { publishedSession, makeCtx: mk } = await import('./engine-helpers');
+    const text = (s: GameState) => JSON.stringify(renderRules(defaultRulesFor(s), rulesNumbers(s)));
+    const eight = publishedSession(8, mk(1));
+    expect(text(eight)).toContain('every team has exactly one');
+    expect(text(eight)).not.toContain('might have none');
+    // 12 players is forced too (three teams of four, three traitors); 14 is not (5, 5, 4 with three).
+    expect(text(publishedSession(12, mk(2)))).toContain('every team has exactly one');
+    expect(text(publishedSession(14, mk(2)))).toContain('might have none');
+    expect(JSON.stringify(renderRules(defaultRulesFor(null), rulesNumbers(null)))).toContain('might have none');
+  });
+});
+
+describe('question mix (MODIFICATIONS 5)', () => {
+  it('reads question kinds from the wording', () => {
+    expect(questionKind({ text: 'In which year was the first Paddington Bear book published?' })).toBe('year');
+    expect(questionKind({ text: 'How many moons does Mars have?' })).toBe('number');
+    expect(questionKind({ text: 'Roughly how far away is the Moon from the Earth?' })).toBe('number');
+    expect(questionKind({ text: 'Which of these is true, botanically speaking?' })).toBe('fact');
+    expect(questionKind({ text: 'Who wrote the first Harry Potter book?' })).toBe('person');
+  });
+
+  it('auto-fill and blind draws never use more than three year questions or put two in a row', async () => {
+    const { createSession, applyHostAction } = await import('@/lib/engine');
+    const { STARTER_QUESTIONS: bank } = await import('@/lib/questions/starter');
+    for (let seed = 1; seed <= 30; seed++) {
+      const ctx = makeCtx(seed);
+      // A pool ordered year-first, the worst case for a greedy fill.
+      const pool = [...bank].sort((a, b) => Number(questionKind(b) === 'year') - Number(questionKind(a) === 'year'));
+      let s = createSession({ name: 'Mix', questions: pool }, ctx);
+      const r = applyHostAction(s, { type: 'auto_fill_slots' }, ctx);
+      if (!r.ok) throw new Error(r.message);
+      s = r.state;
+      const byId = new Map(s.questionPool.map((q) => [q.id, q]));
+      const slotted = s.slots.map((id) => (id ? byId.get(id)! : null));
+      expect(slotted.every(Boolean)).toBe(true);
+      expect(yearRuleBroken(slotted)).toBe(false);
+      const kinds = new Set(slotted.map((q) => questionKind(q!)));
+      expect(kinds.size).toBeGreaterThanOrEqual(3);
+      const draw = blindDraw(bank, { familySafeOnly: true, usage: {} }, mulberry32(seed));
+      expect(yearRuleBroken(draw)).toBe(false);
+    }
+  });
+
+  it('auto-fill on an empty pool says so', () => {
+    const ctx = makeCtx(1);
+    const s = createSession({ name: 'Empty' }, ctx);
+    const r = applyHostAction(s, { type: 'auto_fill_slots' }, ctx);
+    expect(r.ok === false && r.message).toMatch(/no questions to choose from/);
   });
 });

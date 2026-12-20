@@ -265,6 +265,11 @@ export function VerdictScreen({ v, house = false }: { v: VerdictData; house?: bo
               : 'Their role is next…'}
           </p>
         )}
+        {res.banishedRole && res.catchBonus != null && res.catchBonus > 0 && (
+          <p className={styles.text} style={{ fontWeight: 800, color: 'var(--good)' }}>
+            +{res.catchBonus} points for catching a traitor
+          </p>
+        )}
       </div>
       <div>
         <p className={styles.kicker} style={{ marginBottom: 8 }}>

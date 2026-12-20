@@ -5,6 +5,7 @@ import type { GameState, Ms, RoundNo, ScreenStage, ScreenView } from '@/lib/type
 import { NOBODY, SLOT_ROUNDS } from '@/lib/types';
 import { defaultRulesFor, renderRules, rulesNumbers } from '@/lib/rules';
 import { display } from '../fraction';
+import { publicAwards } from '../awards';
 import { nextUpLabel } from '../phases';
 import { isRevoting, shownTally, tableRecord } from '../votes';
 import {
@@ -175,6 +176,7 @@ function stageOf(state: GameState): ScreenStage {
           const p = state.players.find((x) => x.id === (tt.outcome as { playerId: string }).playerId);
           const role = p ? publicRole(p) : null;
           if (role) entry.role = role;
+          if (tt.catchBonus) entry.catchBonus = tt.catchBonus;
         }
         teams.push(entry);
       }
@@ -236,6 +238,7 @@ function stageOf(state: GameState): ScreenStage {
         leaderboard: reached(bi, beatIndexOf(beats, 'LEADERBOARD', null)) ? publicLeaderboard(state) : null,
         showWinner: reached(bi, beatIndexOf(beats, 'WINNER', null)),
         detective: reached(bi, beatIndexOf(beats, 'DETECTIVE', null)) ? publicDetective(state) : null,
+        awards: reached(bi, beatIndexOf(beats, 'AWARDS', null)) ? publicAwards(state, state.finalResults?.awards) : null,
       };
     }
     case 'TIEBREAK_QUESTION': {
@@ -314,8 +317,8 @@ function stageOf(state: GameState): ScreenStage {
     }
     case 'ENDED':
       return isHouseState(state)
-        ? { type: 'ended', leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state) }
-        : { type: 'ended', leaderboard: publicLeaderboard(state), detective: publicDetective(state) };
+        ? { type: 'ended', leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state), awards: publicAwards(state, state.finalResults?.awards) }
+        : { type: 'ended', leaderboard: publicLeaderboard(state), detective: publicDetective(state), awards: publicAwards(state, state.finalResults?.awards) };
   }
 }
 
@@ -345,6 +348,7 @@ function houseFinaleStage(state: GameState): ScreenStage {
     outcome: winnerShown && h ? h.outcome : null,
     winnerNames: winnerShown && h ? h.winnerIds.map((id) => state.players.find((p) => p.id === id)?.name ?? '').filter(Boolean) : null,
     detective: reached(bi, at('DETECTIVE')) ? publicDetective(state) : null,
+    awards: reached(bi, at('AWARDS')) ? publicAwards(state, state.finalResults?.awards) : null,
   };
 }
 

@@ -9,7 +9,7 @@ import styles from './play.module.css';
 type EyesDownData = Extract<PlayerScreen, { type: 'eyesDown' }>;
 
 /**
- * EYES_DOWN (house). One component for every role: the questions, their options and a
+ * EYES_DOWN (house parties, and team parties with briefingMode 'eyes_down'). One component for every role: the questions, their options and a
  * "hold to study" control. Marks (traitors only) show as a small green tick beside the
  * correct option, only while the control is held. Every option reserves the tick's space,
  * so faithful and traitor phones look the same, and a held faithful phone shows no tick.

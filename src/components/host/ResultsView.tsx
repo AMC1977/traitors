@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import type { OkResponse, TallyEntry } from '@/lib/types';
+import type { Awards, OkResponse, TallyEntry } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
-import { nameLookup, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { nameLookup, recruitedIds, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import s from './host.module.css';
 
 function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
@@ -16,6 +16,43 @@ function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
     .join(', ');
 }
 
+const AWARD_ROWS: { key: keyof Awards; title: string; help: string; unit: (n: number) => string }[] = [
+  { key: 'mostCorrect', title: 'Most correct answers', help: 'Answers given while still in the game.', unit: (n) => (n === 1 ? 'right answer' : 'right answers') },
+  { key: 'loneCorrect', title: 'Best lone answers', help: 'The only one on their team to get it right.', unit: (n) => (n === 1 ? 'time' : 'times') },
+  { key: 'mostVotedInnocent', title: 'Most-suspected innocent', help: 'The faithful player with the most banishment votes.', unit: (n) => (n === 1 ? 'vote' : 'votes') },
+];
+
+/** End-of-game awards (MODIFICATIONS 8), player ids mapped to names. `house` rewords the lone-answer line. */
+export function AwardsCard({ awards, name, house = false }: { awards: Awards | null | undefined; name: (id: string) => string; house?: boolean }) {
+  const any = !!awards && AWARD_ROWS.some((r) => awards[r.key]);
+  return (
+    <div className={s.card}>
+      <h2 className={s.h2}>Awards</h2>
+      {!any ? (
+        <p className={s.muted}>No awards this time.</p>
+      ) : (
+        <table className={s.table}>
+          <tbody>
+            {AWARD_ROWS.map((r) => {
+              const a = awards?.[r.key] ?? null;
+              return (
+                <tr key={r.key}>
+                  <td>
+                    <strong>{r.title}</strong>
+                    <div className={`${s.muted} ${s.small}`}>{house && r.key === 'loneCorrect' ? 'The only one at the table to get it right.' : r.help}</div>
+                  </td>
+                  <td>{a ? a.playerIds.map(name).join(', ') : <span className={s.muted}>Nobody</span>}</td>
+                  <td className={s.small}>{a ? `${a.value} ${r.unit(a.value)}` : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export function ResultsView({ view }: TabProps) {
   const { shown: held, control } = useRoleShown();
   const [err, setErr] = useState<string | null>(null);
@@ -23,6 +60,7 @@ export function ResultsView({ view }: TabProps) {
   const showRoles = ended || held;
   const team = teamLookup(view);
   const name = nameLookup(view);
+  const recruited = recruitedIds(view);
   const fr = view.finalResults;
   const qs = view.playQuestions ?? [];
   const holdOf = new Map((fr?.players ?? []).map((p) => [p.playerId, p]));
@@ -99,24 +137,38 @@ export function ResultsView({ view }: TabProps) {
                 <thead>
                   <tr>
                     <th>Juror</th>
-                    <th>Correct</th>
+                    <th title="Traitor picks that were right">Traitors named</th>
+                    <th title="Banishment predictions that came true">Predictions right</th>
+                    <th>Score</th>
                     <th>Picks</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {fr.detective.scores.map((d) => (
-                    <tr key={d.juryPlayerId}>
-                      <td>{name(d.juryPlayerId)}</td>
-                      <td>{d.correct}</td>
-                      <td>{d.picks}</td>
-                    </tr>
-                  ))}
+                  {fr.detective.scores.map((d) => {
+                    const predicted = d.predictionsCorrect ?? 0;
+                    return (
+                      <tr key={d.juryPlayerId}>
+                        <td>
+                          {name(d.juryPlayerId)}
+                          {fr.detective.winnerId === d.juryPlayerId && <span className={s.badgeGold}>best</span>}
+                        </td>
+                        <td>{d.correct - predicted}</td>
+                        <td>{predicted}</td>
+                        <td>
+                          <strong>{d.correct}</strong>
+                        </td>
+                        <td>{d.picks}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
           </div>
         </div>
       )}
+
+      {fr && <AwardsCard awards={fr.awards} name={name} />}
 
       <SplitStealPanel view={view} />
       <TiebreakPanel view={view} />
@@ -210,6 +262,11 @@ export function ResultsView({ view }: TabProps) {
                       {p.status}
                       {p.banishedAtTable ? ` (table ${p.banishedAtTable})` : ''}
                       {p.replacementTraitor && showRoles ? ', replacement' : ''}
+                      {showRoles && recruited.has(p.id) && (
+                        <span className={s.badge} title="Made a traitor during the game, after every traitor had been caught">
+                          recruited
+                        </span>
+                      )}
                     </td>
                     {qs.map((q) => {
                       const a = answerOf(p.id, q.index);

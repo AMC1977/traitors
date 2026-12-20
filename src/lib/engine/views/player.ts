@@ -15,14 +15,16 @@ import { nextUpLabel, tiebreakPending } from '../phases';
 import { splitStealPending } from '../splitsteal';
 import { effectiveTraitorCount } from '../setup';
 import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
-import { windowOpen } from '../playerActions';
+import { predictionOptions, predictionTable, windowOpen } from '../playerActions';
 import { hostPhoneCoach, safeNextLabel } from '../coach';
+import { playerRecord, publicAwards, recordLine } from '../awards';
 import { houseStartCheck } from '../house';
 import { isConnected } from '../util';
 import {
   aidIndex,
   beatIndexOf,
   briefingQuestions,
+  remainingBriefing,
   ownRole,
   publicDetective,
   publicLeaderboard,
@@ -53,6 +55,8 @@ export const HOW_TO_WIN: Record<Role, string> = {
   traitor: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours.",
 };
 
+export const RECRUIT_HOW_TO_WIN = "Nobody knows, and the other traitors are gone. Survive to the end and your team's pot is yours.";
+
 export const HOUSE_HOW_TO_WIN: Record<Role, string> = {
   faithful: 'You are faithful. Use what the traitors know, get the pot to the target, then find them before the end.',
   traitor: 'You are a traitor. You will see the answers before each round. Get the pot to the target, survive to the end, and it is yours.',
@@ -73,7 +77,9 @@ function houseResult(state: GameState, me: Player, role: Role): PlayerResultPubl
   else if (won) line = `Every traitor was caught. The faithful share the pot of ${holds}. You won!`;
   else if (role === 'traitor') line = 'You were banished, so you hold nothing.';
   else line = 'The pot reached the target, but a traitor survived and took it.';
-  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
+  const record = me.status === 'watcher' ? null : playerRecord(state, me.id);
+  if (record && !won) line += ` ${recordLine(record)}`;
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner, record };
 }
 
 function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic {
@@ -98,7 +104,10 @@ function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic 
   if (tiePending) line += ' You are tied for first: a tie-break question decides it.';
   else if (r?.won) line += ' You won!';
   const won = tiePending ? false : r?.won ?? false;
-  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner };
+  // MODIFICATIONS 9: nobody leaves with just "You hold nothing": add their own record.
+  const record = me.status === 'watcher' ? null : playerRecord(state, me.id);
+  if (record && !won) line += ` ${recordLine(record)}`;
+  return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner, record };
 }
 
 function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
@@ -112,7 +121,8 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
   if (state.status === 'published') {
     return {
       type: 'briefing',
-      role,
+      // Eyes down: roles are drawn on the night, so the briefing has none yet.
+      role: ownRole(state, me.id),
       teamName: team?.name ?? '',
       teamColour: team?.colour ?? '',
       teammates: teammateNames,
@@ -138,8 +148,21 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         confirmed: me.roleConfirmedAt != null,
         replacementBriefing: me.replacementTraitor && role === 'traitor' ? briefingQuestions(state) : null,
       };
-    case 'NEXT_UP':
-      return { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+    case 'NEXT_UP': {
+      const out: Extract<PlayerScreen, { type: 'nextUp' }> = { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+      // Round cards after round tables 1 and 2 (teams): every living player can check their role.
+      const nu = ph.nextUp!;
+      if (!isHouseState(state) && nu.kind === 'round' && nu.round > 1 && me.status === 'active') {
+        const recruited = me.recruitedAt != null && role === 'traitor';
+        out.roleCheck = {
+          role,
+          howToWin: recruited ? RECRUIT_HOW_TO_WIN : HOW_TO_WIN[role],
+          recruited,
+          briefing: recruited && (state.settings.briefingMode ?? 'advance') === 'advance' ? remainingBriefing(state, nu.round) : null,
+        };
+      }
+      return out;
+    }
     case 'EYES_DOWN': {
       const ed = eyesDownQuestions(state);
       const round = ed?.round ?? 1;
@@ -154,7 +177,9 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       const i = ph.questionIndex!;
       const q = state.playQuestions![i];
       const stage = ph.phase === 'QUESTION_DISCUSS' ? 'discuss' : 'answer';
-      const mine = readOnly ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
+      // Jurors keep answering for their own score (MODIFICATIONS 3).
+      const juror = me.status === 'banished';
+      const mine = readOnly && !juror ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
       const out: Extract<PlayerScreen, { type: 'question' }> = {
         type: 'question',
         number: i + 1,
@@ -163,10 +188,11 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         text: q.text,
         options: [q.options[0], q.options[1], q.options[2], q.options[3]],
         stage,
-        canAnswer: stage === 'answer' && !readOnly && windowOpen(ph, now),
+        canAnswer: stage === 'answer' && (!readOnly || juror) && windowOpen(ph, now),
         myAnswer: mine ? mine.option : null,
-        readOnly,
+        readOnly: readOnly && !juror,
       };
+      if (juror) out.juryAnswer = true;
       const aid = aidIndex(state, me.id);
       if (aid !== undefined) out.aidCorrectIndex = aid;
       return out;
@@ -175,7 +201,8 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       const i = ph.questionIndex!;
       const q = state.playQuestions![i];
       const correctIndex = revealedCorrectIndex(state, i)!;
-      const mine = readOnly ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
+      const juror = me.status === 'banished';
+      const mine = readOnly && !juror ? null : state.answers.find((a) => a.playerId === me.id && a.questionIndex === i);
       const res = state.questionResults.find((r) => r.questionIndex === i)?.teams.find((t) => t.teamId === me.teamId);
       return {
         type: 'questionResult',
@@ -186,7 +213,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         correctIndex,
         funFact: q.funFact,
         myAnswer: mine ? mine.option : null,
-        myCorrect: readOnly ? null : mine != null && mine.option === correctIndex,
+        myCorrect: readOnly && !(juror && mine) ? null : mine != null && mine.option === correctIndex,
         readOnly,
         teamCorrect: res?.correct ?? 0,
         teamLiving: res?.living ?? 0,
@@ -257,6 +284,7 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
           banishedRole: banished && reached(bi, beatIndexOf(beats, 'ROLE', me.teamId)) ? publicRole(banished) : null,
           youWereBanished: banishedId === me.id,
         };
+        if (reached(bi, beatIndexOf(beats, 'ROLE', me.teamId)) && tt.catchBonus) result.catchBonus = tt.catchBonus;
       }
       return { type: 'verdict', table: ph.table!, voting, result };
     }
@@ -340,13 +368,21 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
     }
     case 'ENDED':
       if (isHouseState(state)) {
-        return { type: 'ended', myResult: myResult(state, me, role), leaderboard: [], detective: publicDetective(state), house: publicHouseResult(state) };
+        return {
+          type: 'ended',
+          myResult: myResult(state, me, role),
+          leaderboard: [],
+          detective: publicDetective(state),
+          house: publicHouseResult(state),
+          awards: publicAwards(state, state.finalResults?.awards),
+        };
       }
       return {
         type: 'ended',
         myResult: myResult(state, me, role),
         leaderboard: publicLeaderboard(state),
         detective: publicDetective(state),
+        awards: publicAwards(state, state.finalResults?.awards),
       };
   }
 }
@@ -366,13 +402,20 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
     banishedAtTable: me.banishedAtTable ?? 1,
     sharesTeamResult: role === 'faithful',
     canPick,
-    maxPicks: publicMaxPicks(state),
+    maxPicks: publicMaxPicks(state, me.id),
     candidates: state.teams.flatMap((t) =>
       state.players
         .filter((p) => p.teamId === t.id && p.status === 'active' && p.id !== me.id)
         .map((p) => ({ id: p.id, name: p.name, teamId: t.id, teamName: t.name, colour: t.colour })),
     ),
     myPicks: pick ? pick.suspectIds.slice() : [],
+    juryScore: state.answers.filter((a) => a.playerId === me.id && a.jury && a.correct && revealedCorrectIndex(state, a.questionIndex) != null).length,
+    prediction: (() => {
+      const t = predictionTable(state, me);
+      if (t == null) return null;
+      const mine = (state.juryPredictions ?? []).find((x) => x.juryPlayerId === me.id && x.table === t);
+      return { table: t, options: predictionOptions(state).map((o) => ({ target: o, label: voteLabel(state, o) })), myTarget: mine ? mine.target : null };
+    })(),
   };
 }
 

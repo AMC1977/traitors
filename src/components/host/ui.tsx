@@ -130,6 +130,12 @@ export function nameLookup(view: HostView) {
   return (id: string) => (id === 'nobody' ? 'Nobody' : m.get(id) ?? 'Unknown');
 }
 
+/** Players recruited as traitors during play (MODIFICATIONS 2). Empty for a redacted (house) view. */
+export function recruitedIds(view: HostView): Set<string> {
+  if (view.redacted) return new Set();
+  return new Set(view.players.filter((p) => p.recruited && p.role === 'traitor').map((p) => p.id));
+}
+
 export const PHASE_LABEL: Record<Phase, string> = {
   LOBBY: 'Lobby',
   BRIEFING: 'Briefing',

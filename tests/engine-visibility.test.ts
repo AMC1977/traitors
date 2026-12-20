@@ -109,7 +109,8 @@ function strippedPhone(v: PlayerView): unknown {
   const c = structuredClone(v) as unknown as Record<string, unknown>;
   delete c.me;
   const sc = c.screen as Record<string, unknown>;
-  for (const k of ['myAnswer', 'myVote', 'myChoice', 'myCorrect', 'role', 'howToWin', 'replacementBriefing', 'confirmed', 'options']) delete sc[k];
+  // roleCheck (round cards, MODIFICATIONS 2) is the hold-to-see own role: same shape for everyone.
+  for (const k of ['myAnswer', 'myVote', 'myChoice', 'myCorrect', 'role', 'howToWin', 'replacementBriefing', 'confirmed', 'options', 'roleCheck']) delete sc[k];
   if (sc.result && typeof sc.result === 'object') delete (sc.result as Record<string, unknown>).youWereBanished;
   return c;
 }

@@ -147,7 +147,7 @@ function redact(view: HostView, state: GameState, now: Ms): HostView {
     ...view,
     redacted: true,
     // No private links either: opening a player's phone would show their role and eyes-down answers.
-    players: view.players.map((p) => ({ ...p, role: null, replacementTraitor: false, personalPath: null })),
+    players: view.players.map((p) => ({ ...p, role: null, replacementTraitor: false, personalPath: null, recruited: false })),
     questionPool: [],
     slots: blank,
     playQuestions: null,
@@ -224,6 +224,7 @@ function fullHostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolea
     isBot: p.isBot,
     autoPlay: p.isBot && p.autoPlay !== false,
     banishedAtTable: p.banishedAtTable,
+    recruited: p.recruitedAt != null,
   }));
   const timed = state.status === 'in_game' && ph != null && ph.endsAt != null;
   return {

@@ -27,3 +27,17 @@ From two full play-throughs of the team game on 6 Dec 2026 (8 players, 2 teams, 
 12. **Stop the final results recounting from zero.** On the big screen's final results, the totals animate up from 0 again, so the winner briefly shows a lower number than the runner-up. Show the final totals without the count-up.
 
 13. **Let the games master create a session with the starter bank from one call.** A session created without a question set has an empty pool, and auto-fill then does nothing and reports nothing. Either load the starter bank by default or have auto-fill say "no questions to choose from".
+
+## Decisions (6 Dec 2026)
+
+The owner chose, where the list offers a choice:
+
+- **1:** +150 points to a team's pot when it banishes a traitor, shown on the reveal (not the secret skim). A setting, `traitorCatchBonus`, default 150.
+- **2:** once every traitor in play has been caught, one faithful player is secretly recruited as a new traitor. Teams mode only, and only after round table 1 or 2 (after the final vote there is nothing left to play). The recruit is chosen at random among living faithful players on teams that can still vote. Every living player gets a "hold to check your role" on the round card after each round table, so the recruit learns their new role without anything on the room's screens or on anyone else's phone looking different. With advance briefings the recruit's role check also lists the remaining questions with their answers; with eyes down (item 4) they get the marks like any traitor. The traitor count announced at the start is not corrected.
+
+Choices made in the build, where the list left one open:
+
+- **5:** question kinds (year, number, place, person, fact) are worked out from the question wording; at most three "In which year" questions per game, never two in a row.
+- **7:** the wording changes when the draw is forced (every team gets exactly its cap), rather than allowing two traitors in a team of four, which would break the rule that traitors are fewer than half of any team.
+- **10:** a new setting, `round3DiscussSeconds`, default 45 in team parties and 60 in house parties.
+- **13:** both: a session created with no question set starts with the starter bank, and auto-fill says so when there is nothing to choose from.

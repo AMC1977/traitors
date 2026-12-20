@@ -163,6 +163,15 @@ export function QuestionsTab({ view, act }: TabProps) {
             {filled} of {SLOT_COUNT} filled
           </span>
           <div className={s.spacer} />
+          <label className={s.check} title="When off, Fill empty slots skips Christmas questions">
+            <input
+              type="checkbox"
+              checked={view.settings.christmasQuestions !== false}
+              disabled={locked}
+              onChange={(e) => act({ type: 'update_settings', patch: { christmasQuestions: e.target.checked } })}
+            />
+            <span>Christmas questions</span>
+          </label>
           <button className={s.btn} disabled={locked} onClick={() => act({ type: 'auto_fill_slots' })}>
             Fill empty slots
           </button>

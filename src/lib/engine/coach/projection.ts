@@ -1,6 +1,6 @@
 import type { GameState, Ms, NextUpTarget, Phase, Projection, RoundNo, Settings, TableNo, TimerSettingKey, TimingFix } from '@/lib/types';
 import { ROUND_END, ROUND_FIRST_Q } from '../defaults';
-import { isHouse, listText, voteFloor } from '../util';
+import { isHouse, listText, usesEyesDown, voteFloor } from '../util';
 import { tableRecord } from '../votes';
 import { tiebreakBeatSeconds, tiebreakSeconds } from '../tiebreak';
 import { chooseSeconds, talkSeconds } from '../splitsteal';
@@ -51,11 +51,12 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'ROLES':
         return set.rolesSeconds;
       case 'NEXT_UP':
+        if (!isHouse(s) && c.nextUp?.kind === 'round' && c.nextUp.round > 1) return Math.max(set.nextUpSeconds, set.roleCheckSeconds ?? set.nextUpSeconds);
         return set.nextUpSeconds;
       case 'EYES_DOWN':
         return set.eyesDownSeconds ?? 45;
       case 'QUESTION_DISCUSS':
-        return set.discussSeconds;
+        return c.q != null && c.q >= 8 ? set.round3DiscussSeconds ?? set.discussSeconds : set.discussSeconds;
       case 'QUESTION_ANSWER':
         return set.answerSeconds;
       case 'QUESTION_REVEAL':
@@ -73,8 +74,8 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'TABLE_REVEAL':
         return (1 + 4 * votingCount(s, c.table!)) * set.revealBeatSeconds;
       case 'FINALE':
-        if (isHouse(s)) return (2 + s.players.filter((p) => p.status === 'active').length + 2) * set.finaleBeatSeconds;
-        return c.resume ? 2 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 5) * set.finaleBeatSeconds;
+        if (isHouse(s)) return (2 + s.players.filter((p) => p.status === 'active').length + 3) * set.finaleBeatSeconds;
+        return c.resume ? 3 * set.finaleBeatSeconds : (2 + 4 * s.teams.length + 6) * set.finaleBeatSeconds;
       case 'TIEBREAK_QUESTION':
         return tiebreakSeconds(set);
       case 'TIEBREAK_REVEAL':
@@ -103,7 +104,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[c.round ?? 1] });
     case 'NEXT_UP': {
       const nu = c.nextUp!;
-      if (nu.kind === 'round') return mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
+      if (nu.kind === 'round') return usesEyesDown(s) && !isHouse(s) ? mk('EYES_DOWN', { round: nu.round }) : mk('QUESTION_DISCUSS', { q: ROUND_FIRST_Q[nu.round] });
       if (nu.kind === 'table') return mk('TABLE_DISCUSS', { table: nu.table });
       if (nu.kind === 'tiebreak') return mk('TIEBREAK_QUESTION');
       if (nu.kind === 'splitsteal') return mk('SPLITSTEAL_TALK');
@@ -223,6 +224,7 @@ export function projectRun(state: GameState, now: Ms, settings?: Settings): Proj
 const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'tableDiscussSeconds', floor: 60, label: 'round-table discussion' },
   { key: 'discussSeconds', floor: 25, label: 'question discussion' },
+  { key: 'round3DiscussSeconds', floor: 30, label: 'round 3 discussion' },
   { key: 'finalDiscussSeconds', floor: 30, label: 'final-vote discussion' },
   { key: 'revealSeconds', floor: 10, label: 'question reveals' },
   { key: 'finaleBeatSeconds', floor: 6, label: 'finale beats' },
@@ -230,6 +232,7 @@ const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'revealBeatSeconds', floor: 4, label: 'vote-reveal beats' },
   { key: 'voteSeconds', floor: 20, label: 'voting' },
   { key: 'eyesDownSeconds', floor: 30, label: 'eyes down' },
+  { key: 'roleCheckSeconds', floor: 6, label: 'the role-check cards' },
 ];
 
 /** The coach's timing fix when the run is projected late, else null. */

@@ -11,7 +11,8 @@ const Q: TiebreakQuestion = { id: 'tb_test', text: 'Zebra tie-break question?', 
 /** A human game with a fixed tie-break question. */
 function game(seed = 1): Game {
   const g = Game.start(8, seed);
-  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number' } };
+  // Pots stay level (nobody answers) so first place ties; the catch bonus would break that.
+  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number', traitorCatchBonus: 0, recruitWhenAllCaught: false } };
   return g;
 }
 
@@ -85,6 +86,8 @@ describe('tie-break', () => {
     const lb = screenView(g.s, g.ctx.now).stage;
     expect(lb.type === 'finale' && lb.leaderboard!.filter((e) => e.winner).map((e) => e.label)).toEqual([tA]);
     expect(g.s.finalResults!.decidedByTiebreak).toBe(true);
+    g.next();
+    expect(beatKind(g)).toBe('AWARDS');
     g.next();
     expect(beatKind(g)).toBe('DETECTIVE');
     g.next();
@@ -163,7 +166,7 @@ describe('tie-break', () => {
     g.answer(g.team(0)[0], true);
     g.toPhase('FINALE');
     expect(g.s.tiebreak).toBeNull();
-    expect(g.s.phase!.finaleBeats!.reduce((a, b) => a + b.units, 0)).toBe(15);
+    expect(g.s.phase!.finaleBeats!.reduce((a, b) => a + b.units, 0)).toBe(16); // 15 + AWARDS
     const phases = new Set<string>();
     g.until((x) => {
       phases.add(x.phase);

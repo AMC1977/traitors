@@ -45,6 +45,11 @@ export function briefingQuestions(state: GameState): BriefingQuestion[] {
   }));
 }
 
+/** A recruited traitor's answers: the questions from `round` onwards (MODIFICATIONS 2). */
+export function remainingBriefing(state: GameState, round: number): BriefingQuestion[] {
+  return briefingQuestions(state).filter((q) => q.round >= round);
+}
+
 /** Correct index of question i only once it is public (reveal entered, or game ended). */
 export function revealedCorrectIndex(state: GameState, i: number): OptionIndex | null {
   const pq = state.playQuestions?.[i];
@@ -74,7 +79,8 @@ export function aidIndex(state: GameState, playerId: string): OptionIndex | unde
  */
 export function eyesDownMarks(state: GameState, playerId: string): OptionIndex[] | undefined {
   const ph = state.phase;
-  if (state.settings.mode !== 'house' || state.status !== 'in_game' || !ph || ph.phase !== 'EYES_DOWN') return undefined;
+  const eyesDown = state.settings.mode === 'house' || state.settings.briefingMode === 'eyes_down';
+  if (!eyesDown || state.status !== 'in_game' || !ph || ph.phase !== 'EYES_DOWN') return undefined;
   const p = state.players.find((x) => x.id === playerId);
   if (!p || p.status !== 'active' || p.role !== 'traitor') return undefined;
   return (state.playQuestions ?? []).filter((q) => q.round === (ph.round ?? 1)).map((q) => q.correctIndex);
@@ -131,10 +137,12 @@ export function revealedRoles(state: GameState): RevealedRole[] {
   return out.sort((a, b) => a.at - b.at || a.idx - b.idx).map((x) => x.r);
 }
 
-/** Revealed traitors subtracted from the public count. */
-export function publicMaxPicks(state: GameState): number {
+/** Revealed traitors subtracted from the public count, and the viewer themself if a hidden traitor. Never below 1. */
+export function publicMaxPicks(state: GameState, viewerId: string | null = null): number {
   const revealed = state.players.filter((p) => publicRole(p) === 'traitor').length;
-  return Math.max(0, (state.publicTraitorCount ?? 0) - revealed);
+  let n = (state.publicTraitorCount ?? 0) - revealed;
+  if (viewerId && ownRole(state, viewerId) === 'traitor' && publicRole(state.players.find((p) => p.id === viewerId)!) == null) n -= 1;
+  return Math.max(1, n);
 }
 
 export function teamHistory(state: GameState, teamId: string): HistoryItem[] {
