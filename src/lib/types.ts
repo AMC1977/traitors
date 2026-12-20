@@ -871,8 +871,38 @@ export interface RulesNumbers {
 // The whole session document
 // ---------------------------------------------------------------------------
 
+/**
+ * Where a request came from. Console only: never in a player or screen view, the
+ * results CSV or the event log. A browser sends no hostname or MAC address.
+ */
+export interface OriginRecord {
+  at: Ms;
+  /** The platform's client IP, or 'unknown'. */
+  ip: string;
+  /** Short label such as "iPhone · Safari". The raw User-Agent is never stored. */
+  device: string;
+  /** Rough location from the platform (Vercel), else null. */
+  city: string | null;
+  region: string | null;
+  country: string | null;
+}
+
+/** A house party host's join (or rejoin) from a phone. */
+export interface HostOrigin extends OriginRecord {
+  playerName: string;
+}
+
+export interface SessionOrigins {
+  /** Where the session was created in the console. null for sessions made before this was recorded. */
+  creator: OriginRecord | null;
+  /** House party: each place the host joined from, oldest first (the newest 10). */
+  hosts: HostOrigin[];
+}
+
 export interface GameState {
   schemaVersion: 1;
+  /** Absent on sessions made before origins were recorded. */
+  origins?: SessionOrigins;
   id: string;
   name: string;
   /**
@@ -1789,6 +1819,8 @@ export interface HostView {
     startedAt: Ms | null;
     endedAt: Ms | null;
   };
+  /** Where the session was created and hosted from. */
+  origins: SessionOrigins;
   settings: Settings;
   /** Team/traitor counts in effect (defaults resolved). */
   effective: { teamCount: number; traitorCount: number; defaultTeamCount: number; defaultTraitorCount: number };
@@ -1863,6 +1895,8 @@ export interface SessionSummary {
   joinCode: string;
   createdAt: Ms;
   updatedAt: Ms;
+  /** "IP · place · device" of whoever created it, when recorded. */
+  createdFrom?: string | null;
 }
 
 // ---------------------------------------------------------------------------

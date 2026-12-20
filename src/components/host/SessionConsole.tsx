@@ -13,6 +13,7 @@ import { HOUSE_TABS, HouseSetup } from './HouseSetup';
 import { HouseRun } from './HouseRun';
 import { HouseResults } from './HouseResults';
 import { RolesHiddenContext, useHideRolesPref } from './ui';
+import { OriginsCard } from './OriginsCard';
 import s from './host.module.css';
 
 const GUARDED = new Set(['start', 'next', 'end_now']);
@@ -199,6 +200,7 @@ export function SessionConsole({ sessionId }: { sessionId: string }) {
             {current === 'results' && <ResultsView view={view} act={act} />}
           </>
         )}
+        {current !== 'run' && <OriginsCard view={view} />}
       </div>
       </RolesHiddenContext.Provider>
       {toast && (

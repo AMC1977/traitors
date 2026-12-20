@@ -1,5 +1,6 @@
 /** Public engine API (TECH_SPEC section 6). Pure: no I/O, no clock, no Math.random. */
 import type { GameState, SessionSummary } from '@/lib/types';
+import { originLine } from './origins';
 
 export { createSession, createRehearsal, createHouseRehearsal, duplicateSession } from './create';
 export {
@@ -28,6 +29,7 @@ export {
 } from './actions';
 export { validateInput, applyInputs, inputSlot } from './inputs';
 export { tick } from './tick';
+export { originsOf, originLine, withCreatorOrigin, withHostOrigin, MAX_HOST_ORIGINS } from './origins';
 export { playerView } from './views/player';
 export { screenView } from './views/screen';
 export { hostView } from './views/host';
@@ -54,5 +56,6 @@ export function summarize(state: GameState): SessionSummary {
     joinCode: state.joinCode,
     createdAt: state.createdAt,
     updatedAt: state.updatedAt,
+    createdFrom: state.origins?.creator ? originLine(state.origins.creator) : null,
   };
 }

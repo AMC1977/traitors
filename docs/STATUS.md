@@ -89,6 +89,16 @@ From two play-throughs of the team game: `docs/MODIFICATIONS.md` (the list and t
 - Real-phone checks that a laptop cannot do: `docs/IPHONE_CHECKLIST.md` (press-and-hold on iPhone Safari, screen staying awake, lock/unlock, network switch).
 - The console passcode (`HOST_PASSCODE` in Vercel) was changed by the owner's request on 5 Dec and production redeployed.
 
+## Hosted-from record (added 20 Dec 2026)
+
+The owner asked for the host name, IP address and MAC address of each hosted session. A browser sends neither a device name nor a MAC address, so the build records what a server can see: **IP address, device type, rough location and time**.
+
+- Recorded for the console that creates (or duplicates) a session, and for a house party host's phone each time it joins with the party PIN (the newest 10, repeats from the same address and device collapse). Guests' addresses are not kept.
+- Stored in the session's own state (`GameState.origins`), so it needs no new SQL and is deleted with the session. Helpers: `src/lib/engine/origins.ts` and `src/lib/server/origin.ts`.
+- Shown only in the console: a "Hosted from" card on the Setup and Results tabs, and "from …" on each line of the sessions list. It is never in a player view, the big screen, the event log or the results CSV (`tests/api-origins.test.ts` checks this).
+- The location comes from Vercel's own request headers and is blank elsewhere. The raw User-Agent is not stored, only the short label already used for rejoin requests.
+- An IP address is personal data under UK GDPR. SPEC section 7 now says what is kept. The console has one shared passcode, so the record shows where a session was created from, not who created it.
+
 ## Testing
 
 - `npm test` runs 367 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.

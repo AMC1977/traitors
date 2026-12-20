@@ -3,6 +3,8 @@ import { createHouseRehearsal, createRehearsal, createSession } from '@/lib/engi
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject, requireString } from '@/lib/server/http';
 import { requireHost } from '@/lib/server/auth';
+import { requestOrigin } from '@/lib/server/origin';
+import { withCreatorOrigin } from '@/lib/engine';
 import { insertNewSession, makeCtx } from '@/lib/server/session';
 import { findQuestionSet } from '@/lib/server/questions';
 import { schemaMessage, schemaReport } from '@/lib/server/schemaStatus';
@@ -65,7 +67,7 @@ export async function POST(req: Request): Promise<Response> {
       state = createSession(questions ? { name, questions } : { name }, ctx);
     }
 
-    const saved = await insertNewSession(state, store);
+    const saved = await insertNewSession(withCreatorOrigin(state, requestOrigin(req, Date.now())), store);
     const res: CreateSessionResponse = { sessionId: saved.id };
     return json(res);
   });

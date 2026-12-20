@@ -3,6 +3,8 @@ import { duplicateSession } from '@/lib/engine';
 import { getStore } from '@/lib/store';
 import { ApiFailure, handle, json, readJsonObject } from '@/lib/server/http';
 import { requireHost } from '@/lib/server/auth';
+import { requestOrigin } from '@/lib/server/origin';
+import { withCreatorOrigin } from '@/lib/engine';
 import { insertNewSession, makeCtx } from '@/lib/server/session';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     const src = await store.getSession(id);
     if (!src) throw new ApiFailure('not_found', 'Session not found.');
     const state = duplicateSession(src.state, name ? { name } : {}, makeCtx(Date.now(), 'host'));
-    const saved = await insertNewSession(state, store);
+    const saved = await insertNewSession(withCreatorOrigin(state, requestOrigin(req, Date.now())), store);
     const res: CreateSessionResponse = { sessionId: saved.id };
     return json(res);
   });

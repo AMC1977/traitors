@@ -433,7 +433,7 @@ The build is a hosted web app with a server that holds the truth and pushes chan
 - Timers run on the server clock. Clients correct for their own clock drift.
 - Game state is saved after every change, so a server restart or a closed laptop does not lose the game.
 - The console is protected by a passcode set through an environment variable. The big screen needs only the session's screen link.
-- Players are identified by a random token held in the browser. No personal data beyond a display name is collected.
+- Players are identified by a random token held in the browser. Players give nothing beyond a display name. For whoever hosts, the server also keeps the IP address, device type, rough location and time of the console that created the session and of a house party host's phone (added 20 Dec 2026). It is shown only in the console and goes when the session is deleted.
 - Data for a session can be deleted from the console.
 - The phone page should load in under two seconds on 4G and weigh under 300 KB.
 

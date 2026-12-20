@@ -339,6 +339,7 @@ function Sessions() {
             </span>
             <span className={`${s.muted} ${s.small}`}>
               {x.playerCount} players · code <span className={s.mono}>{x.joinCode}</span> · updated {fmtDateTime(x.updatedAt)}
+              {x.createdFrom ? ` · from ${x.createdFrom}` : ''}
             </span>
             <div className={s.spacer} />
             <a className={s.btnSmall} href={`/host/${encodeURIComponent(x.id)}`}>Open</a>
