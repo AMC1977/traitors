@@ -1923,7 +1923,8 @@ export type HostAction =
   | { type: 'delete_question'; questionId: string }
   | { type: 'set_slot'; slot: number; questionId: string | null }
   | { type: 'move_slot'; from: number; to: number }
-  | { type: 'auto_fill_slots' }
+  /** fresh: empty the slots first, so the whole set is picked again. */
+  | { type: 'auto_fill_slots'; fresh?: boolean }
   // --- publishing
   | { type: 'publish' }
   | { type: 'unpublish' }

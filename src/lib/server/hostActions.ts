@@ -38,6 +38,15 @@ async function houseOpts(store: ServerStore, sessionId: string, action: HostActi
     }
     return { opts, startingHouse: false };
   }
+  if (action.type === 'auto_fill_slots') {
+    // Team parties: pick questions this console has not played, or played longest ago.
+    try {
+      opts.questionUsage = await store.getQuestionUsage();
+    } catch {
+      // No history: auto-fill falls back to bank order.
+    }
+    return { opts, startingHouse: false };
+  }
   if (action.type !== 'start' && action.type !== 'next') return { opts, startingHouse: false };
   const loaded = await loadStored(store, sessionId);
   const s = loaded?.stored.state;
@@ -118,6 +127,17 @@ export async function executeHostAction(
       await store.recordQuestionUsage(ids, now);
     } catch {
       // History is a nicety: a failed write never fails the start.
+    }
+  }
+  // Team party: once the questions are locked in (published) or played (started), remember
+  // them, so the next game's auto-fill picks different ones.
+  const teamsLocked = hostAction.type === 'publish' || hostAction.type === 'start' || hostAction.type === 'next';
+  if (teamsLocked && !extra && !startingHouse && live.settings.mode !== 'house' && !live.isRehearsal && (live.status === 'published' || live.status === 'in_game')) {
+    const ids = (live.playQuestions ?? []).map((q) => q.questionId);
+    try {
+      await store.recordQuestionUsage(ids, now);
+    } catch {
+      // History is a nicety: a failed write never fails the action.
     }
   }
   return { live, inputsRev, now, stale: extra };

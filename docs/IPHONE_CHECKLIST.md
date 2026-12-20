@@ -4,7 +4,7 @@ Things a laptop browser cannot show. Run it once on an iPhone (and an Android ph
 
 ## Set up (on the laptop)
 
-1. Open https://traitors-plum.vercel.app/host and log in.
+1. Open https://thetraitorsquiz.vercel.app/host and log in.
 2. **New rehearsal**, choose **House party**, keep **7** players, create it.
 3. Press **Quick timings** so the game takes about 10 minutes.
 4. Open the **Join** tab and leave the QR code on screen. Also open **Big screen** in another tab.

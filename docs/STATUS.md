@@ -12,7 +12,7 @@ Last updated 1 Dec 2026 (house party mode added). This file is the starting poin
 ## Where it lives
 
 - **Code:** GitHub `AMC1977/traitors`. Pull request #1 (team party and house party) was merged to `main` on 1 Dec; later work continues on `claude/great-mccarthy-6ek5l0` in new pull requests.
-- **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Production (from `main`) is public at https://traitors-plum.vercel.app.
+- **Hosting:** Vercel project `traitors` (team `mccaffer`). Each push to the branch deploys a login-protected preview: https://traitors-git-claude-great-mccarthy-6ek5l0-mccaffer.vercel.app. Production (from `main`) is public at https://thetraitorsquiz.vercel.app. The live address was changed on 20 Dec from `traitors-plum.vercel.app`, which still works, so links already sent do not break.
 - **Database:** Supabase, connected through the Vercel integration. All Supabase variables are set for Production and Preview. `HOST_PASSCODE` is set in Vercel (sensitive; only the owner knows it).
 - **Database schema:** `supabase/schema.sql`. **New for house party:** the last block adds `question_sets.meta` and the `question_usage` table. The owner ran it on 1 Dec. (Without it, blind draws ignore history and sealed sets fail with a clear message; everything else works.) Run in Supabase as of 1 Dec: everything up to and including the `player_inputs` table, `sync_player_tokens`, `submit_player_input`, `delete_player_inputs`, `sessions.inputs_max_at` and `submit_player_input_ordered`. The last block, `submit_player_input_capped`, was handed to the owner on 1 Dec; check with them that it has been run. The code falls back safely (to `_ordered`, then plain arrival times) if it hasn't. Schema changes must stay additive and idempotent, and the owner must run new SQL **before** the code that needs it is pushed.
 
@@ -89,6 +89,14 @@ From two play-throughs of the team game: `docs/MODIFICATIONS.md` (the list and t
 - Real-phone checks that a laptop cannot do: `docs/IPHONE_CHECKLIST.md` (press-and-hold on iPhone Safari, screen staying awake, lock/unlock, network switch).
 - The console passcode (`HOST_PASSCODE` in Vercel) was changed by the owner's request on 5 Dec and production redeployed.
 
+## Fresh questions for repeat games (added 20 Dec 2026)
+
+- The starter bank is now 487 questions (126 knowable, 361 unknowable). The 275 new ones are appended after the old 212, so ids and the usage history are unchanged. A second reviewer fact-checked the 246 general ones and its corrections were applied.
+- 29 of the new questions are current affairs from 20 Nov to 20 Dec 2026, tagged `current-affairs` (`CURRENT_AFFAIRS_THEME` in `src/lib/questions/starter.ts`). Each was checked against news reports found by web search. They date quickly: review or delete that block every few months.
+- Team parties now remember what they played. "Fill empty slots" picks questions never played on this console first, then the longest unplayed, and "Pick a fresh set" swaps all eleven. Questions are recorded when a team party is published or started (rehearsals never count). The history is the same `question_usage` table the house party blind draw uses, so the two modes avoid each other's questions too. No new SQL.
+- A session copies its question pool when it is created, so only parties created after this deploy see the bigger bank.
+- With 361 unknowable questions and nine used per game, a console gets about 40 games before a repeat.
+
 ## Hosted-from record (added 20 Dec 2026)
 
 The owner asked for the host name, IP address and MAC address of each hosted session. A browser sends neither a device name nor a MAC address, so the build records what a server can see: **IP address, device type, rough location and time**.
@@ -110,7 +118,7 @@ The owner asked for the host name, IP address and MAC address of each hosted ses
 ## Before the party
 
 1. Owner rehearsal on the preview (8 simulated players, Quick timings).
-2. ~~Merge pull request #1 to `main`.~~ Done 1 Dec: the live address is **https://traitors-plum.vercel.app** (console `/host`, players `/play`), and it is in both player guides.
+2. ~~Merge pull request #1 to `main`.~~ Done 1 Dec: the live address is **https://thetraitorsquiz.vercel.app** (console `/host`, players `/play`), and it is in both player guides.
 3. Review the questions (`src/lib/questions/starter.ts` and `tiebreak.ts` were fact-checked; a human read-through is still wise).
 4. Publish the briefings at least a day ahead and send each player their private link.
 
