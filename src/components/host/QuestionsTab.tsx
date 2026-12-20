@@ -172,8 +172,18 @@ export function QuestionsTab({ view, act }: TabProps) {
             />
             <span>Christmas questions</span>
           </label>
-          <button className={s.btn} disabled={locked} onClick={() => act({ type: 'auto_fill_slots' })}>
+          <button className={s.btn} disabled={locked} onClick={() => act({ type: 'auto_fill_slots' })} title="Picks questions not played before, or played longest ago">
             Fill empty slots
+          </button>
+          <button
+            className={s.btn}
+            disabled={locked}
+            title="Empties the 11 slots and picks a whole new set, avoiding questions played before"
+            onClick={() => {
+              if (window.confirm('Replace all 11 questions with a fresh set?')) void act({ type: 'auto_fill_slots', fresh: true });
+            }}
+          >
+            Pick a fresh set
           </button>
         </div>
         {rounds.map((r) => {

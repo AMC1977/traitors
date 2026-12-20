@@ -2,6 +2,7 @@ import type {
   CheckResult,
   EngineCtx,
   GameState,
+  Ms,
   OptionIndex,
   Player,
   Question,
@@ -565,8 +566,24 @@ export function moveSlot(s: GameState, from: number, to: number, ctx: EngineCtx)
   addLog(s, ctx.now, 'move_slot', ctx.actor, { from, to });
 }
 
-export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
+/**
+ * Fills the empty slots. With `usage` (question id to when it was last played, across
+ * every session), questions never played come first, then the longest unplayed, so a
+ * group playing game after game does not meet the same questions. `fresh` empties the
+ * slots first.
+ */
+export function autoFillSlots(s: GameState, ctx: EngineCtx, o: { usage?: Record<string, Ms>; fresh?: boolean } = {}): void {
   requireSetup(s);
+  if (o.fresh) s.slots = s.slots.map(() => null);
+  const lastUsed = (q: Question): Ms => o.usage?.[q.id] ?? -1;
+  // A private draw seeded from the session and the clock: it leaves ctx.rng untouched,
+  // so filling slots never shifts the role draw or anything else that follows.
+  let seed = 2166136261;
+  for (const ch of `${s.id}:${ctx.now}`) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
+  const pick = (n: number): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return n > 0 ? ((seed >>> 8) % n) : 0;
+  };
   if (s.questionPool.length === 0) bail('validation', 'There are no questions to choose from. Load a question set (the starter bank is fine) first.');
   const byId = new Map(s.questionPool.map((q) => [q.id, q] as const));
   const used = new Set(s.slots.filter((x): x is string => x != null && byId.has(x)));
@@ -590,9 +607,15 @@ export function autoFillSlots(s: GameState, ctx: EngineCtx): void {
       if (kindCount('year') >= MAX_YEAR_QUESTIONS) return false;
       return kindAt(slot - 1) !== 'year' && kindAt(slot + 1) !== 'year';
     });
-    // The least-used kind so far wins; pool order breaks ties.
-    let best: Question | undefined;
-    for (const x of allowed) if (!best || kindCount(questionKind(x)) < kindCount(questionKind(best))) best = x;
+    // Only the longest-unplayed questions compete (never played first).
+    const oldest = allowed.reduce((m, x) => Math.min(m, lastUsed(x)), Infinity);
+    const freshest = allowed.filter((x) => lastUsed(x) === oldest);
+    // The least-used kind so far wins; the draw breaks ties, so two consoles (or two
+    // "fresh set" taps) do not get the same eleven.
+    const fewest = freshest.reduce((m, x) => Math.min(m, kindCount(questionKind(x))), Infinity);
+    const finalists = freshest.filter((x) => kindCount(questionKind(x)) === fewest);
+    // Without a history (rehearsals, a first build) the bank order decides, as before.
+    const best = finalists[o.usage || o.fresh ? pick(finalists.length) : 0] as Question | undefined;
     if (!best) return null;
     used.add(best.id);
     return best.id;

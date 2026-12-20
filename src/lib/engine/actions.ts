@@ -291,7 +291,7 @@ function hostDispatch(
       moveSlot(s, action.from, action.to, ctx);
       return s;
     case 'auto_fill_slots':
-      autoFillSlots(s, ctx);
+      autoFillSlots(s, ctx, { usage: opts?.questionUsage, fresh: action.fresh === true });
       return s;
     case 'publish':
       publish(s, ctx);
