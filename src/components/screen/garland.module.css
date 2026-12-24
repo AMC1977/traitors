@@ -1,0 +1,70 @@
+/* Garland across the top of the big screen. It takes its own band, so it never covers the pots or the clock. */
+.wrap {
+  flex: none;
+  width: 100%;
+  line-height: 0;
+  pointer-events: none;
+  margin-bottom: -1.5em;
+  position: relative;
+  z-index: 1;
+}
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.firDark {
+  fill: none;
+  stroke: #173f26;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+.needles {
+  fill: none;
+  stroke: #245c35;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.firLight {
+  fill: none;
+  stroke: #2f7a46;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 2 3;
+}
+.tinsel {
+  fill: none;
+  stroke: #e3c06f;
+  stroke-width: 1;
+  stroke-dasharray: 1 4;
+  opacity: 0.85;
+}
+.string {
+  stroke: #e3c06f;
+  stroke-width: 0.7;
+}
+.cap {
+  fill: #b9a06a;
+}
+.shine {
+  fill: #fff;
+  opacity: 0.55;
+}
+.bow {
+  fill: #c0262f;
+}
+.knot {
+  fill: #8e1a22;
+}
+.light {
+  filter: drop-shadow(0 0 2px currentColor);
+  animation: twinkle 3s ease-in-out infinite;
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .light { animation: none; }
+}
