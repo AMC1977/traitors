@@ -5,6 +5,7 @@ import type { AnswerSpread, PublicAwards, PublicHouseResult, PublicLeaderboardEn
 import { OPTION_LETTERS } from '@/lib/types';
 import { usePoll } from '@/lib/client/usePoll';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
+import { Garland } from './Garland';
 import { QrImage, useJoinUrl } from './QrImage';
 import { audioReady, play, unlockAudio, type SoundName } from './sound';
 import s from './screen.module.css';
@@ -191,6 +192,7 @@ export function BigScreen({ screenToken }: { screenToken: string }) {
     <div className={s.outer} onClick={enableSound}>
       {/* House: fill the whole viewport (a tablet in landscape is nearer 4:3 than 16:9). */}
       <div className={house ? s.stageFill : s.stage}>
+        <Garland />
         <div className={s.topbar}>
           <div className={s.topSide}>{v.timer?.paused && <div className={s.pausedTag}>Paused</div>}</div>
           <div className={s.topMid}>{showStrip && (house && v.house ? <HouseBar pot={v.house.potDisplay} target={v.house.potTarget} /> : <PotsStrip v={v} />)}</div>
