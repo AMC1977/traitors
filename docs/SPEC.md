@@ -20,7 +20,7 @@ The build has two modes, chosen per session. Sections 1 to 8 describe "teams" mo
 6. Traitors are sent every question and answer before the party. During the game their phone gives them no help, and they are free to answer correctly or wrongly.
 7. After each question the big screen shows the correct answer and how many players on each team got it right. It never shows who.
 8. Correct answers add points to the team pot.
-9. After rounds 1 and 2 each team holds a round table and votes on its own members. They may banish one teammate or vote for nobody. A banished player's role is revealed to the room.
+9. After rounds 1 and 2 each team holds a round table and votes on its own members. Each team must banish one teammate. There is no option to vote for nobody. A banished player's role is revealed to the room.
 10. After round 3 each team votes to end the game or to banish once more.
 11. At the end, any traitor still in a team steals that team's whole pot. The faithful on that team get nothing.
 12. The largest final holding wins, whether it belongs to a clean team or to a traitor.
@@ -102,13 +102,13 @@ A player who does not answer in time scores as wrong. The answer step ends early
 | Step | Duration | What happens |
 |---|---|---|
 | Discuss | 120 s | Teams argue out loud. Phones show the team's question history as counts only. |
-| Vote | 30 s | Each living player secretly votes for one teammate or for nobody |
-| Revote, if tied | 20 s | Only the tied options are offered |
+| Vote | 30 s | Each living player secretly votes for one teammate. There is no option to vote for nobody |
+| Revote, if tied | 20 s | Only the tied players are offered. A second tie is settled by a random draw between them |
 | Reveal | about 30 s | The big screen reveals each team's result one team at a time on timed beats, then the banished player's role |
 
 ### The final vote
 
-Each team first votes "end the game" or "banish again" (20 seconds). If more than half of its living players choose to banish, the team runs one more round table vote with no "nobody" option. Teams that choose to end sit and watch.
+Each team first votes "end the game" or "banish again" (20 seconds). If more than half of its living players choose to banish, the team runs one more round table vote. Teams that choose to end sit and watch.
 
 ## 3. Scoring, voting and winning
 
@@ -134,9 +134,9 @@ The games master can override both numbers within 2 to 3 teams and 2 to 4 traito
 
 ### Banishment votes
 
-- Each living player casts one vote for a living teammate or for "nobody". Nobody can vote for themselves. A player who does not vote counts as "nobody".
-- The option with the most votes wins. If that is a player, they are banished.
-- If the top spot is tied, there is one revote between the tied options only. If it is still tied, nobody is banished.
+- Each living player casts one vote for a living teammate. No phone offers a "nobody" option in any round, and no player can vote for themselves. A player who does not vote abstains, and their vote is not counted.
+- The player with the most votes is banished. Every round table ends with a banishment.
+- If the top spot is tied, there is one revote between the tied players only. If it is still tied, the engine banishes one of the tied players at random, and the reveal says the draw decided it. If no player votes at all, the engine picks at random from the team's living players.
 - A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing.
 - Votes are secret. The reveal shows the vote totals per option, never who voted for whom.
 - A banished player's role (faithful or traitor) is shown to the whole room.
@@ -192,7 +192,7 @@ Roles are drawn before the party, when the games master publishes the briefings,
 | Question set | id, name, list of questions, last edited time |
 | Question | id, text, four options, index of correct option, round (1 to 3), order, tag (knowable or unknowable), optional fun fact for the reveal |
 | Answer | player id, question id, chosen option, time submitted, correct flag |
-| Vote | player id, round table number, vote stage (main, revote, end-or-banish), target (player id, "nobody", "end", "banish") |
+| Vote | player id, round table number, vote stage (main, revote, end-or-banish), target (player id, "end", "banish") |
 | Jury pick | jury player id, suspected player id, time locked |
 | Event log | time, phase, action, actor. Every state change is written here. |
 
@@ -267,7 +267,7 @@ The personal link opens a briefing page until the games master starts the lobby,
 | Answer | QUESTION_ANSWER | The options unlock. One tap selects and the choice can change until time runs out. The chosen option is marked. |
 | Result | QUESTION_REVEAL | The correct answer, whether their own answer was right, their team's correct count and the new pot. |
 | Round table | TABLE_DISCUSS | The team's history: for each question so far, the correct count. A countdown. No individual data. |
-| Vote | TABLE_VOTE, TABLE_REVOTE | A list of living teammates plus "nobody". One tap selects, a second tap on "confirm" locks it. |
+| Vote | TABLE_VOTE, TABLE_REVOTE | A list of living teammates, with no "nobody" option. One tap selects, a second tap on "confirm" locks it. |
 | Verdict | TABLE_REVEAL | "Look at the big screen", then the result for their team once the games master reveals it. |
 | End or banish | FINAL_DECISION | Two buttons: "end the game" and "banish again". |
 | Finale | FINALE, ENDED | "Look at the big screen", then their own final result: what they hold and where they placed. |
@@ -312,7 +312,7 @@ The default wording:
 3. Traitors do not know each other.
 4. For each question your team has 40 seconds to talk it over, then 15 seconds to answer in secret. Your answer is your own. You do not have to follow the team.
 5. After each question the screen shows how many of your team got it right. It never shows who.
-6. After rounds 1 and 2 your team votes. Banish one teammate or vote for nobody. A banished player's role is revealed to the room.
+6. After rounds 1 and 2 your team votes and must banish one teammate. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed to the room.
 7. Banished players stop answering, so every banishment costs your team points.
 8. After round 3 your team chooses: end the game, or banish one more.
 
@@ -473,7 +473,7 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] A traitor's briefing link shows all 11 answers before the lobby opens and none afterwards. During play a traitor's phone is identical to a faithful phone.
 - [ ] A team of four with three correct answers on a 100-point question gains 75. The same team after one banishment, with all three correct, also gains 75.
 - [ ] An answer sent after the window closes is rejected and scores as wrong.
-- [ ] A tied vote triggers one revote between the tied options, and a second tie banishes nobody.
+- [ ] A tied vote triggers one revote between the tied players, and a second tie banishes one of the tied players at random.
 - [ ] A team with two living players skips the round table.
 - [ ] A team with a surviving traitor ends on zero and the traitor holds the pot. Two surviving traitors on one team hold half each.
 - [ ] A banished faithful player on a clean team appears with the winners if that team tops the leaderboard.
@@ -490,12 +490,16 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] At every phase of a rehearsal game the coach shows a "now", a "next" and a "say this" line.
 - [ ] No "say this" line ever contains a role, an unrevealed answer, or an individual's answer or vote.
 - [ ] When a rehearsal is made to run four minutes late, the coach proposes a timing change and applying it brings the projected finish back inside 33 minutes.
+- [ ] No vote screen in either mode offers a "nobody" option, and the server rejects a vote whose target is not a living teammate.
+- [ ] A player who does not vote is not counted, and the banishment is decided by the votes that were cast.
+- [ ] A round table in which no player votes ends with one living player banished at random.
+- [ ] Every round table that runs ends with exactly one banishment.
 
 ### Known drawbacks of the design
 
 | Drawback | How the design handles it |
 |---|---|
-| A team with no traitor will probably still banish an innocent player | The "nobody" vote allows restraint, and banished players join the jury |
+| A team with no traitor must banish an innocent player at every round table | Accepted. A forced vote keeps every round table tense, and banished players join the jury |
 | With exactly 8 players, a team of four can shrink to two | Voting stops at two living players |
 | A surviving traitor on a badly losing team does not win | Accepted. They had the answers and failed to lift the pot. |
 | A quiet traitor who always answers correctly lifts the count without speaking | The correct count exposes them: a lone correct answer against the team's agreed choice is visible |
@@ -516,7 +520,7 @@ Briefing traitors in advance adds three more. The roster and teams must be fixed
 
 ## 9. House party mode
 
-House party mode is the same game for one table of 5 to 8 friends or family, with one shared pot, a 700-point target and a host who plays. It is a second mode in the same build. Teams mode must behave exactly as sections 1 to 8 say and pass all of their acceptance tests. Where this section is silent, sections 1 to 8 apply.
+House party mode is the same game for one table of 5 to 8 friends or family, with one shared pot, a 600-point target and a host who plays. It is a second mode in the same build. Teams mode must behave exactly as sections 1 to 8 say and pass all of their acceptance tests. Where this section is silent, sections 1 to 8 apply.
 
 ### What changes at a glance
 
@@ -526,7 +530,7 @@ House party mode is the same game for one table of 5 to 8 friends or family, wit
 | Traitors | 2 to 4, drawn before the party | 1 or 2, drawn when the host presses start |
 | Games master | Runs the console and cannot play | Plays, and hosts from their own phone |
 | How traitors learn answers | A private briefing link, a day ahead | An "eyes down" phase before each round |
-| What the pot is for | The biggest holding wins | The pot must reach a target of 700 |
+| What the pot is for | The biggest holding wins | The pot must reach a target of 600 |
 | Who wins | The top clean team or surviving traitor | Surviving traitors, or all the faithful, or nobody |
 | Questions | Written or chosen by the games master | A blind draw or a sealed set |
 | Discussion time | 40 seconds | 60 seconds |
@@ -564,13 +568,13 @@ Eyes down is a new 45-second phase, EYES_DOWN, before each round. It replaces th
 These rules replace "The steal and the winner" in section 3.
 
 - The scoring formula is unchanged, with starting team size equal to the table size. The maximum pot is 1,400.
-- Add `pot_target` to Settings, with a default of 700. The big screen shows the pot against the target throughout the game.
+- Add `pot_target` to Settings, with a default of 600. The big screen shows the pot against the target throughout the game.
 - If the pot finishes below the target, nobody wins.
 - If the pot reaches the target and a traitor is still at the table, the living traitors win and split the pot.
 - If the pot reaches the target and every traitor has been banished, all the faithful win, including those banished earlier.
 - Every role is revealed at the finale, whatever the outcome. There is no leaderboard.
 
-The target gives traitors a reason to help. Guessing alone should leave the table near 580 points, so it needs the traitors' knowledge to reach 700, and each correct steer exposes them a little. The 700 figure is an estimate and should be tuned in rehearsal.
+The target gives traitors a reason to help. Guessing alone should leave the table near 490 points, because two forced banishments cut the maximum pot for a table of seven to about 1,170, so it needs the traitors' knowledge to reach 600, and each correct steer exposes them a little. The 600 figure is an estimate and should be tuned in rehearsal.
 
 ### Voting
 
@@ -653,15 +657,15 @@ The house rules page follows the rules-page requirements in section 5, with the 
 3. Before each round there is a 45-second "eyes down". Everyone studies the coming questions on their own phone. The traitors' phones also show the answers.
 4. For each question the table has 60 seconds to talk it over, then 15 seconds to answer in secret. Your answer is your own.
 5. After each question the screen shows how many of you got it right. It never shows who.
-6. After rounds 1 and 2 the table votes. Banish one player or vote for nobody. A banished player's role is revealed.
+6. After rounds 1 and 2 the table votes and must banish one player. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed.
 7. Banished players stop answering, so every banishment makes the target harder to reach.
 8. After round 3 the table chooses: end the game, or banish one more.
 
 **How to win**
 
-1. The pot must reach 700. If it falls short, everybody loses, traitors included.
-2. If the pot reaches 700 and a traitor is still at the table, the traitors take it all.
-3. If the pot reaches 700 and every traitor has been banished, the faithful share it.
+1. The pot must reach 600. If it falls short, everybody loses, traitors included.
+2. If the pot reaches 600 and a traitor is still at the table, the traitors take it all.
+3. If the pot reaches 600 and every traitor has been banished, the faithful share it.
 4. If you are faithful: use what the traitors know, then find them before the end.
 5. If you are a traitor: help the pot reach the target, and do not get caught.
 6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
@@ -681,8 +685,8 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 - [ ] In house party mode no client receives a role or a correct answer before it is due. Check the network traffic of the console and of the host's phone.
 - [ ] Faithful and traitor eyes-down screens are identical until the control is held, and a traitor's phone holds no answers once the phase ends.
 - [ ] A banished traitor receives no answers in later eyes-down phases.
-- [ ] A pot of 699 ends with no winner. A pot of 700 with one living traitor ends with that traitor holding 700.
-- [ ] A pot of 700 with every traitor banished shows all the faithful as winners, including banished faithful.
+- [ ] A pot of 599 ends with no winner. A pot of 600 with one living traitor ends with that traitor holding 600.
+- [ ] A pot of 600 with every traitor banished shows all the faithful as winners, including banished faithful.
 - [ ] With 5 players, one banishment leaves four and no further vote runs.
 - [ ] A sealed set loads by code, and its questions never reach the host's browser before each question opens.
 - [ ] Two blind draws on the same deployment share no questions while the bank has enough unused ones.
@@ -694,7 +698,7 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 
 | Drawback | How the design handles it |
 |---|---|
-| The 700 target is an estimate | It is a setting, and rehearsal results should tune it |
+| The 600 target is an estimate | It is a setting, and rehearsal results should tune it |
 | A neighbour could glance at a traitor's phone during eyes down | Answers show only while the control is held, and the house rules ask for eyes on your own phone |
 | A banished player sits out part of a family game | The game lasts about 30 minutes, and banished players keep watching and make detective picks |
 | With 5 players there is only one banishment | Accepted. The pot target carries the tension at that size. |
