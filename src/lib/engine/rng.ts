@@ -47,3 +47,11 @@ export function pick<T>(arr: readonly T[], rng: Rng): T {
   if (arr.length === 0) throw new Error('pick from empty array');
   return arr[randInt(rng, arr.length)];
 }
+
+/**
+ * A fair draw from a list that is the same every time for the same key. Steps inside the game clock
+ * use this, never Math.random: the state is re-derived on every request, and all copies must agree.
+ */
+export function draw<T>(key: string, arr: readonly T[]): T {
+  return pick(arr, mulberry32(hash32(key)));
+}

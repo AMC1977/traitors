@@ -11,6 +11,7 @@ import type {
   TableBeat,
   TableNo,
   UndoSnapshot,
+  VoteStage,
 } from '@/lib/types';
 import { OPTION_LETTERS, SLOT_ROUNDS } from '@/lib/types';
 import type { AnswerSpread } from '@/lib/types';
@@ -26,11 +27,13 @@ import {
   resolveMain,
   resolveRevote,
   setVoteOptions,
+  castMissingVotes,
+  missingVoters,
   tableRecord,
   votingTeams,
 } from './votes';
 import { addLog, bail, clone, isHouse, livingMembers, maxPicks, playerById, teamById, usesEyesDown } from './util';
-import { hash32 } from './rng';
+import { openSuccessors, resolveSuccessors } from './successor';
 
 export interface StepTarget {
   phase: Phase;
@@ -41,6 +44,8 @@ export interface StepTarget {
   nextUp?: NextUpTarget | null;
   /** EYES_DOWN only. */
   round?: RoundNo | null;
+  /** VOTE_GRACE only. */
+  voteStage?: VoteStage;
 }
 
 export const BEAT_PHASES: Phase[] = ['TABLE_REVEAL', 'FINALE', 'FINAL_DECISION_REVEAL', 'TIEBREAK_REVEAL', 'SPLITSTEAL_REVEAL'];
@@ -49,6 +54,8 @@ export const INPUT_PHASES: Phase[] = [
   'QUESTION_ANSWER',
   'TABLE_VOTE',
   'TABLE_REVOTE',
+  'VOTE_GRACE',
+  'TABLE_SUCCESSOR',
   'FINAL_DECISION',
   'TIEBREAK_QUESTION',
   'SPLITSTEAL_CHOOSE',
@@ -68,8 +75,6 @@ export function phaseDurationMs(
   table: TableNo | null,
   beatUnits = 1,
   questionIndex: number | null = null,
-  nextUp: NextUpTarget | null = null,
-  teams = true,
 ): number | null {
   const s = settings;
   switch (phase) {
@@ -81,8 +86,6 @@ export function phaseDurationMs(
     case 'ROLES':
       return s.rolesSeconds * 1000;
     case 'NEXT_UP':
-      // Round cards after round tables 1 and 2 carry everyone's role check (teams).
-      if (teams && nextUp?.kind === 'round' && nextUp.round > 1) return Math.max(s.nextUpSeconds, s.roleCheckSeconds ?? s.nextUpSeconds) * 1000;
       return s.nextUpSeconds * 1000;
     case 'EYES_DOWN':
       return (s.eyesDownSeconds ?? 45) * 1000;
@@ -99,6 +102,12 @@ export function phaseDurationMs(
       return s.voteSeconds * 1000;
     case 'TABLE_REVOTE':
       return s.revoteSeconds * 1000;
+    case 'VOTE_GRACE':
+      return (s.voteGraceSeconds ?? 20) * 1000;
+    case 'TABLE_SUCCESSOR':
+      return (s.successorSeconds ?? 20) * 1000;
+    case 'ROLE_CHECK':
+      return (s.roleCheckSeconds ?? 15) * 1000;
     case 'FINAL_DECISION':
       return s.finalDecisionSeconds * 1000;
     case 'FINAL_DECISION_REVEAL':
@@ -278,26 +287,6 @@ function applyBeatEffects(s: GameState, at: Ms, actor: Actor): void {
   }
 }
 
-/**
- * MODIFICATIONS 2: when round table 1 or 2 ends with no traitor left in play,
- * one living faithful player on a team that can still vote is secretly made a traitor. The choice
- * is a fixed hash of the session seed, so every replay agrees; nothing public changes.
- */
-function maybeRecruit(s: GameState, table: TableNo, at: Ms, actor: Actor): void {
-  if (isHouse(s) || s.settings.recruitWhenAllCaught === false || table >= 3) return;
-  if (s.players.some((p) => p.status === 'active' && p.role === 'traitor')) return;
-  const floor = 3;
-  const teamsOk = new Set(s.teams.filter((t) => livingMembers(s, t.id).length >= floor).map((t) => t.id));
-  const pool = s.players.filter((p) => p.status === 'active' && p.role === 'faithful' && teamsOk.has(p.teamId));
-  if (pool.length === 0) return;
-  const pick = pool
-    .map((p) => ({ p, k: hash32(`${s.botSeed}:recruit:${table}:${p.id}`) }))
-    .sort((a, b) => a.k - b.k || (a.p.id < b.p.id ? -1 : 1))[0].p;
-  pick.role = 'traitor';
-  pick.recruitedAt = at;
-  addLog(s, at, 'recruit', actor, { playerId: pick.id, table });
-}
-
 function setStepTimer(s: GameState, durationMs: number | null, at: Ms): void {
   const ph = s.phase!;
   ph.startedAt = at;
@@ -319,7 +308,7 @@ export function restartStepTimer(s: GameState, at: Ms): void {
 /** The normal length of the current step (or beat) under the current settings. */
 function stepDuration(s: GameState, units = 1): number | null {
   const ph = s.phase!;
-  return phaseDurationMs(s.settings, ph.phase, ph.table, units, ph.questionIndex, ph.nextUp, !isHouse(s));
+  return phaseDurationMs(s.settings, ph.phase, ph.table, units, ph.questionIndex);
 }
 
 export function enterBeat(s: GameState, index: number, at: Ms, actor: Actor): void {
@@ -363,6 +352,7 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
     finaleBeats: null,
     beatIndex: null,
     ...(target.phase === 'EYES_DOWN' ? { round: target.round ?? 1 } : {}),
+    ...(target.voteStage ? { voteStage: target.voteStage } : {}),
   };
   const ph: PhaseState = s.phase;
   // The game begins on BRIEFING (teams) or on ROLES straight from the lobby (house).
@@ -442,7 +432,7 @@ export function enterPhase(s: GameState, target: StepTarget, at: Ms, actor: Acto
 }
 
 /** Run the exit effects of the current phase and return the next step. */
-function exitAndChoose(s: GameState): StepTarget {
+function exitAndChoose(s: GameState, at: Ms, actor: Actor): StepTarget {
   const ph = s.phase!;
   const i = ph.questionIndex;
   const t = ph.table;
@@ -487,19 +477,27 @@ function exitAndChoose(s: GameState): StepTarget {
     case 'FINAL_DECISION_REVEAL':
       if (votingTeams(s, 3).length > 0) return { phase: 'TABLE_VOTE', table: 3 };
       return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
-    case 'TABLE_VOTE': {
-      const tie = resolveMain(s, t!);
-      return tie ? { phase: 'TABLE_REVOTE', table: t } : { phase: 'TABLE_REVEAL', table: t };
+    case 'TABLE_VOTE':
+    case 'TABLE_REVOTE': {
+      const stage: VoteStage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
+      // Voting is compulsory: anyone missing is named and gets a last few seconds.
+      if (missingVoters(s, t!, stage).length > 0) return { phase: 'VOTE_GRACE', table: t, voteStage: stage };
+      return closeVote(s, t!, stage);
     }
-    case 'TABLE_REVOTE':
-      resolveRevote(s, t!);
-      return { phase: 'TABLE_REVEAL', table: t };
+    case 'VOTE_GRACE': {
+      const stage = ph.voteStage ?? 'main';
+      castMissingVotes(s, t!, stage, at, actor);
+      return closeVote(s, t!, stage);
+    }
     case 'TABLE_REVEAL':
-      // Only once every verdict of this round table is out, so a recruit can never be someone
-      // already voted out and still waiting for their reveal.
-      if (t! < 3) maybeRecruit(s, t!, s.phase!.startedAt, 'system');
-      if (t! < 3) return roundStart(s, (t! + 1) as RoundNo);
-      return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
+      if (t! >= 3) return { phase: 'NEXT_UP', nextUp: { kind: 'finale' } };
+      // Only once every verdict of this round table is out, so nobody already voted out can be named.
+      return openSuccessors(s, t!) ? { phase: 'TABLE_SUCCESSOR', table: t } : { phase: 'ROLE_CHECK', table: t };
+    case 'TABLE_SUCCESSOR':
+      resolveSuccessors(s, t!, at, actor);
+      return { phase: 'ROLE_CHECK', table: t };
+    case 'ROLE_CHECK':
+      return roundStart(s, (t! + 1) as RoundNo);
     case 'FINALE':
       if (splitStealPending(s)) return { phase: 'NEXT_UP', nextUp: { kind: 'splitsteal' } };
       if (tiebreakPending(s)) return { phase: 'NEXT_UP', nextUp: { kind: 'tiebreak' } };
@@ -526,6 +524,26 @@ function exitAndChoose(s: GameState): StepTarget {
     case 'ENDED':
       return bail('wrong_phase', 'The game is over');
   }
+}
+
+function closeVote(s: GameState, t: TableNo, stage: VoteStage): StepTarget {
+  if (stage === 'main') return resolveMain(s, t) ? { phase: 'TABLE_REVOTE', table: t } : { phase: 'TABLE_REVEAL', table: t };
+  resolveRevote(s, t);
+  return { phase: 'TABLE_REVEAL', table: t };
+}
+
+/** Phones accept answers from the moment the question appears; true once every living player has chosen. */
+export function everyoneIn(s: GameState): boolean {
+  const ph = s.phase;
+  if (s.status !== 'in_game' || !ph || (ph.phase !== 'QUESTION_DISCUSS' && ph.phase !== 'QUESTION_ANSWER')) return false;
+  const active = s.players.filter((p) => p.status === 'active');
+  return active.length > 0 && active.every((p) => s.answers.some((a) => a.playerId === p.id && a.questionIndex === ph.questionIndex));
+}
+
+/** The host's "Everyone is in" tap: from the discussion or the answer step straight to the reveal. */
+export function closeAnswers(s: GameState, at: Ms, actor: Actor): void {
+  if (!everyoneIn(s)) bail('wrong_phase', 'Not everyone has answered yet');
+  enterPhase(s, { phase: 'QUESTION_REVEAL', questionIndex: s.phase!.questionIndex }, at, actor, makeUndo(s, at));
 }
 
 /** The step that opens a round: its next-up card (teams) or eyes down (house). */
@@ -557,7 +575,7 @@ export function advance(s: GameState, at: Ms, actor: Actor): void {
   }
   if (ph.phase === 'ENDED') bail('wrong_phase', 'The game is over');
   const undo = makeUndo(s, at);
-  const target = exitAndChoose(s);
+  const target = exitAndChoose(s, at, actor);
   if (target.phase === 'NEXT_UP' && target.nextUp?.kind === 'table') target.table = target.nextUp.table;
   enterPhase(s, target, at, actor, undo);
 }
@@ -649,6 +667,12 @@ function describeStep(s: GameState, beatOnly: boolean): string {
       return 'Open voting';
     case 'TABLE_REVOTE':
       return 'Start the revote';
+    case 'VOTE_GRACE':
+      return 'Name who has not voted';
+    case 'TABLE_SUCCESSOR':
+      return 'Let the traitor name a successor';
+    case 'ROLE_CHECK':
+      return 'Show the role check';
     case 'FINAL_DECISION':
       return 'Open the end-or-banish choice';
     case 'FINAL_DECISION_REVEAL':

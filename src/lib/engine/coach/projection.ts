@@ -16,10 +16,22 @@ interface Cursor {
   round?: RoundNo | null;
 }
 
-/** Teams at or above the vote floor (3 living in teams, 5 at a house table). */
-function teamsWithThree(s: GameState): number {
+/**
+ * Teams that will be at or above the vote floor (3 living in teams, 5 at a house table) when table t
+ * comes round. Every vote banishes one player, so each table still to come before t costs a member.
+ */
+function teamsVoting(s: GameState, t: TableNo): number {
   const floor = voteFloor(s);
-  return s.teams.filter((t) => s.players.filter((p) => p.teamId === t.id && p.status === 'active').length >= floor).length;
+  return s.teams.filter((team) => {
+    let living = s.players.filter((p) => p.teamId === team.id && p.status === 'active').length;
+    for (let u = 1; u < t; u++) {
+      const tt = tableRecord(s, u as TableNo)?.teams.find((x) => x.teamId === team.id);
+      const out = tt?.outcome;
+      const done = tt != null && (!tt.voting || (out?.kind === 'banish' && s.players.find((p) => p.id === out.playerId)?.status !== 'active'));
+      if (!done && living >= floor) living -= 1;
+    }
+    return living >= floor;
+  }).length;
 }
 
 /** The step that opens round r: eyes down (house) or the round card. */
@@ -37,7 +49,7 @@ function votingCount(s: GameState, t: TableNo): number {
     if (rec.teams.some((x) => x.finalChoice != null)) return rec.teams.filter((x) => x.voting).length;
     return 0;
   }
-  return t < 3 ? teamsWithThree(s) : 0;
+  return t < 3 ? teamsVoting(s, t) : 0;
 }
 
 function stepMs(s: GameState, set: Settings, c: Cursor): number {
@@ -51,7 +63,6 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
       case 'ROLES':
         return set.rolesSeconds;
       case 'NEXT_UP':
-        if (!isHouse(s) && c.nextUp?.kind === 'round' && c.nextUp.round > 1) return Math.max(set.nextUpSeconds, set.roleCheckSeconds ?? set.nextUpSeconds);
         return set.nextUpSeconds;
       case 'EYES_DOWN':
         return set.eyesDownSeconds ?? 45;
@@ -67,6 +78,12 @@ function stepMs(s: GameState, set: Settings, c: Cursor): number {
         return set.voteSeconds;
       case 'TABLE_REVOTE':
         return set.revoteSeconds;
+      case 'VOTE_GRACE':
+        return set.voteGraceSeconds ?? 20;
+      case 'TABLE_SUCCESSOR':
+        return set.successorSeconds ?? 20;
+      case 'ROLE_CHECK':
+        return set.roleCheckSeconds ?? 15;
       case 'FINAL_DECISION':
         return set.finalDecisionSeconds;
       case 'FINAL_DECISION_REVEAL':
@@ -117,7 +134,7 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
     case 'QUESTION_REVEAL': {
       const t = ROUND_END[c.q!];
       if (t === undefined) return mk('QUESTION_DISCUSS', { q: c.q! + 1 });
-      if (teamsWithThree(s) > 0) return mk('NEXT_UP', { table: t, nextUp: { kind: 'table', table: t } });
+      if (teamsVoting(s, t) > 0) return mk('NEXT_UP', { table: t, nextUp: { kind: 'table', table: t } });
       if (t < 3) return roundCursor(s, (t + 1) as RoundNo);
       return mk('NEXT_UP', { nextUp: { kind: 'finale' } });
     }
@@ -129,9 +146,16 @@ function nextCursor(s: GameState, c: Cursor): Cursor | null {
       return votingCount(s, 3) > 0 ? mk('TABLE_VOTE', { table: 3 }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
     case 'TABLE_VOTE':
     case 'TABLE_REVOTE':
+    case 'VOTE_GRACE':
       return mk('TABLE_REVEAL', { table: c.table });
+    // A successor step is not counted ahead of time: it would tell the host that the role still to
+    // be revealed is a traitor's.
+    case 'TABLE_SUCCESSOR':
+      return mk('ROLE_CHECK', { table: c.table });
+    case 'ROLE_CHECK':
+      return roundCursor(s, (c.table! + 1) as RoundNo);
     case 'TABLE_REVEAL':
-      return c.table! < 3 ? roundCursor(s, (c.table! + 1) as RoundNo) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
+      return c.table! < 3 ? mk('ROLE_CHECK', { table: c.table }) : mk('NEXT_UP', { nextUp: { kind: 'finale' } });
     case 'SPLITSTEAL_TALK':
       return mk('SPLITSTEAL_CHOOSE');
     case 'SPLITSTEAL_CHOOSE':
@@ -217,7 +241,7 @@ export function projectRun(state: GameState, now: Ms, settings?: Settings): Proj
   const projectedRunSeconds = set.lobbyBudgetSeconds + (projectedEndAt - startedAt) / 1000;
   const targetRunSeconds = set.targetRunMinutes * 60;
   const deltaSeconds = projectedRunSeconds - targetRunSeconds;
-  const status = deltaSeconds > 60 ? 'late' : deltaSeconds < -120 ? 'early' : 'on_time';
+  const status = deltaSeconds > 60 ? 'late' : deltaSeconds < -180 ? 'early' : 'on_time';
   return { projectedRunSeconds, targetRunSeconds, deltaSeconds, projectedEndAt, status };
 }
 
@@ -232,14 +256,14 @@ const LEVERS: { key: TimerSettingKey; floor: number; label: string }[] = [
   { key: 'revealBeatSeconds', floor: 4, label: 'vote-reveal beats' },
   { key: 'voteSeconds', floor: 20, label: 'voting' },
   { key: 'eyesDownSeconds', floor: 30, label: 'eyes down' },
-  { key: 'roleCheckSeconds', floor: 6, label: 'the role-check cards' },
+  { key: 'roleCheckSeconds', floor: 10, label: 'the role checks' },
 ];
 
 /** The coach's timing fix when the run is projected late, else null. */
 export function computeFix(state: GameState, now: Ms): TimingFix | null {
   const base = projectRun(state, now);
   if (!base || base.status !== 'late') return null;
-  const goal = base.targetRunSeconds + 30;
+  const goal = base.targetRunSeconds;
   const patched: Settings = { ...state.settings };
   const changes: Partial<Record<TimerSettingKey, number>> = {};
   const briefingAhead = state.phase?.phase === 'LOBBY';

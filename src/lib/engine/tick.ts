@@ -1,7 +1,8 @@
 import type { GameState, Ms, Rng } from '@/lib/types';
 import { botStep } from './bots';
 import { advance } from './phases';
-import { tableRecord } from './votes';
+import { openStage, requiredVoters, tableRecord } from './votes';
+import { namings } from './successor';
 import { eligibleGuessers } from './tiebreak';
 import { eligibleChoosers } from './splitsteal';
 import { clone } from './util';
@@ -24,21 +25,30 @@ export function earlyExitAt(s: GameState): number | null {
       break;
     case 'QUESTION_ANSWER': {
       const i = ph.questionIndex;
-      at = maxAt(active.map((p) => s.answers.find((a) => a.playerId === p.id && a.questionIndex === i)?.at));
+      // The last first answer ends the step. When everyone had already answered during the
+      // discussion the step runs its full time (or until the host taps "Everyone is in").
+      at = maxAt(
+        active.map((p) => {
+          const a = s.answers.find((x) => x.playerId === p.id && x.questionIndex === i);
+          return a?.firstAt ?? a?.at;
+        }),
+      );
+      if (at != null && at < ph.enteredAt) return null;
       break;
     }
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const rec = tableRecord(s, ph.table!);
-      if (!rec) return null;
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
-      const teams = new Set(
-        rec.teams.filter((tt) => tt.voting && (stage === 'main' || tt.revoteOptions != null)).map((tt) => tt.teamId),
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
+      const stage = openStage(ph)!;
+      at = maxAt(
+        requiredVoters(s, ph.table!, stage).map((p) => s.votes.find((v) => v.playerId === p.id && v.table === ph.table && v.stage === stage)?.at),
       );
-      const voters = active.filter((p) => teams.has(p.teamId));
-      at = maxAt(voters.map((p) => s.votes.find((v) => v.playerId === p.id && v.table === ph.table && v.stage === stage)?.at));
       break;
     }
+    case 'TABLE_SUCCESSOR':
+      // A banished traitor who has left never answers: the timer picks for them.
+      at = maxAt(namings(s, ph.table!).map((tt) => tt.successor.chosenAt));
+      break;
     case 'FINAL_DECISION': {
       const rec = tableRecord(s, 3);
       if (!rec) return null;

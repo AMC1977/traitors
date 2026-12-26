@@ -1,10 +1,11 @@
 import type { GameState, Ms, OptionIndex, Player, Rng } from '@/lib/types';
 
-import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordSplitStealChoice, recordTiebreakGuess, recordVote } from './playerActions';
+import { recordAnswer, recordConfirm, recordDecision, recordJuryPicks, recordSplitStealChoice, recordSuccessor, recordTiebreakGuess, recordVote } from './playerActions';
 import { eligibleGuessers } from './tiebreak';
 import { eligibleChoosers } from './splitsteal';
 import { hash01, hash32, mulberry32, randInt, shuffle } from './rng';
-import { isRevoting, offeredOptions, teamTable } from './votes';
+import { missingVoters, offeredOptions, openStage, teamTable } from './votes';
+import { namings, successorOptions } from './successor';
 import { EngineError, maxPicks } from './util';
 
 /**
@@ -41,21 +42,29 @@ function taskFor(s: GameState): { candidates: Player[]; act: BotTask } | null {
       };
     }
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
       const t = ph.table!;
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
+      const stage = openStage(ph)!;
+      const missing = new Set(missingVoters(s, t, stage).map((p) => p.id));
       return {
-        candidates: bots.filter((p) => {
-          if (p.status !== 'active') return false;
-          const tt = teamTable(s, t, p.teamId);
-          if (!tt || !tt.voting || (stage === 'revote' && !isRevoting(tt))) return false;
-          return !s.votes.some((v) => v.playerId === p.id && v.table === t && v.stage === stage);
-        }),
+        candidates: bots.filter((p) => missing.has(p.id)),
         act: (p, at, rng) => {
           const tt = teamTable(s, t, p.teamId)!;
           const options = offeredOptions(tt, stage, p.id);
           if (options.length === 0) return;
           recordVote(s, p, t, stage, options[randInt(rng, options.length)], at, 'bot');
+        },
+      };
+    }
+    case 'TABLE_SUCCESSOR': {
+      const t = ph.table!;
+      const open = namings(s, t).filter((tt) => tt.successor.chosenId == null);
+      return {
+        candidates: bots.filter((p) => p.status === 'banished' && open.some((tt) => tt.successor.byId === p.id)),
+        act: (p, at, rng) => {
+          const options = successorOptions(s, p.teamId);
+          if (options.length > 0) recordSuccessor(s, p, t, options[randInt(rng, options.length)].id, at, 'bot');
         },
       };
     }

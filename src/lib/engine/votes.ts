@@ -1,6 +1,8 @@
 import type { GameState, TableNo, TableRecord, TallyEntry, TeamTable, VoteStage, VoteTarget } from '@/lib/types';
 import { NOBODY } from '@/lib/types';
-import { floorReason, livingMembers, voteFloor } from './util';
+import type { Actor, Ms, PhaseState, Player } from '@/lib/types';
+import { addLog, floorReason, livingMembers, voteFloor } from './util';
+import { draw } from './rng';
 
 export function tableRecord(s: GameState, t: TableNo): TableRecord | undefined {
   return s.tables.find((r) => r.table === t);
@@ -34,29 +36,79 @@ export function buildTableRecord(s: GameState, t: TableNo): TableRecord {
   return rec;
 }
 
-/** Set main-vote options for every voting team (living teammates, plus NOBODY on tables 1-2). */
+/** Set main-vote options for every voting team: its living members. Nobody can vote for "nobody". */
 export function setVoteOptions(s: GameState, t: TableNo): void {
   const rec = tableRecord(s, t);
   if (!rec) return;
   for (const tt of rec.teams) {
     if (!tt.voting) continue;
     if (dropBelowFloor(s, tt)) continue;
-    const ids = livingMembers(s, tt.teamId).map((p) => p.id);
-    tt.options = t === 3 ? ids : [...ids, NOBODY];
+    tt.options = livingMembers(s, tt.teamId).map((p) => p.id);
   }
 }
 
 /** Options offered to one voter in the given stage (never themself). */
 export function offeredOptions(tt: TeamTable, stage: VoteStage, voterId: string): VoteTarget[] {
   const base = stage === 'main' ? tt.options : tt.revoteOptions ?? [];
-  return base.filter((o) => o !== voterId);
+  return base.filter((o) => o !== voterId && o !== NOBODY);
 }
 
 export function isRevoting(tt: TeamTable): boolean {
   return tt.voting && tt.revoteOptions != null;
 }
 
-/** Tally with the non-voter rule: active non-voters add to NOBODY when it is an option, else abstain. */
+/** Which vote is open (including its grace period), or null. */
+export function openStage(ph: PhaseState | null): VoteStage | null {
+  if (!ph) return null;
+  if (ph.phase === 'TABLE_VOTE') return 'main';
+  if (ph.phase === 'TABLE_REVOTE') return 'revote';
+  return ph.phase === 'VOTE_GRACE' ? ph.voteStage ?? 'main' : null;
+}
+
+/** Everyone who must vote now: living members of the voting (or tied) teams with someone to vote for. */
+export function requiredVoters(s: GameState, t: TableNo, stage: VoteStage): Player[] {
+  const rec = tableRecord(s, t);
+  if (!rec) return [];
+  return s.players.filter((p) => {
+    if (p.status !== 'active') return false;
+    const tt = rec.teams.find((x) => x.teamId === p.teamId);
+    return !!tt && tt.voting && (stage === 'main' || isRevoting(tt)) && offeredOptions(tt, stage, p.id).length > 0;
+  });
+}
+
+export function missingVoters(s: GameState, t: TableNo, stage: VoteStage): Player[] {
+  return requiredVoters(s, t, stage).filter((p) => !s.votes.some((v) => v.playerId === p.id && v.table === t && v.stage === stage));
+}
+
+/** The grace period is over: the game casts a random valid vote for everyone still missing. */
+export function castMissingVotes(s: GameState, t: TableNo, stage: VoteStage, at: Ms, actor: Actor): void {
+  for (const p of missingVoters(s, t, stage)) {
+    const options = offeredOptions(teamTable(s, t, p.teamId)!, stage, p.id);
+    const target = draw(`${s.botSeed}:gamevote:${t}:${stage}:${p.id}`, options);
+    s.votes.push({ playerId: p.id, table: t, stage, target, at, byGame: true });
+    addLog(s, at, 'game_vote', actor, { playerId: p.id, table: t, stage, target });
+  }
+}
+
+/** A player left during a vote: votes for them are void, so those voters choose again. */
+export function dropFromVotes(s: GameState, playerId: string): void {
+  for (const rec of s.tables) {
+    for (const tt of rec.teams) {
+      if (tt.mainTally == null) {
+        tt.options = tt.options.filter((o) => o !== playerId);
+        s.votes = s.votes.filter((v) => !(v.table === rec.table && v.stage === 'main' && v.target === playerId));
+      } else if (tt.revoteOptions != null && tt.revoteTally == null) {
+        tt.revoteOptions = tt.revoteOptions.filter((o) => o !== playerId);
+        s.votes = s.votes.filter((v) => !(v.table === rec.table && v.stage === 'revote' && v.target === playerId));
+      }
+    }
+  }
+}
+
+/**
+ * One entry per option. Voting is compulsory, so the counts add up to the living voters. (Games
+ * saved before that rule could offer NOBODY, which then also took the missing votes.)
+ */
 export function tally(s: GameState, t: TableNo, stage: VoteStage, tt: TeamTable): TallyEntry[] {
   const living = livingMembers(s, tt.teamId);
   const livingIds = new Set(living.map((p) => p.id));
@@ -128,10 +180,13 @@ export function resolveRevote(s: GameState, t: TableNo): void {
     if (dropBelowFloor(s, tt)) continue;
     const top = tops(entries);
     if (top.length === 1) {
-      // A revote that collapses to one option nobody voted for is still a tie: nobody.
-      tt.outcome = outcomeFor(top[0], entries, entries.every((e) => e.votes === 0) ? 'tie_after_revote' : 'most_votes');
+      tt.outcome = outcomeFor(top[0], entries, 'most_votes');
     } else {
-      tt.outcome = { kind: 'nobody', reason: 'tie_after_revote' };
+      // Tied twice: a random draw between the tied players only.
+      const tied = top.filter((o) => o !== NOBODY);
+      tt.outcome = tied.length
+        ? { kind: 'banish', playerId: draw(`${s.botSeed}:tiedraw:${t}:${tt.teamId}`, tied), byDraw: true }
+        : { kind: 'nobody', reason: 'tie_after_revote' };
     }
   }
 }

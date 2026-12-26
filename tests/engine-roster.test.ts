@@ -15,14 +15,15 @@ describe('roster changes', () => {
     g.toPhase('QUESTION_ANSWER', 0);
     g.answer('Lobby Name', true);
     g.toPhase('TABLE_VOTE');
-    g.vote('Lobby Name', 'nobody');
+    const mate = g.s.players.find((p) => p.teamId === p0.teamId && p.id !== p0.id)!;
+    g.vote('Lobby Name', mate.name);
     g.host({ type: 'rename_player', playerId: p0.id, name: 'Game Name' });
     const after = g.s.players.find((p) => p.id === p0.id)!;
     expect(after.name).toBe('Game Name');
     expect(after.teamId).toBe(p0.teamId);
     expect(after.role).toBe(p0.role);
     expect(g.s.answers.find((a) => a.playerId === p0.id)).toBeDefined();
-    expect(g.s.votes.find((v) => v.playerId === p0.id)!.target).toBe('nobody');
+    expect(g.s.votes.find((v) => v.playerId === p0.id)!.target).toBe(mate.id);
     expect(playerView(g.s, p0.id, ctx.now).me.name).toBe('Game Name');
     const dup = applyHostAction(g.s, { type: 'rename_player', playerId: p0.id, name: g.s.players[1].name.toUpperCase() }, ctx);
     expect(dup.ok ? null : dup.error).toBe('validation');

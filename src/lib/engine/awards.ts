@@ -36,7 +36,7 @@ export function computeAwards(s: GameState): Awards {
   }
   const faithful = new Set(players(s).filter((p) => p.role === 'faithful').map((p) => p.id));
   for (const v of s.votes) {
-    if (faithful.has(v.target)) voted.set(v.target, (voted.get(v.target) ?? 0) + 1);
+    if (!v.byGame && faithful.has(v.target)) voted.set(v.target, (voted.get(v.target) ?? 0) + 1);
   }
   return { mostCorrect: top(correct), loneCorrect: top(lone), mostVotedInnocent: top(voted) };
 }
@@ -52,7 +52,7 @@ export function publicAwards(s: GameState, awards: Awards | null | undefined): P
 export function playerRecord(s: GameState, playerId: string): PlayerRecord {
   const mine = s.answers.filter((a) => a.playerId === playerId);
   const living = mine.filter((a) => !a.jury);
-  const votes = s.votes.filter((v) => v.playerId === playerId);
+  const votes = s.votes.filter((v) => v.playerId === playerId && !v.byGame);
   const publicTraitors = new Set(s.players.filter((p) => p.role === 'traitor' && p.roleRevealedAt != null).map((p) => p.id));
   return {
     answered: living.length,

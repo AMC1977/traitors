@@ -116,6 +116,10 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
       const sound: SoundName = st.beat === 'WINNER' ? 'fanfare' : st.beat === 'ANSWER' ? 'reveal' : 'tick';
       return { key: `tbr:${st.beat}:${st.currentPartyKey ?? ''}`, sound };
     }
+    case 'successor':
+      return { key: `su:${st.table}`, sound: 'traitor' };
+    case 'roleCheck':
+      return { key: `rc:${st.table}`, sound: 'card' };
     case 'eyesDown':
       return { key: `ed:${st.round}`, sound: 'card' };
     case 'houseFinale': {
@@ -194,7 +198,7 @@ export function BigScreen({ screenToken: firstToken }: { screenToken: string }) 
   const st = v.stage;
   const house = isHouse(v);
   const showStrip =
-    ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp', 'eyesDown'].includes(st.type);
+    ['question', 'questionReveal', 'tableDiscuss', 'tableVote', 'tableReveal', 'finalDecision', 'finalDecisionReveal', 'nextUp', 'eyesDown', 'successor', 'roleCheck'].includes(st.type);
   const timed = !!v.timer && (v.timer.endsAt != null || v.timer.paused);
   const urgent = remaining != null && remaining <= 5000 && (st.type === 'question' || st.type === 'tableVote' || st.type === 'finalDecision');
 
@@ -358,6 +362,10 @@ function StageView({ v, remaining }: { v: ScreenView; remaining: number | null }
           </div>
         </div>
       );
+    case 'successor':
+      return <SuccessorStage st={st} />;
+    case 'roleCheck':
+      return <RoleCheckStage st={st} />;
     case 'nextUp':
       return (
         <div className={s.nextUp} key={st.label}>
@@ -502,14 +510,14 @@ function QuestionStage({ v, st }: { v: ScreenView; st: Stage<'question'> }) {
       <div className={s.counts}>
         {isHouse(v) ? (
           st.stage === 'discuss' ? (
-            <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over at the table. Answers open soon.</span>
+            <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over at the table. Answer on your phone when you are ready.</span>
           ) : (
             <span className={s.count}>
               Answers in: {st.teams[0]?.answered ?? 0} of {st.teams[0]?.living ?? 0}
             </span>
           )
         ) : st.stage === 'discuss' ? (
-          <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over with your team. Answers open soon.</span>
+          <span className={s.count} style={{ color: 'var(--muted)' }}>Talk it over with your team. Answer on your phone when you are ready.</span>
         ) : (
           st.teams.map((t) => {
             const pt = team(t.teamId);
@@ -620,13 +628,53 @@ function TableDiscuss({ v, st }: { v: ScreenView; st: Stage<'tableDiscuss'> }) {
   );
 }
 
+/** VOTE_GRACE headline. */
+function WaitingFor({ names }: { names: string[] }) {
+  return (
+    <>
+      Waiting for <span style={{ color: 'var(--gold)' }}>{andList(names) || 'the last vote'}</span>
+      <span className={s.sub} style={{ display: 'block', marginTop: '0.6em', fontSize: '0.45em' }}>
+        When the clock runs out, the game votes for you at random.
+      </span>
+    </>
+  );
+}
+
+/** TABLE_SUCCESSOR and ROLE_CHECK, both modes. Never says who. */
+function SuccessorStage({ st }: { st: Stage<'successor'> }) {
+  const many = st.traitorNames.length > 1;
+  return (
+    <div className={s.enter} key="successor">
+      <div className={s.kicker}>{tableTitle(st.table)}</div>
+      <h1 className={s.titleGold}>{many ? 'The traitors are naming successors' : 'The traitor is naming a successor'}</h1>
+      <div className={s.sub}>
+        {andList(st.traitorNames)} {many ? 'are' : 'is'} choosing in secret. One of you is about to become a traitor.
+      </div>
+    </div>
+  );
+}
+
+function RoleCheckStage({ st }: { st: Stage<'roleCheck'> }) {
+  return (
+    <div className={s.enter} key="roleCheck">
+      <div className={s.kicker}>Role check</div>
+      {st.successors > 0 ? (
+        <h1 className={s.titleGold}>{st.successors > 1 ? 'The traitors have named their successors' : 'The traitor has named a successor'}</h1>
+      ) : (
+        <h1 className={s.title}>Check your role</h1>
+      )}
+      <div className={s.sub}>Everyone: hold to check your role on your phone. Tell nobody.</div>
+    </div>
+  );
+}
+
 function TableVote({ v, st }: { v: ScreenView; st: Stage<'tableVote'> }) {
   const team = useTeams(v);
   return (
     <div style={{ width: '100%' }}>
       <div className={s.kicker}>{tableTitle(st.table)}</div>
       <h1 className={s.title} style={{ fontSize: '5em' }}>
-        {st.stage === 'revote' ? 'A tie. Vote again.' : 'Vote now. Your vote is secret.'}
+        {st.waitingFor ? <WaitingFor names={st.waitingFor} /> : st.stage === 'revote' ? 'A tie. Vote again.' : 'Vote now. Everyone must vote.'}
       </h1>
       <div className={s.tableGrid}>
         {st.teams.map((t) => {
@@ -659,6 +707,14 @@ function TableVote({ v, st }: { v: ScreenView; st: Stage<'tableVote'> }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function DrawNote() {
+  return (
+    <div className={s.sub} style={{ fontSize: '0.55em', marginTop: '0.3em' }}>
+      Still tied, so the game drew the name at random
     </div>
   );
 }
@@ -702,6 +758,7 @@ function TableReveal({ v, st }: { v: ScreenView; st: Stage<'tableReveal'> }) {
                 (t.banishedName ? (
                   <div className={s.banished}>
                     {pt?.name} banishes <strong>{t.banishedName}</strong>
+                    {t.byDraw && <DrawNote />}
                   </div>
                 ) : (
                   <div className={s.banished}>{pt?.name} banishes nobody</div>
@@ -1372,7 +1429,7 @@ function HouseTableVote({ st }: { st: Stage<'tableVote'> }) {
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div className={s.kicker}>{tableTitle(st.table)}</div>
       <h1 className={s.title} style={{ fontSize: '5em' }}>
-        {!active ? 'No vote this time' : st.stage === 'revote' ? 'A tie. Vote again.' : 'Vote now. Your vote is secret.'}
+        {!active ? 'No vote this time' : st.waitingFor ? <WaitingFor names={st.waitingFor} /> : st.stage === 'revote' ? 'A tie. Vote again.' : 'Vote now. Everyone must vote.'}
       </h1>
       {t && (
         <div className={s.tableGrid}>
@@ -1444,6 +1501,7 @@ function HouseTableReveal({ st }: { st: Stage<'tableReveal'> }) {
             (t.banishedName ? (
               <div className={s.banished}>
                 The table banishes <strong>{t.banishedName}</strong>
+                {t.byDraw && <DrawNote />}
               </div>
             ) : (
               <div className={s.banished}>The table banishes nobody</div>

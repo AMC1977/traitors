@@ -37,4 +37,4 @@ export function checkHostActionSizes(action: HostAction): void {
 }
 
 /** Actions that act on "the current step": guarded by `expectSeq`/`expectBeat`. */
-export const STEP_ACTIONS = new Set(['start', 'next', 'end_now', 'pause', 'resume', 'add_time', 'undo']);
+export const STEP_ACTIONS = new Set(['start', 'next', 'end_now', 'close_answers', 'pause', 'resume', 'add_time', 'undo']);

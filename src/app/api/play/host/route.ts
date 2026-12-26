@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /** What a house host may do from their phone (TECH_SPEC 17.7). */
-const HOST_PHONE_ACTIONS = new Set(['start', 'next', 'pause', 'resume', 'add_time', 'end_now', 'approve_rejoin', 'reject_rejoin', 'remove_player']);
+const HOST_PHONE_ACTIONS = new Set(['start', 'next', 'pause', 'resume', 'add_time', 'end_now', 'close_answers', 'approve_rejoin', 'reject_rejoin', 'remove_player']);
 
 export async function POST(req: Request): Promise<Response> {
   return handle(async () => {

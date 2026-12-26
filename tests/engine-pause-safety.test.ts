@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Phase } from '@/lib/types';
-import { NOBODY } from '@/lib/types';
 import { computeFinalResults } from '@/lib/engine/finale';
 import { LOG_KEEP } from '@/lib/engine/util';
 import { mulberry32 } from '@/lib/engine/rng';
@@ -48,7 +47,7 @@ describe('pause and undo never skip a phase', () => {
         g.vote(a2, a1);
         g.vote(a3, a2);
         g.vote(a4, a1);
-        g.team(1).forEach((n) => g.vote(n, 'nobody'));
+        g.banish(1, g.team(1)[0]);
       },
       'TABLE_REVOTE',
       20,
@@ -63,6 +62,7 @@ describe('pause and undo never skip a phase', () => {
     g.vote(a2, a1);
     g.vote(a3, a2);
     g.vote(a4, a1);
+    g.banish(1, g.team(1)[0]);
     g.next();
     expect(g.phase).toBe('TABLE_REVOTE');
     pauseActResume(
@@ -80,9 +80,9 @@ describe('pause and undo never skip a phase', () => {
   });
 
   it('final decisions cast while paused: the decision reveal starts at resume', () => {
-    const g = Game.start(8);
+    const g = Game.start(10);
     g.toPhase('FINAL_DECISION');
-    pauseActResume(g, () => g.s.players.forEach((p) => g.act(p.name, { type: 'final_decision', choice: 'end' })), 'FINAL_DECISION_REVEAL', 12);
+    pauseActResume(g, () => g.s.players.filter((p) => p.status === 'active').forEach((p) => g.act(p.name, { type: 'final_decision', choice: 'end' })), 'FINAL_DECISION_REVEAL', 12);
   });
 
   it('undo after early-exit answers, resume later: the next phase is shown again in full', () => {
@@ -118,7 +118,7 @@ describe('pause and undo never skip a phase', () => {
 });
 
 describe('removed players in votes and the jury', () => {
-  it('a player removed during the vote can never be banished; votes for them count as nobody', () => {
+  it('a player removed during the vote can never be banished; those who voted for them vote again', () => {
     const g = Game.start(8);
     const [a1, a2, a3, a4] = g.team(0);
     g.toPhase('TABLE_VOTE');
@@ -126,11 +126,16 @@ describe('removed players in votes and the jury', () => {
     g.vote(a2, a4);
     g.vote(a3, a4);
     g.host({ type: 'remove_player', playerId: g.pid(a4) });
-    g.next();
+    // Their votes are void: the three left can vote again, for somebody still in the game.
+    expect(g.s.votes).toHaveLength(0);
+    g.vote(a1, a2);
+    g.vote(a2, a1);
+    g.vote(a3, a2);
+    g.toPhase('TABLE_REVEAL');
     const tt = g.teamTable(1, 0);
-    expect(tt.outcome).toEqual({ kind: 'nobody', reason: 'most_votes' });
+    expect(tt.outcome).toEqual({ kind: 'banish', playerId: g.pid(a2) });
     expect(tt.mainTally!.find((e) => e.target === g.pid(a4))).toBeUndefined();
-    expect(tt.mainTally!.find((e) => e.target === NOBODY)!.votes).toBe(3);
+    expect(tt.mainTally!.reduce((n, e) => n + e.votes, 0)).toBe(3);
     g.toPhase('NEXT_UP');
     expect(g.s.players.find((p) => p.name === a4)!.status).toBe('removed');
   });

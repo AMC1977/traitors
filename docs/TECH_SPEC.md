@@ -1,6 +1,6 @@
 # The Traitors Quiz: technical specification (build contract)
 
-Status: FROZEN contract for build agents A, B, C. Product rules: `docs/SPEC.md` (cited as §n). Shared types: `src/lib/types.ts` (frozen, owned by the spec agent). Where this document and SPEC.md differ, this document wins; every such choice is listed in §2.
+Status: FROZEN contract for build agents A, B, C. Product rules: `docs/SPEC.md` (cited as §n). Shared types: `src/lib/types.ts` (frozen, owned by the spec agent). Where this document and SPEC.md differ, this document wins; every such choice is listed in §2. **§19 (26 December) wins over everything before it**: votes for nobody, abstentions, the recruit, the answer aid and the role check on the round card are gone.
 
 Stack: Next.js 15 App Router, React 19, TypeScript strict, vitest (`tests/**/*.test.ts`, node env), `@supabase/supabase-js`, `qrcode`. Install nothing else. Path alias `@/*` = `src/*`.
 
@@ -789,3 +789,33 @@ Product list and the owner's choices: `docs/MODIFICATIONS.md`. Where this sectio
 - **Round 3 discussion (10):** `round3DiscussSeconds` (teams 45, house 60).
 - **Empty pool (13):** a team session created without a set gets the starter bank; auto-fill on an empty pool fails with a message.
 - Default 8-player team run: 32:26 nominal (target 32 minutes).
+
+---
+
+## 19. Compulsory votes, successors, open answers (26 December)
+
+Product rules: SPEC §2, §3, §9. Tests: `tests/engine-rules.test.ts`. No database change: a new input kind is just a value in the existing `player_inputs.kind` text column.
+
+**Phases.** Three new ones, in both modes:
+
+| Phase | Entered from | Length | Ends early | Next |
+|---|---|---|---|---|
+| VOTE_GRACE (`phase.voteStage` main or revote) | TABLE_VOTE or TABLE_REVOTE left with votes missing (timer, `next` or `end_now`) | `voteGraceSeconds` 20 | the last missing vote | `castMissingVotes`, then as the vote it belongs to |
+| TABLE_SUCCESSOR | TABLE_REVEAL of table 1 or 2, if `openSuccessors` finds a banished traitor whose team is still at the vote floor (house: and no other living traitor) | `successorSeconds` 20 | every namer has chosen | `resolveSuccessors`, ROLE_CHECK |
+| ROLE_CHECK | TABLE_REVEAL (table 1 or 2) or TABLE_SUCCESSOR | `roleCheckSeconds` 15 | never | the next round |
+
+**Randomness.** The game vote, the second-tie draw and the unnamed successor use `draw(key, list)` in `rng.ts`: seeded by `botSeed`, so every re-derivation of the same state agrees. Never `Math.random` or `ctx.rng` inside a phase exit.
+
+**Votes (`votes.ts`).** `NOBODY` is never offered. `requiredVoters` and `missingVoters` drive early exit, grace, live panel and coach. `Vote.byGame` marks a vote cast by the game; it is left out of a player's record and the most-suspected award. `TableOutcome.byDraw` marks a draw. Removing a player mid-vote voids votes for them (`dropFromVotes`) and those voters choose again. `{kind: 'nobody'}` survives for games saved before this change, and for a vote whose every candidate has left.
+
+**Successor (`successor.ts`).** `TeamTable.successor` holds `{byId, chosenId, chosenAt, playerId, auto, effective}`; `Player.successorOf` and `recruitedAt` are set when `effective`. Input `name_successor {table, target}`, kind `successor`, key `s<table>`, locked once sent. `effective: false` (already a traitor) is shown only in the results. Each named successor adds one to jurors' `maxPicks`. A juror's pick of their own successor never scores.
+
+**Answers.** `recordAnswer` accepts QUESTION_DISCUSS as well as QUESTION_ANSWER. `Answer.firstAt` keeps the first answer time: QUESTION_ANSWER ends early on the last *first* answer, so when everyone had already answered during the discussion the step runs in full. Host action `close_answers` (console and house host's phone) needs `everyoneIn(state)` and goes straight to QUESTION_REVEAL.
+
+**Green tick.** `settings.traitorTick` (`always`, `hold`, `off`; absent = always) replaces `answerAid`. `aidCorrectIndex` and `aidMode` reach living traitors only. With the tick off and no eyes down, a successor's role check lists the answers still to come, because they had no briefing.
+
+**Visibility.** The big screen learns who is being waited for, that a successor was named, and nothing else new. The projected finish never counts a successor step ahead of time: it would tell a playing host that the role about to be revealed is a traitor's. ROLE_CHECK cannot be undone.
+
+**Projection.** Every vote costs a member, so later tables are projected with fewer teams at the floor. Team defaults: 30:13 for 8 players, 32:50 for 10, 34:18 for 14 or more; target 33 (eyes down 36). On time is from 3 minutes early to 1 minute late.
+
+**CSV.** Two columns at the end: `successor_of`, `votes_cast_by_game`.

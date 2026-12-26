@@ -7,7 +7,8 @@ import { defaultRulesFor, renderRules, rulesNumbers } from '@/lib/rules';
 import { display } from '../fraction';
 import { publicAwards } from '../awards';
 import { nextUpLabel } from '../phases';
-import { isRevoting, shownTally, tableRecord } from '../votes';
+import { isRevoting, missingVoters, openStage, shownTally, tableRecord } from '../votes';
+import { namings } from '../successor';
 import {
   beatIndexOf,
   publicDetective,
@@ -133,13 +134,15 @@ function stageOf(state: GameState): ScreenStage {
       };
     }
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
+      const stage = openStage(ph)!;
       const rec = tableRecord(state, ph.table!);
       return {
         type: 'tableVote',
         table: ph.table!,
         stage,
+        ...(ph.phase === 'VOTE_GRACE' ? { waitingFor: missingVoters(state, ph.table!, stage).map((p) => p.name) } : {}),
         teams: state.teams.map((t) => {
           const tt = rec?.teams.find((x) => x.teamId === t.id);
           const l = living(t.id);
@@ -154,6 +157,14 @@ function stageOf(state: GameState): ScreenStage {
         }),
       };
     }
+    case 'TABLE_SUCCESSOR':
+      return {
+        type: 'successor',
+        table: ph.table!,
+        traitorNames: namings(state, ph.table!).map((tt) => voteLabel(state, tt.successor.byId)),
+      };
+    case 'ROLE_CHECK':
+      return { type: 'roleCheck', table: ph.table!, successors: namings(state, ph.table!).length };
     case 'TABLE_REVEAL': {
       const beats = ph.tableBeats ?? [];
       const bi = ph.beatIndex ?? 0;
@@ -171,6 +182,7 @@ function stageOf(state: GameState): ScreenStage {
         };
         if (entry.nameShown) {
           entry.banishedName = tt?.outcome?.kind === 'banish' ? voteLabel(state, tt.outcome.playerId) : null;
+          if (tt?.outcome?.kind === 'banish' && tt.outcome.byDraw) entry.byDraw = true;
         }
         if (reached(bi, beatIndexOf(beats, 'ROLE', t.id)) && tt?.outcome?.kind === 'banish') {
           const p = state.players.find((x) => x.id === (tt.outcome as { playerId: string }).playerId);

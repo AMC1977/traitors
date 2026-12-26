@@ -11,8 +11,9 @@ const Q: TiebreakQuestion = { id: 'tb_test', text: 'Zebra tie-break question?', 
 /** A human game with a fixed tie-break question. */
 function game(seed = 1): Game {
   const g = Game.start(8, seed);
+  g.skipTables = true;
   // Pots stay level (nobody answers) so first place ties; the catch bonus would break that.
-  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number', traitorCatchBonus: 0, recruitWhenAllCaught: false } };
+  g.s = { ...g.s, tiebreakQuestion: { ...Q }, settings: { ...g.s.settings, tieMode: 'number', traitorCatchBonus: 0 } };
   return g;
 }
 
@@ -20,13 +21,16 @@ function traitorOf(g: Game, team: number): string {
   return g.s.players.find((p) => p.teamId === g.s.teams[team].id && p.role === 'traitor')!.name;
 }
 
-/** Banish the traitor of each listed team at round table 1 (everyone else votes for them). */
+/** The traitor of each listed team is already out, caught at round table 1 with no successor. */
 function banishTraitors(g: Game, teams: number[]): void {
-  g.toPhase('TABLE_VOTE');
-  for (const t of teams) {
-    const tr = traitorOf(g, t);
-    for (const n of g.team(t)) if (n !== tr) g.vote(n, tr);
-  }
+  const names = teams.map((t) => traitorOf(g, t));
+  g.toPhase('QUESTION_DISCUSS', 4);
+  g.s = {
+    ...g.s,
+    players: g.s.players.map((p) =>
+      names.includes(p.name) ? { ...p, status: 'banished', banishedAtTable: 1, banishedAt: g.ctx.now, roleRevealedAt: g.ctx.now } : p,
+    ),
+  };
 }
 
 function toTiebreak(g: Game): void {
@@ -249,7 +253,11 @@ describe('tie-break', () => {
     s = host(s, { type: 'start' }, ctx);
     let now = ctx.now;
     const rng = mulberry32(3);
-    while (s.phase!.phase !== 'FINALE') s = tick(s, (now += 1000), rng);
+    const g = new Game(s, ctx);
+    g.skipTables = true;
+    g.toPhase('FINALE');
+    s = g.s;
+    now = g.ctx.now;
     expect(s.tiebreak).not.toBeNull();
     s = host(s, { type: 'set_auto_play', on: true }, makeCtx(1, now));
     const phaseOf = (x: GameState) => x.phase!.phase as string;

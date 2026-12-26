@@ -1,7 +1,6 @@
 'use client';
 
-import type { NextUpTarget, PlayerView, RoleCheck } from '@/lib/types';
-import { RoleCheckHold } from './RoleScreen';
+import type { NextUpTarget, PlayerView } from '@/lib/types';
 import { RulesView } from '@/components/rules/RulesView';
 import { useRules } from '@/components/rules/useRules';
 import styles from './play.module.css';
@@ -142,24 +141,22 @@ export function NextUpScreen({
   target,
   label,
   house = false,
-  roleCheck = null,
 }: {
   target: NextUpTarget;
   label: string;
   house?: boolean;
-  roleCheck?: RoleCheck | null;
 }) {
   const hint =
     house && target.kind === 'table'
       ? target.table === 3
         ? 'The table decides: end the game, or banish once more.'
-        : 'The table decides who, if anyone, to banish.'
+        : 'The table must banish somebody. Everyone votes.'
       : target.kind === 'round'
       ? 'Get ready to talk it over.'
       : target.kind === 'table'
         ? target.table === 3
           ? 'Your team decides: end the game, or banish once more.'
-          : 'Your team decides who, if anyone, to banish.'
+          : 'Your team must banish somebody. Everyone votes.'
         : target.kind === 'tiebreak'
           ? 'First place is tied. One number question settles it.'
           : target.kind === 'splitsteal'
@@ -168,7 +165,6 @@ export function NextUpScreen({
   return (
     <Centre kicker="Next up" title={label}>
       <p className={styles.muted}>{hint}</p>
-      {roleCheck && <RoleCheckHold check={roleCheck} />}
     </Centre>
   );
 }

@@ -6,7 +6,7 @@ import type { ChecklistItem, HostAction } from '@/lib/types';
 import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { runCoachAction } from './CoachPanel';
 import type { SetupTab } from './SetupTabs';
-import type { TabProps } from './ui';
+import { EVERYONE_IN, type TabProps } from './ui';
 import s from './host.module.css';
 
 const CHECK_HINT: Record<ChecklistItem['id'], string> = {
@@ -175,6 +175,15 @@ function chooseMove(view: TabProps['view'], act: TabProps['act'], onGoSetup?: (t
         text: 'The game is paused',
         sub: 'Resume when the room is ready.',
         buttons: [{ label: 'Resume', onClick: () => void act({ type: 'resume' }) }],
+      };
+    }
+    if (view.everyoneIn) {
+      return {
+        key: null,
+        level: 'steady',
+        text: 'Everyone has answered',
+        sub: 'Skip to the reveal, or leave it and the timer runs as normal. They can still change their minds.',
+        buttons: [{ label: EVERYONE_IN, onClick: () => void act({ type: 'close_answers' }) }],
       };
     }
     const untimedStep = !!t && t.endsAt == null && view.phase?.phase !== 'ENDED';

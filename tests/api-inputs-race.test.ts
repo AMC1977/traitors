@@ -354,10 +354,12 @@ describe('retest 2 regressions', () => {
     }
     expect(host.phase?.phase).toBe('TABLE_VOTE');
     const voter = g.players.find((p) => host.tables[0]?.teams.some((tt) => tt.voting && host.players.find((x) => x.id === p.id)?.teamId === tt.teamId))!;
+    const teamOf = (id: string) => host.players.find((x) => x.id === id)?.teamId;
+    const mate = g.players.find((p) => p.id !== voter.id && teamOf(p.id) === teamOf(voter.id))!;
     const vote = () =>
       playAction.POST(
         req('/api/play/action', {
-          body: { action: { type: 'vote', table: 1, stage: 'main', target: 'nobody' } },
+          body: { action: { type: 'vote', table: 1, stage: 'main', target: mate.id } },
           headers: { 'x-player-token': voter.tok },
         }),
       );

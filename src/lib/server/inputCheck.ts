@@ -21,8 +21,12 @@ export function inputCounted(s: GameState, input: PendingInput): boolean {
     }
     case 'vote': {
       const r = s.votes.find((x) => x.playerId === input.playerId && x.table === a.table && x.stage === a.stage);
+      // The game voted because this one came too late.
+      if (r?.byGame) return false;
       return kept(r, r?.target === a.target);
     }
+    case 'name_successor':
+      return s.tables.some((t) => t.table === a.table && t.teams.some((tt) => tt.successor?.byId === input.playerId && tt.successor.chosenId === a.target));
     case 'final_decision': {
       const r = s.finalDecisions.find((x) => x.playerId === input.playerId);
       return kept(r, r?.choice === a.choice);
@@ -45,8 +49,13 @@ export function inputCounted(s: GameState, input: PendingInput): boolean {
       return kept(r, r?.target === a.target);
     }
     default:
-      return false;
+      return unknownAction(a);
   }
+}
+
+/** A new kind of action must say here how to recognise it: the compiler stops at this line until it does. */
+function unknownAction(_: never): boolean {
+  return false;
 }
 
 /** How far a paused or untimed step lets the store move an input later for ordering. */
@@ -80,6 +89,8 @@ export function slotFilled(s: GameState, input: PendingInput): boolean {
       return s.answers.some((x) => x.playerId === input.playerId && x.questionIndex === a.questionIndex);
     case 'vote':
       return s.votes.some((x) => x.playerId === input.playerId && x.table === a.table && x.stage === a.stage);
+    case 'name_successor':
+      return s.tables.some((t) => t.table === a.table && t.teams.some((tt) => tt.successor?.byId === input.playerId && tt.successor.chosenId != null));
     case 'final_decision':
       return s.finalDecisions.some((x) => x.playerId === input.playerId);
     case 'jury_picks':
@@ -91,6 +102,6 @@ export function slotFilled(s: GameState, input: PendingInput): boolean {
     case 'jury_predict':
       return (s.juryPredictions ?? []).some((x) => x.juryPlayerId === input.playerId && x.table === a.table);
     default:
-      return false;
+      return unknownAction(a);
   }
 }

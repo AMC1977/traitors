@@ -12,6 +12,7 @@ import type {
   Settings,
   Team,
 } from '@/lib/types';
+import { dropFromVotes } from './votes';
 import { CHRISTMAS, SLOT_COUNT, SLOT_ROUNDS } from '@/lib/types';
 import { DEFAULT_SETTINGS, HOUSE_MAX_PLAYERS, HOUSE_TEAM, houseTraitorCount, TEAM_DEFAULTS } from './defaults';
 import { ZERO } from './fraction';
@@ -250,6 +251,7 @@ export function removePlayer(s: GameState, playerId: string, ctx: EngineCtx): vo
       }
     }
   }
+  if (s.status === 'in_game') dropFromVotes(s, playerId);
   if (s.status === 'in_game' && s.finalResults != null) recomputeAfterLeaver(s);
   addLog(s, ctx.now, 'remove_player', ctx.actor, { playerId, name: p.name });
 }
@@ -335,12 +337,14 @@ const TIMER_LIMITS: Partial<Record<keyof Settings, [number, number]>> = {
   potTarget: [50, 100000],
   round3DiscussSeconds: [5, 600],
   roleCheckSeconds: [3, 60],
+  voteGraceSeconds: [5, 120],
+  successorSeconds: [5, 120],
   traitorCatchBonus: [0, 10000],
   targetRunMinutes: [5, 240],
 };
-const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'answerAid', 'soundOn', 'familySafeOnly', 'recruitWhenAllCaught', 'christmasQuestions'];
-/** Coach target for a team party with eyes down (34:41 nominal for 8 players). */
-const EYES_DOWN_TARGET_MINUTES = 35;
+const BOOL_KEYS: (keyof Settings)[] = ['autoRun', 'manualReveals', 'soundOn', 'familySafeOnly', 'christmasQuestions'];
+/** Coach target for a team party with eyes down (about 35 minutes nominal for 8 players). */
+const EYES_DOWN_TARGET_MINUTES = 36;
 /** Optional settings that are not in DEFAULT_SETTINGS (house party). */
 const EXTRA_KEYS: (keyof Settings)[] = ['mode', 'potTarget', 'eyesDownSeconds', 'familySafeOnly', 'christmasQuestions'];
 const SETUP_ONLY: (keyof Settings)[] = ['teamCount', 'traitorCount', 'baseQuestionValue', 'round3Multiplier'];
@@ -378,7 +382,9 @@ export function updateSettings(s: GameState, patch: Partial<Settings>, ctx: Engi
     if (SETUP_ONLY.includes(k) && s.status !== 'setup' && value !== s.settings[k]) {
       bail('wrong_status', `${key} can only change before publishing`);
     }
-    if (k === 'tieMode') {
+    if (k === 'traitorTick') {
+      if (value !== 'always' && value !== 'hold' && value !== 'off') bail('validation', 'traitorTick must be always, hold or off');
+    } else if (k === 'tieMode') {
       if (value !== 'split_steal' && value !== 'number') bail('validation', 'tieMode must be split_steal or number');
       if (value !== (s.settings.tieMode ?? 'split_steal')) assertTieModeChangeable(s);
     } else if (k === 'teamCount') {

@@ -21,6 +21,7 @@ import type {
   RoundNo,
 } from '@/lib/types';
 import { display } from '../fraction';
+import { successorsNamed } from '../successor';
 
 /** The viewer's own role. */
 export function ownRole(state: GameState, playerId: string): Role | null {
@@ -63,10 +64,10 @@ export function revealedCorrectIndex(state: GameState, i: number): OptionIndex |
   return revealed ? pq.correctIndex : null;
 }
 
-/** Answer aid: the current correct index for a living traitor while answerAid is on. */
+/** Green tick: the current correct option for a living traitor (successors included), unless the tick is off. */
 export function aidIndex(state: GameState, playerId: string): OptionIndex | undefined {
   const ph = state.phase;
-  if (!state.settings.answerAid || state.status !== 'in_game' || !ph) return undefined;
+  if ((state.settings.traitorTick ?? 'always') === 'off' || state.status !== 'in_game' || !ph) return undefined;
   if (ph.phase !== 'QUESTION_DISCUSS' && ph.phase !== 'QUESTION_ANSWER') return undefined;
   const p = state.players.find((x) => x.id === playerId);
   if (!p || p.status !== 'active' || p.role !== 'traitor') return undefined;
@@ -137,10 +138,10 @@ export function revealedRoles(state: GameState): RevealedRole[] {
   return out.sort((a, b) => a.at - b.at || a.idx - b.idx).map((x) => x.r);
 }
 
-/** Revealed traitors subtracted from the public count, and the viewer themself if a hidden traitor. Never below 1. */
+/** Revealed traitors subtracted from the public count (plus each successor named, which is announced), and the viewer themself if a hidden traitor. Never below 1. */
 export function publicMaxPicks(state: GameState, viewerId: string | null = null): number {
   const revealed = state.players.filter((p) => publicRole(p) === 'traitor').length;
-  let n = (state.publicTraitorCount ?? 0) - revealed;
+  let n = (state.publicTraitorCount ?? 0) + successorsNamed(state) - revealed;
   if (viewerId && ownRole(state, viewerId) === 'traitor' && publicRole(state.players.find((p) => p.id === viewerId)!) == null) n -= 1;
   return Math.max(1, n);
 }

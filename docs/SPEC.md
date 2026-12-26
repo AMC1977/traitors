@@ -141,7 +141,7 @@ The games master can override both numbers within 2 to 3 teams and 2 to 4 traito
 - Each living player must cast one vote for a living teammate. No phone offers a "nobody" option in any round, and no player can vote for themselves. Voting is compulsory and abstaining is not allowed. If the timer ends with votes missing, the big screen names those players and a 20-second grace period runs. The engine then casts a random valid vote for anyone still missing, and the results page marks it as cast by the game.
 - The player with the most votes is banished. Every round table ends with a banishment.
 - If the top spot is tied, there is one revote between the tied players only. If it is still tied, the engine banishes one of the tied players at random, and the reveal says the draw decided it. The draw is always between tied players and never across all of the team's living players.
-- A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing.
+- A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing. A team of four therefore never reaches the final vote, because two round tables always leave it with two.
 - Votes are secret. The reveal shows the vote totals per option, never who voted for whom.
 - A banished player's role (faithful or traitor) is shown to the whole room.
 
@@ -156,8 +156,8 @@ A traitor who is banished at round table 1 or 2 secretly names a successor, and 
 - The chosen player cannot refuse. They count as a traitor for the steal and for winning, from that moment.
 - If the chosen player is already a traitor, nothing changes and nobody is told, the banished traitor included. This keeps the other traitor hidden.
 - The big screen says "The traitor has named a successor" after every successor step. It never says who.
-- After every round table, each living player's phone shows "Hold to check your role" for 15 seconds. Every phone shows the same screen, so checking gives nobody away. This is how a successor learns their new role.
-- A successor has no advance briefing. They rely on the green tick during questions, and in house party mode on the next eyes down.
+- After round tables 1 and 2, each living player's phone shows "Hold to check your role" for 15 seconds. Every phone shows the same screen, so checking gives nobody away. This is how a successor learns their new role. The final vote has no role check, because no role can change after it.
+- A successor has no advance briefing. They rely on the green tick during questions, and in house party mode on the next eyes down. If the tick is switched off in a game without eyes down, their role check also lists the answers still to come.
 - The successor rule replaces the random recruit that the built game makes in teams mode once every traitor has been caught.
 
 ### The steal and the winner
@@ -542,6 +542,8 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] With the prompt ignored, the discussion and answer timers run to their normal end.
 - [ ] The big screen shows no count of answers received during the discussion step.
 - [ ] A traitor banished at round table 1 names a successor, and that player holds the traitor role from the next question.
+- [ ] In house party mode, a banished traitor is offered a successor step only when no other traitor is left at the table.
+- [ ] A house party of 5 to 8 that banishes a traitor at every vote ends with no traitor at the table.
 - [ ] A traitor banished at the final vote, or when no later vote can take place, is offered no successor step.
 - [ ] A banished traitor who makes no choice in 20 seconds gets a successor picked at random.
 - [ ] Naming a player who is already a traitor changes nothing and reveals nothing to any client.
@@ -641,7 +643,7 @@ The target gives traitors a reason to help. Pure guesswork should leave a table 
 - No vote takes place with four or fewer living players. That round table is skipped, or the game goes straight to the finale.
 - Banished players stop scoring and make detective picks as in section 3. Best detective is awarded only if at least one player was banished.
 - Every living player must vote. The grace period and the random vote in section 3 apply.
-- A traitor banished at round table 1 or 2 names a successor from the living players at the table, under the rules in section 3.
+- A traitor banished at round table 1 or 2 names a successor from the living players at the table, under the rules in section 3, but only if they were the last traitor left. While another traitor is still at the table, nobody is replaced. Otherwise a table with two traitors could never be cleared.
 - With 5 or 6 players the last possible vote comes early, so a traitor banished at that vote names no successor.
 
 ### The host as a player
@@ -730,7 +732,7 @@ The house rules page follows the rules-page requirements in section 5, with the 
 2. If the pot reaches 550 and a traitor is still at the table, the traitors take it all.
 3. If the pot reaches 550 and every traitor has been banished, the faithful share it.
 4. If you are faithful: use what the traitors know, then find them before the end.
-5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are banished at a round table, you secretly name a successor.
+5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are the last traitor left and are banished at a round table, you secretly name a successor.
 6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
 
 **House rules**

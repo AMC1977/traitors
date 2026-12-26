@@ -14,15 +14,16 @@ import { computeAwards } from './awards';
 
 export function computeDetective(s: GameState): DetectiveResult {
   const jurors = s.players.filter((p) => p.status === 'banished');
-  // Removed traitors are never revealed, so a pick of one never counts.
-  const traitorIds = new Set(s.players.filter((p) => p.role === 'traitor' && p.status !== 'removed').map((p) => p.id));
+  // Removed traitors are never revealed, so a pick of one never counts. Nor does a banished
+  // traitor's pick of the successor they named themself.
+  const traitors = new Map(s.players.filter((p) => p.role === 'traitor' && p.status !== 'removed').map((p) => [p.id, p] as const));
   const scores = jurors.map((j) => {
     const pick = s.juryPicks.find((x) => x.juryPlayerId === j.id);
     const ids = pick?.suspectIds ?? [];
     const predictions = predictionsRight(s, j.id);
     return {
       juryPlayerId: j.id,
-      correct: ids.filter((id) => traitorIds.has(id)).length + predictions,
+      correct: ids.filter((id) => traitors.has(id) && traitors.get(id)!.successorOf !== j.id).length + predictions,
       picks: ids.length,
       lockedAt: pick ? pick.updatedAt : null,
       predictionsCorrect: predictions,

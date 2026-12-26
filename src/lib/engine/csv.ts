@@ -19,6 +19,7 @@ export function resultsCsv(state: GameState): string {
     'jury_picks', 'jury_correct', 'holds', 'rank', 'winner', 'best_detective',
     'tiebreak_question', 'tiebreak_answer', 'tiebreak_guess', 'tiebreak_party_guess', 'won_by_tiebreak',
     'showdown_party', 'showdown_choice', 'showdown_decision', 'showdown_payout', 'decided_by',
+    'successor_of', 'votes_cast_by_game',
   ];
   const ss = state.splitSteal ?? null;
   const tb = state.tiebreak ?? null;
@@ -54,7 +55,7 @@ export function resultsCsv(state: GameState): string {
       return v ? nameOf(v.target) : '';
     };
     const pick = state.juryPicks.find((j) => j.juryPlayerId === p.id);
-    const juryCorrect = pick ? pick.suspectIds.filter((id) => state.players.find((x) => x.id === id)?.role === 'traitor').length : '';
+    const juryCorrect = pick ? pick.suspectIds.filter((id) => state.players.find((x) => x.id === id)?.role === 'traitor' && state.players.find((x) => x.id === id)?.successorOf !== p.id).length : '';
     const res = fr?.players.find((x) => x.playerId === p.id);
     return [
       p.id,
@@ -83,6 +84,11 @@ export function resultsCsv(state: GameState): string {
       yesNo(fr?.detective.awarded === true && fr.detective.winnerId === p.id),
       ...tiebreakCols(p.id),
       ...showdownCols(p.id),
+      p.successorOf ? nameOf(p.successorOf) : '',
+      state.votes
+        .filter((v) => v.playerId === p.id && v.byGame)
+        .map((v) => `table ${v.table}${v.stage === 'revote' ? ' revote' : ''}`)
+        .join('; '),
     ];
   });
   return '﻿' + [header, ...rows].map((r) => r.map(field).join(',')).join('\r\n') + '\r\n';

@@ -1,9 +1,10 @@
 import type { ChecklistItem, CoachMessage, CoachOutput, GameState, Ms } from '@/lib/types';
-import { describeNext, nextUpLabel } from '../phases';
+import { describeNext, everyoneIn, nextUpLabel } from '../phases';
 import { publishCheck, rosterPlayers, slottedQuestions, teamSize } from '../setup';
 import { isConnected, isHouse, listText, playerById, rolesAtStart } from '../util';
 import { houseSource, houseStartCheck } from '../house';
-import { tableRecord } from '../votes';
+import { missingVoters, openStage, requiredVoters, tableRecord } from '../votes';
+import { namings } from '../successor';
 import { eligibleGuessers } from '../tiebreak';
 import { eligibleChoosers } from '../splitsteal';
 import { screenView } from '../views/screen';
@@ -71,14 +72,13 @@ function waitingNames(state: GameState): string[] {
     case 'QUESTION_ANSWER':
       return active.filter((p) => !state.answers.some((a) => a.playerId === p.id && a.questionIndex === ph.questionIndex)).map((p) => p.name);
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
-      const rec = tableRecord(state, ph.table!);
-      const teams = new Set((rec?.teams ?? []).filter((t) => t.voting && (stage === 'main' || t.revoteOptions != null)).map((t) => t.teamId));
-      return active
-        .filter((p) => teams.has(p.teamId) && !state.votes.some((v) => v.playerId === p.id && v.table === ph.table && v.stage === stage))
-        .map((p) => p.name);
-    }
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE':
+      return missingVoters(state, ph.table!, openStage(ph)!).map((p) => p.name);
+    case 'TABLE_SUCCESSOR':
+      return namings(state, ph.table!)
+        .filter((tt) => tt.successor.chosenId == null)
+        .map((tt) => playerById(state, tt.successor.byId)?.name ?? '');
     case 'FINAL_DECISION': {
       const rec = tableRecord(state, 3);
       const teams = new Set((rec?.teams ?? []).filter((t) => t.eligible).map((t) => t.teamId));
@@ -138,13 +138,23 @@ function nowLine(state: GameState, now: Ms): string {
       line = ph.table === 3 ? `Final vote discussion, ${left}` : `Round table ${ph.table}, ${left}`;
       break;
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const waiting = waitingNames(state).length;
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
-      const cast = state.votes.filter((v) => v.table === ph.table && v.stage === stage && playerById(state, v.playerId)?.status === 'active').length;
-      line = `${stage === 'main' ? 'Voting' : 'Revote'}: ${cast} of ${cast + waiting}, ${left}`;
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
+      const waiting = waitingNames(state);
+      const stage = openStage(ph)!;
+      const all = requiredVoters(state, ph.table!, stage).length;
+      line =
+        ph.phase === 'VOTE_GRACE'
+          ? `Last chance to vote for ${listText(waiting) || 'nobody'}, ${left}`
+          : `${stage === 'main' ? 'Voting' : 'Revote'}: ${all - waiting.length} of ${all}, ${left}`;
       break;
     }
+    case 'TABLE_SUCCESSOR':
+      line = `A banished traitor is naming a successor, ${left}`;
+      break;
+    case 'ROLE_CHECK':
+      line = `Everyone checks their role, ${left}`;
+      break;
     case 'TABLE_REVEAL': {
       const b = ph.tableBeats?.[ph.beatIndex ?? 0];
       const team = state.teams.find((t) => t.id === b?.teamId)?.name;
@@ -365,11 +375,13 @@ function forYourEyes(state: GameState, now: Ms): string[] {
     if (left != null && left <= 5000 && waiting.length) out.push(`Not answered: ${listText(waiting)}.`);
   } else if (waiting.length) {
     const what =
-      ph.phase === 'ROLES' ? 'Not confirmed' : ph.phase === 'TIEBREAK_QUESTION' ? 'Not guessed' : ph.phase === 'FINAL_DECISION' || ph.phase === 'SPLITSTEAL_CHOOSE' ? 'Not chosen' : ph.phase === 'TABLE_VOTE' || ph.phase === 'TABLE_REVOTE' ? 'Not voted' : null;
+      ph.phase === 'ROLES' ? 'Not confirmed' : ph.phase === 'TIEBREAK_QUESTION' ? 'Not guessed' : ph.phase === 'FINAL_DECISION' || ph.phase === 'SPLITSTEAL_CHOOSE' || ph.phase === 'TABLE_SUCCESSOR' ? 'Not chosen' : openStage(ph) ? 'Not voted' : null;
     if (what) out.push(`${what}: ${listText(waiting)}.`);
   }
   return out;
 }
+
+const EVERYONE_IN_NEXT = 'Everyone is in. Skip to the answer, or let the timer run';
 
 function nextLine(state: GameState, opts?: { rehearsalDone?: boolean }): { next: string; needsHost: boolean } {
   if (state.status === 'setup' || state.status === 'published') {
@@ -385,6 +397,7 @@ function nextLine(state: GameState, opts?: { rehearsalDone?: boolean }): { next:
   const waits = ph.waitingForHost || ph.endsAt == null;
   if (waits) return { next: `Press Next: ${label}`, needsHost: true };
   if (ph.pausedAt != null) return { next: `Paused. Resume, then: ${label}`, needsHost: true };
+  if (everyoneIn(state)) return { next: EVERYONE_IN_NEXT, needsHost: false };
   return { next: `${label} (automatic)`, needsHost: false };
 }
 
@@ -394,6 +407,7 @@ const PLAIN_NEXT: Partial<Record<string, string>> = {
   QUESTION_ANSWER: 'Reveal the answer',
   TABLE_VOTE: 'Close the vote',
   TABLE_REVOTE: 'Close the revote',
+  VOTE_GRACE: 'Let the game vote for them',
   FINAL_DECISION: 'Reveal the choice',
 };
 
@@ -421,6 +435,7 @@ export function hostPhoneCoach(state: GameState, now: Ms): { now: string; next: 
     const label = safeNextLabel(state) ?? 'Continue';
     if (ph.waitingForHost || ph.endsAt == null) next = `Press Next: ${label}`;
     else if (ph.pausedAt != null) next = `Paused. Resume, then: ${label}`;
+    else if (everyoneIn(state)) next = EVERYONE_IN_NEXT;
     else next = `${label} (automatic)`;
   }
   return {

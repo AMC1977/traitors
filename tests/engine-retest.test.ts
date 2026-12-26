@@ -24,6 +24,7 @@ const traitorsOf = (g: Game, i: number) => g.s.players.filter((p) => p.teamId ==
 
 function craft(n: number, traitorsPerTeam: number[], pots: number[], mode: 'split_steal' | 'number' = 'split_steal', seed = 1): Game {
   const g = Game.start(n, seed);
+  g.skipTables = true;
   if (mode === 'number') g.s = { ...g.s, settings: { ...g.s.settings, tieMode: 'number' } };
   g.until((x) => x.phase === 'NEXT_UP' && x.s.phase!.nextUp!.kind === 'finale');
   const s: GameState = structuredClone(g.s);

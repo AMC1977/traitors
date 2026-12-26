@@ -1,4 +1,6 @@
 import type {
+  TableNo,
+  VoteStage,
   GameState,
   HostPanel,
   JuryPanel,
@@ -11,15 +13,16 @@ import type {
   Role,
 } from '@/lib/types';
 import { display } from '../fraction';
-import { nextUpLabel, tiebreakPending } from '../phases';
+import { everyoneIn, nextUpLabel, tiebreakPending } from '../phases';
 import { splitStealPending } from '../splitsteal';
 import { effectiveTraitorCount } from '../setup';
-import { isRevoting, offeredOptions, shownTally, tableRecord } from '../votes';
+import { isRevoting, offeredOptions, openStage, shownTally, tableRecord } from '../votes';
 import { predictionOptions, predictionTable, windowOpen } from '../playerActions';
+import { namings, successorOptions } from '../successor';
 import { hostPhoneCoach, safeNextLabel } from '../coach';
 import { playerRecord, publicAwards, recordLine } from '../awards';
 import { houseStartCheck } from '../house';
-import { isConnected } from '../util';
+import { isConnected, usesEyesDown } from '../util';
 import {
   aidIndex,
   beatIndexOf,
@@ -55,7 +58,12 @@ export const HOW_TO_WIN: Record<Role, string> = {
   traitor: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours.",
 };
 
-export const RECRUIT_HOW_TO_WIN = "Nobody knows, and the other traitors are gone. Survive to the end and your team's pot is yours.";
+/** What a successor reads at their role check. The heading above it says "You are now a traitor". */
+export function successorHowToWin(s: GameState): string {
+  const tick = s.settings.traitorTick ?? 'always';
+  const how = tick === 'always' ? 'A green tick marks each right answer. ' : tick === 'hold' ? 'Hold each question to see a green tick on the right answer. ' : '';
+  return `You are now a traitor. ${how}Survive to the end and the pot is yours.`;
+}
 
 export const HOUSE_HOW_TO_WIN: Record<Role, string> = {
   faithful: 'You are faithful. Use what the traitors know, get the pot to the target, then find them before the end.',
@@ -110,6 +118,12 @@ function myResult(state: GameState, me: Player, role: Role): PlayerResultPublic 
   return { role, holdsDisplay: holds, rank: r?.rank ?? null, won, line, bestDetective: detectiveWinner, record };
 }
 
+/** Own vote only: who the game voted for on this player's behalf, if it had to. */
+function gameVote(state: GameState, playerId: string, table: TableNo, stage: VoteStage): { gameVotedFor?: string } {
+  const v = state.votes.find((x) => x.playerId === playerId && x.table === table && x.stage === stage && x.byGame);
+  return v ? { gameVotedFor: voteLabel(state, v.target) } : {};
+}
+
 function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
   if (me.status === 'removed') return { type: 'removed' };
   const team = state.teams.find((t) => t.id === me.teamId);
@@ -149,19 +163,34 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         replacementBriefing: me.replacementTraitor && role === 'traitor' ? briefingQuestions(state) : null,
       };
     case 'NEXT_UP': {
-      const out: Extract<PlayerScreen, { type: 'nextUp' }> = { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
-      // Round cards after round tables 1 and 2 (teams): every living player can check their role.
-      const nu = ph.nextUp!;
-      if (!isHouseState(state) && nu.kind === 'round' && nu.round > 1 && me.status === 'active') {
-        const recruited = me.recruitedAt != null && role === 'traitor';
-        out.roleCheck = {
+      return { type: 'nextUp', target: ph.nextUp!, label: nextUpLabel(state, ph.nextUp!) };
+    }
+    case 'TABLE_SUCCESSOR': {
+      const mine = me.status === 'banished' ? namings(state, ph.table!).find((tt) => tt.successor.byId === me.id) : undefined;
+      return {
+        type: 'successor',
+        table: ph.table!,
+        naming: mine
+          ? { options: successorOptions(state, mine.teamId).map((p) => ({ id: p.id, name: p.name })), myChoice: mine.successor.chosenId }
+          : null,
+      };
+    }
+    case 'ROLE_CHECK': {
+      if (me.status !== 'active') return { type: 'roleCheck', table: ph.table!, check: null };
+      // Only the player this step turned: someone already a traitor is told nothing.
+      const recruited = namings(state, ph.table!).some((tt) => tt.successor.effective && tt.successor.playerId === me.id);
+      // With the tick off and no eyes down, a successor's only source is the answers still to come.
+      const list = recruited && state.settings.traitorTick === 'off' && !usesEyesDown(state);
+      return {
+        type: 'roleCheck',
+        table: ph.table!,
+        check: {
           role,
-          howToWin: recruited ? RECRUIT_HOW_TO_WIN : HOW_TO_WIN[role],
+          howToWin: recruited ? successorHowToWin(state) : (isHouseState(state) ? HOUSE_HOW_TO_WIN : HOW_TO_WIN)[role],
           recruited,
-          briefing: recruited && (state.settings.briefingMode ?? 'advance') === 'advance' ? remainingBriefing(state, nu.round) : null,
-        };
-      }
-      return out;
+          briefing: list ? remainingBriefing(state, ph.table! + 1) : null,
+        },
+      };
     }
     case 'EYES_DOWN': {
       const ed = eyesDownQuestions(state);
@@ -188,13 +217,16 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         text: q.text,
         options: [q.options[0], q.options[1], q.options[2], q.options[3]],
         stage,
-        canAnswer: stage === 'answer' && (!readOnly || juror) && windowOpen(ph, now),
+        canAnswer: (!readOnly || juror) && (stage === 'discuss' || windowOpen(ph, now)),
         myAnswer: mine ? mine.option : null,
         readOnly: readOnly && !juror,
       };
       if (juror) out.juryAnswer = true;
       const aid = aidIndex(state, me.id);
-      if (aid !== undefined) out.aidCorrectIndex = aid;
+      if (aid !== undefined) {
+        out.aidCorrectIndex = aid;
+        out.aidMode = state.settings.traitorTick === 'hold' ? 'hold' : 'always';
+      }
       return out;
     }
     case 'QUESTION_REVEAL': {
@@ -233,8 +265,9 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
       };
     }
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
+      const stage = openStage(ph)!;
       const tt = tableRecord(state, ph.table!)?.teams.find((x) => x.teamId === me.teamId);
       const voting = !readOnly && tt != null && tt.voting && (stage === 'main' || isRevoting(tt));
       const mine = state.votes.find((v) => v.playerId === me.id && v.table === ph.table && v.stage === stage);
@@ -246,6 +279,8 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
         skipReason: tt?.skipReason ?? null,
         options: voting && tt ? offeredOptions(tt, stage, me.id).map((o) => ({ target: o, label: voteLabel(state, o) })) : [],
         myVote: mine ? mine.target : null,
+        ...(ph.phase === 'VOTE_GRACE' ? { grace: true } : {}),
+        ...(stage === 'revote' ? gameVote(state, me.id, ph.table!, 'main') : {}),
       };
     }
     case 'FINAL_DECISION': {
@@ -285,8 +320,10 @@ function screenFor(state: GameState, me: Player, now: Ms): PlayerScreen {
           youWereBanished: banishedId === me.id,
         };
         if (reached(bi, beatIndexOf(beats, 'ROLE', me.teamId)) && tt.catchBonus) result.catchBonus = tt.catchBonus;
+        if (tt.outcome?.kind === 'banish' && tt.outcome.byDraw) result.byDraw = true;
       }
-      return { type: 'verdict', table: ph.table!, voting, result };
+      const stage = tt?.revoteTally ? 'revote' : 'main';
+      return { type: 'verdict', table: ph.table!, voting, result, ...gameVote(state, me.id, ph.table!, stage) };
     }
     case 'FINALE': {
       const beats = ph.finaleBeats ?? [];
@@ -414,7 +451,7 @@ function juryPanel(state: GameState, me: Player): JuryPanel | null {
       const t = predictionTable(state, me);
       if (t == null) return null;
       const mine = (state.juryPredictions ?? []).find((x) => x.juryPlayerId === me.id && x.table === t);
-      return { table: t, options: predictionOptions(state).map((o) => ({ target: o, label: voteLabel(state, o) })), myTarget: mine ? mine.target : null };
+      return { table: t, options: predictionOptions(state, t).map((o) => ({ target: o, label: voteLabel(state, o) })), myTarget: mine ? mine.target : null };
     })(),
   };
 }
@@ -439,6 +476,7 @@ function hostPanel(state: GameState, me: Player, now: Ms): HostPanel | null {
     canResume: paused,
     canAddTime: timed,
     canSkip: timed,
+    everyoneIn: everyoneIn(state),
     startProblems,
     notJoined,
     coach: hostPhoneCoach(state, now),

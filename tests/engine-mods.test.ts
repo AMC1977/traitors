@@ -119,7 +119,7 @@ describe('MODIFICATIONS 3: banished players keep playing', () => {
     const target = g.team(0).find((n) => n !== juror)!;
     const pv = playerView(g.s, g.pid(juror), g.ctx.now);
     expect(pv.jury!.prediction!.table).toBe(2);
-    expect(pv.jury!.prediction!.options.map((o) => o.label)).toContain('Nobody');
+    expect(pv.jury!.prediction!.options.map((o) => o.label)).not.toContain('Nobody');
     expect(pv.jury!.prediction!.options.map((o) => o.label)).not.toContain(juror);
     g.act(juror, { type: 'jury_predict', table: 2, target: g.pid(target) });
     // Too early for table 3; a living player cannot predict.
@@ -142,61 +142,6 @@ describe('MODIFICATIONS 3: banished players keep playing', () => {
     g.until((x) => x.phase === 'TABLE_REVEAL' && x.s.phase!.tableBeats![x.s.phase!.beatIndex!].kind === 'NAME' && x.s.phase!.tableBeats![x.s.phase!.beatIndex!].teamId === x.s.teams[0].id);
     // Banished, role not yet revealed: one other traitor is hidden from them.
     expect(playerView(g.s, g.pid(tA), g.ctx.now).jury!.maxPicks).toBe(1);
-  });
-});
-
-describe('MODIFICATIONS 2: a hidden recruit once every traitor is caught', () => {
-  it('recruits one living faithful player after the last reveal, tells only them on the round card, and nothing public changes', async () => {
-    const { playerView } = await import('@/lib/engine');
-    const g = Game.start(8, 9);
-    const tA = traitorOf(g, 0);
-    const tB = traitorOf(g, 1);
-    g.toPhase('TABLE_VOTE');
-    for (const n of g.team(0)) if (n !== tA) g.vote(n, tA);
-    for (const n of g.team(1)) if (n !== tB) g.vote(n, tB);
-    g.toPhase('TABLE_REVEAL');
-    const screenBefore = JSON.stringify(screenView(g.s, g.ctx.now).stage);
-    g.toPhase('NEXT_UP');
-    const recruits = g.s.players.filter((p) => p.recruitedAt != null);
-    expect(recruits).toHaveLength(1);
-    const r = recruits[0];
-    expect(r.role).toBe('traitor');
-    expect(r.status).toBe('active');
-    expect(g.s.publicTraitorCount).toBe(2);
-    // The room only ever sees the two banished traitors.
-    const sv = screenView(g.s, g.ctx.now);
-    expect(sv.revealedRoles.map((x) => x.name).sort()).toEqual([tA, tB].sort());
-    expect(JSON.stringify(sv)).not.toContain(r.id);
-    expect(screenBefore).not.toContain(r.id);
-    // Round card: everyone living gets a role check; only the recruit is told, with the answers to come.
-    const mine = playerView(g.s, r.id, g.ctx.now).screen;
-    expect(mine.type === 'nextUp' && mine.roleCheck).toMatchObject({ role: 'traitor', recruited: true });
-    expect(mine.type === 'nextUp' && mine.roleCheck!.briefing!.every((q) => q.round >= 2)).toBe(true);
-    const other = g.s.players.find((p) => p.status === 'active' && p.id !== r.id)!;
-    const theirs = playerView(g.s, other.id, g.ctx.now).screen;
-    expect(theirs.type === 'nextUp' && theirs.roleCheck).toMatchObject({ role: 'faithful', recruited: false, briefing: null });
-    // At the end the recruit steals their team's pot like any surviving traitor.
-    g.toPhase('FINALE');
-    expect(g.s.finalResults!.teams.find((t) => t.teamId === r.teamId)!.livingTraitorIds).toEqual([r.id]);
-  });
-
-  it('does not recruit while a traitor is still at large, or when switched off', () => {
-    const g = Game.start(8, 9);
-    g.toPhase('TABLE_VOTE');
-    const tA = traitorOf(g, 0);
-    for (const n of g.team(0)) if (n !== tA) g.vote(n, tA);
-    g.toPhase('NEXT_UP');
-    expect(g.s.players.some((p) => p.recruitedAt != null)).toBe(false);
-
-    const h = Game.start(8, 9);
-    h.s = { ...h.s, settings: { ...h.s.settings, recruitWhenAllCaught: false } };
-    h.toPhase('TABLE_VOTE');
-    for (const t of [0, 1]) {
-      const tr = traitorOf(h, t);
-      for (const n of h.team(t)) if (n !== tr) h.vote(n, tr);
-    }
-    h.toPhase('NEXT_UP');
-    expect(h.s.players.some((p) => p.recruitedAt != null)).toBe(false);
   });
 });
 
@@ -241,39 +186,5 @@ describe('MODIFICATIONS 4: eyes down in a team party', () => {
     const text = JSON.stringify(renderRules(defaultRulesFor(s), rulesNumbers(s)));
     expect(text).toContain('eyes down');
     expect(text).not.toContain('They already know every answer');
-  });
-});
-
-describe('MODIFICATIONS 2: the recruit is chosen only after every reveal', () => {
-  it('never recruits a player who was voted out at the same round table', () => {
-    let blueFaithfulWouldHaveBeenPicked = 0;
-    for (let seed = 1; seed <= 40; seed++) {
-      const g = Game.start(8, seed);
-      // Round table 1: Blue banishes its traitor; Red's traitor stays.
-      const tB = traitorOf(g, 1);
-      g.toPhase('TABLE_VOTE');
-      for (const n of g.team(1)) if (n !== tB) g.vote(n, tB);
-      g.toPhase('NEXT_UP');
-      expect(g.s.players.some((p) => p.recruitedAt != null)).toBe(false);
-      // Round table 2: Red (revealed first) banishes the last traitor while Blue has voted out a
-      // faithful player whose verdict comes after.
-      const tA = traitorOf(g, 0);
-      const fB = faithfulOf(g, 1);
-      g.toPhase('TABLE_VOTE');
-      for (const n of g.team(0)) if (n !== tA) g.vote(n, tA);
-      for (const n of g.team(1)) if (n !== fB) g.vote(n, fB);
-      g.toPhase('NEXT_UP');
-      const recruits = g.s.players.filter((p) => p.recruitedAt != null);
-      expect(recruits.length).toBeLessThanOrEqual(1);
-      for (const r of recruits) {
-        expect(r.status).toBe('active');
-        expect(r.name).not.toBe(fB);
-      }
-      // Only Red caught a traitor at round table 2.
-      const t2 = g.s.tables.find((t) => t.table === 2)!;
-      expect(t2.teams.filter((t) => t.catchBonus).map((t) => t.teamId)).toEqual([g.s.teams[0].id]);
-      if (g.s.players.find((p) => p.name === fB)!.role === 'faithful') blueFaithfulWouldHaveBeenPicked++;
-    }
-    expect(blueFaithfulWouldHaveBeenPicked).toBe(40);
   });
 });

@@ -27,6 +27,7 @@ const traitorsOf = (g: Game, i: number) => g.s.players.filter((p) => p.teamId ==
 
 function craft(n: number, traitorsPerTeam: number[], pots: number[], mode: 'split_steal' | 'number' = 'split_steal', seed = 1): Game {
   const g = Game.start(n, seed);
+  g.skipTables = true;
   if (mode === 'number') g.s = { ...g.s, settings: { ...g.s.settings, tieMode: 'number' } };
   g.until((x) => x.phase === 'NEXT_UP' && x.s.phase!.nextUp!.kind === 'finale');
   const s: GameState = structuredClone(g.s);
@@ -172,7 +173,7 @@ describe('timers', () => {
 });
 
 describe('votes with removals', () => {
-  it('revote tie A/B, B leaves mid-revote, nobody votes -> nobody is banished', () => {
+  it('revote tie A/B, B leaves mid-revote: A is the only name left, so A is banished', () => {
     const g = Game.start(8, 3);
     g.toPhase('TABLE_VOTE');
     const [a, b, c, d] = team(g, 0);
@@ -180,16 +181,21 @@ describe('votes with removals', () => {
     g.vote(b, a);
     g.vote(c, a);
     g.vote(d, b);
+    g.banish(1, team(g, 1)[0]);
     g.next();
     expect(g.phase).toBe('TABLE_REVOTE');
     g.host({ type: 'remove_player', playerId: g.pid(b) });
-    g.next();
-    expect(g.teamTable(1, 0).outcome).toEqual({ kind: 'nobody', reason: 'tie_after_revote' });
+    g.toPhase('TABLE_REVEAL');
+    expect(g.teamTable(1, 0).outcome).toEqual({ kind: 'banish', playerId: g.pid(a) });
+    // A cannot vote for themself, so the two votes are C's and D's.
+    expect(g.teamTable(1, 0).revoteTally).toEqual([{ target: g.pid(a), votes: 2 }]);
   });
 
   it('table 3: two of three leave mid-vote -> the team stops voting and nobody is banished', () => {
     const g = Game.start(8, 4);
-    g.toPhase('QUESTION_DISCUSS', 1);
+    g.skipTables = true;
+    g.toPhase('QUESTION_DISCUSS', 8);
+    g.skipTables = false;
     const [a, b, c, d] = team(g, 0);
     g.host({ type: 'remove_player', playerId: g.pid(d) });
     g.until((x) => x.phase === 'FINAL_DECISION');
@@ -205,7 +211,9 @@ describe('votes with removals', () => {
 
   it('the two-living floor is rechecked at resolution', () => {
     const g = Game.start(8, 11);
-    g.toPhase('QUESTION_DISCUSS', 1);
+    g.skipTables = true;
+    g.toPhase('QUESTION_DISCUSS', 8);
+    g.skipTables = false;
     const [a, b, c, d] = team(g, 0);
     g.host({ type: 'remove_player', playerId: g.pid(d) });
     g.until((x) => x.phase === 'FINAL_DECISION');
@@ -218,17 +226,21 @@ describe('votes with removals', () => {
     expect(team(g, 0)).toHaveLength(2);
   });
 
-  it('a single remaining option with zero votes is never banished (main vote)', () => {
+  it('nobody votes at the final vote: the game votes for all of them and one is banished', () => {
     const g = Game.start(8, 5);
-    g.toPhase('QUESTION_DISCUSS', 1);
-    const [a, b, c, d] = team(g, 0);
-    g.host({ type: 'remove_player', playerId: g.pid(d) });
+    g.skipTables = true;
+    g.toPhase('QUESTION_DISCUSS', 8);
+    g.skipTables = false;
+    const names = team(g, 0);
     g.until((x) => x.phase === 'FINAL_DECISION');
-    for (const n of [a, b, c]) g.act(n, { type: 'final_decision', choice: 'banish' });
+    for (const n of names) g.act(n, { type: 'final_decision', choice: 'banish' });
     g.until((x) => x.phase === 'TABLE_VOTE' && x.s.phase!.table === 3);
-    g.next(); // nobody votes: all at zero -> revote among all
-    g.next();
-    expect(g.teamTable(3, 0).outcome).toEqual({ kind: 'nobody', reason: 'tie_after_revote' });
+    g.toPhase('TABLE_REVEAL');
+    const tt = g.teamTable(3, 0);
+    expect(tt.outcome!.kind).toBe('banish');
+    expect(tt.mainTally!.reduce((n, e) => n + e.votes, 0)).toBe(names.length);
+    expect(g.s.votes.length).toBeGreaterThan(0);
+    expect(g.s.votes.every((v) => v.byGame === true)).toBe(true);
   });
 });
 

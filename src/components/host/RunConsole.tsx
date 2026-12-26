@@ -7,7 +7,7 @@ import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { fmtDateTime } from './api';
-import { InlineEdit, PHASE_LABEL, recruitedIds, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { EVERYONE_IN, InlineEdit, PHASE_LABEL, successorIds, SpreadRow, RoleText, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import { goClass, RejoinList } from './YourMove';
 import s from './host.module.css';
 
@@ -125,9 +125,15 @@ export function Controls({ view, act, serverOffsetMs }: TabProps & { serverOffse
           </div>
           <div className={s.row}>
             <span className={timer?.paused ? s.clockPaused : s.clock}>{timed ? formatClock(remaining) : '--:--'}</span>
-            <button className={`${s.btnHuge} ${goClass(view, 'next')}`} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
-              {view.nextLabel ?? 'Next'}
-            </button>
+            {view.everyoneIn ? (
+              <button className={`${s.btnHuge} ${s.go}`} disabled={busy} onClick={() => run(() => act({ type: 'close_answers' }))}>
+                {EVERYONE_IN}
+              </button>
+            ) : (
+              <button className={`${s.btnHuge} ${goClass(view, 'next')}`} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
+                {view.nextLabel ?? 'Next'}
+              </button>
+            )}
           </div>
           <div className={s.controlBar}>
             {view.canResume ? (
@@ -233,6 +239,8 @@ function LivePanel({ view }: { view: HostView }) {
       ? 'Tie-break guesses'
       : view.phase?.phase === 'SPLITSTEAL_CHOOSE'
         ? 'Split or steal choices'
+        : view.phase?.phase === 'TABLE_SUCCESSOR'
+          ? 'Successors named'
       : ({ roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' } as Record<string, string>)[live.kind] ?? 'Live';
   const spreadOf = new Map((live.liveSpread ?? []).map((x) => [x.teamId, x.spread]));
   return (
@@ -321,7 +329,7 @@ function PlayersPanel({ view, act }: TabProps) {
   const ended = status === 'ended';
   const pending = view.joinRequests.filter((r) => r.status === 'pending');
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'Unknown';
-  const recruited = recruitedIds(view);
+  const successors = successorIds(view);
   // With eyes down there are no roles to replace until START draws them.
   const eyesDown = view.settings.briefingMode === 'eyes_down';
   const canAppoint =
@@ -371,9 +379,9 @@ function PlayersPanel({ view, act }: TabProps) {
                   </td>
                   <td style={{ minWidth: 70 }}>
                     {held ? <RoleText role={p.role} /> : <span className={s.muted}>•••</span>}
-                    {held && recruited.has(p.id) && (
-                      <span className={s.badge} title="Made a traitor during the game, after every traitor had been caught">
-                        recruited
+                    {held && successors.has(p.id) && (
+                      <span className={s.badge} title="Named as a successor by a banished traitor">
+                        successor
                       </span>
                     )}
                   </td>

@@ -85,7 +85,8 @@ export function TableDiscussScreen({ view, d }: { view: PlayerView; d: TableDisc
 export function VoteScreen({ view, v, act }: { view: PlayerView; v: VoteData; act: Act }) {
   const [choice, setChoice] = useState<VoteTarget | null>(null);
   const [sending, setSending] = useState(false);
-  const title = v.stage === 'revote' ? 'Revote' : 'Vote';
+  const gameVoted = v.gameVotedFor ? `You ran out of time. The game voted for you: ${v.gameVotedFor}.` : null;
+  const title = v.stage === 'revote' ? 'Revote' : v.grace ? 'Vote now' : 'Vote';
 
   if (!v.voting) {
     const line =
@@ -95,7 +96,7 @@ export function VoteScreen({ view, v, act }: { view: PlayerView; v: VoteData; ac
         : v.stage === 'revote'
           ? 'Your team is not tied. Wait while the tied teams vote again.'
           : 'Your team does not vote this time.');
-    return <Centre kicker={`${tableTitle(v.table)} · ${title}`} title="Not voting" lines={[line]} />;
+    return <Centre kicker={`${tableTitle(v.table)} · ${title}`} title="Not voting" lines={[...(gameVoted ? [gameVoted] : []), line]} />;
   }
 
   if (v.myVote != null) {
@@ -115,8 +116,15 @@ export function VoteScreen({ view, v, act }: { view: PlayerView; v: VoteData; ac
       <p className={styles.kicker}>
         {tableTitle(v.table)} · {title}
       </p>
-      <h1 className={styles.big}>{v.stage === 'revote' ? 'It is a tie. Vote again' : 'Who do you banish?'}</h1>
-      <p className={styles.muted}>Tap a name, then confirm. Your vote is secret and cannot be changed.</p>
+      <h1 className={styles.big}>{v.grace ? 'Vote now' : v.stage === 'revote' ? 'It is a tie. Vote again' : 'Who do you banish?'}</h1>
+      {gameVoted && <p className={styles.muted}>{gameVoted}</p>}
+      {v.grace ? (
+        <p className={styles.text} style={{ fontWeight: 700 }}>
+          Everyone is waiting for you. When the clock runs out, the game votes for you at random.
+        </p>
+      ) : (
+        <p className={styles.muted}>Everyone must vote. Tap a name, then confirm. Your vote is secret and cannot be changed.</p>
+      )}
       <div className={styles.options}>
         {v.options.map((o) => (
           <button
@@ -230,7 +238,62 @@ export function FinalDecisionRevealScreen({ view, r }: { view: PlayerView; r: Fi
   );
 }
 
+type SuccessorData = Extract<PlayerScreen, { type: 'successor' }>;
+
+/** TABLE_SUCCESSOR: the banished traitor names who takes over; everyone else waits. */
+export function SuccessorScreen({ d, act }: { d: SuccessorData; act: Act }) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const kicker = tableTitle(d.table);
+  if (!d.naming) {
+    return <Centre kicker={kicker} title="A successor is being named" lines={['A banished traitor is choosing who takes over.', 'Everyone checks their role next.']} />;
+  }
+  const { options, myChoice } = d.naming;
+  if (myChoice != null) {
+    return (
+      <Centre
+        kicker={kicker}
+        title="Successor named"
+        lines={[`You named ${options.find((o) => o.id === myChoice)?.name ?? 'your successor'}.`, 'They find out in a moment. Tell nobody.']}
+      />
+    );
+  }
+  const name = options.find((o) => o.id === choice)?.name;
+  return (
+    <>
+      <p className={styles.kicker}>{kicker}</p>
+      <h1 className={styles.big}>Name your successor</h1>
+      <p className={styles.muted}>They become a traitor from the next round. If you do not choose in time, the game picks for you.</p>
+      <div className={styles.options}>
+        {options.map((o) => (
+          <button
+            key={o.id}
+            className={`${styles.option} ${choice === o.id ? styles.optSelected : ''}`}
+            onClick={() => setChoice(o.id)}
+            aria-pressed={choice === o.id}
+          >
+            <span>{o.name}</span>
+          </button>
+        ))}
+      </div>
+      <button
+        className={styles.primary}
+        disabled={choice == null || sending}
+        onClick={async () => {
+          if (choice == null) return;
+          setSending(true);
+          await act({ type: 'name_successor', table: d.table, target: choice });
+          setSending(false);
+        }}
+      >
+        {sending ? 'Sending…' : name ? `Confirm: ${name}` : 'Confirm'}
+      </button>
+    </>
+  );
+}
+
 export function VerdictScreen({ v, house = false }: { v: VerdictData; house?: boolean }) {
+  const gameVoted = v.gameVotedFor ? `You ran out of time. The game voted for you: ${v.gameVotedFor}.` : null;
   if (!v.voting) {
     return (
       <Centre
@@ -241,7 +304,7 @@ export function VerdictScreen({ v, house = false }: { v: VerdictData; house?: bo
     );
   }
   if (!v.result) {
-    return <Centre kicker={tableTitle(v.table)} title="Look at the big screen" lines={[house ? 'The result is coming up.' : 'Your team’s result is coming up.']} />;
+    return <Centre kicker={tableTitle(v.table)} title="Look at the big screen" lines={[house ? 'The result is coming up.' : 'Your team’s result is coming up.', ...(gameVoted ? [gameVoted] : [])]} />;
   }
   const res = v.result;
   return (
@@ -265,6 +328,8 @@ export function VerdictScreen({ v, house = false }: { v: VerdictData; house?: bo
               : 'Their role is next…'}
           </p>
         )}
+        {res.byDraw && <p className={styles.muted}>It was still a tie, so the game drew the name at random.</p>}
+        {gameVoted && <p className={styles.muted}>{gameVoted}</p>}
         {res.banishedRole && res.catchBonus != null && res.catchBonus > 0 && (
           <p className={styles.text} style={{ fontWeight: 800, color: 'var(--good)' }}>
             +{res.catchBonus} points for catching a traitor

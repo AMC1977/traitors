@@ -15,13 +15,23 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Hidden from screen readers: read aloud, it would give the traitor away. */
+function Tick() {
+  return (
+    <svg className={styles.tick} viewBox="0 0 20 20" aria-hidden="true" data-tick>
+      <path d="M3 10.5 8 15.5 17.5 4.5" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** QUESTION_DISCUSS / QUESTION_ANSWER. One component for every role. */
 export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
   const { held, handlers } = useHold();
   const [pending, setPending] = useState<OptionIndex | null>(null);
-  const answering = q.stage === 'answer' && q.canAnswer && !q.readOnly;
+  // Answers are open from the moment the question appears.
+  const answering = q.canAnswer && !q.readOnly;
   const selected = q.readOnly ? null : (pending ?? q.myAnswer);
-  const showAid = held && q.aidCorrectIndex !== undefined;
+  const showTick = q.aidCorrectIndex !== undefined && (q.aidMode !== 'hold' || held);
 
   const choose = async (o: OptionIndex) => {
     if (!answering || o === selected) return;
@@ -32,11 +42,11 @@ export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
 
   let status: string;
   if (q.readOnly) status = 'You are watching. No answer from you on this one.';
-  else if (q.stage === 'discuss') status = 'Talk it over. Answers open soon.';
   else if (!q.canAnswer) status = selected != null ? `Your answer: ${OPTION_LETTERS[selected]}.` : 'Answers are closed.';
   else if (pending != null) status = 'Sending…';
   else if (selected != null) status = `Your answer: ${OPTION_LETTERS[selected]}. You can change it until time runs out.`;
-  else status = 'Tap your answer. It is secret.';
+  else if (q.stage === 'discuss') status = 'Talk it over. Tap an answer when you are ready: it is secret.';
+  else status = 'Last chance. Tap your answer.';
 
   return (
     <>
@@ -52,11 +62,11 @@ export function QuestionScreen({ q, act }: { q: QuestionData; act: Act }) {
           const cls = [styles.option];
           if (!answering) cls.push(styles.optLocked);
           if (selected === o) cls.push(styles.optSelected);
-          if (showAid && q.aidCorrectIndex === o) cls.push(styles.optAid);
           return (
             <button key={i} className={cls.join(' ')} disabled={!answering} onClick={() => void choose(o)} aria-pressed={selected === o}>
               <span className={styles.letter}>{OPTION_LETTERS[i]}</span>
               <span>{text}</span>
+              {showTick && q.aidCorrectIndex === o && <Tick />}
             </button>
           );
         })}
