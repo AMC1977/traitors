@@ -6,6 +6,7 @@ import { api, errorText } from './api';
 import { PotBar } from './HouseRun';
 import { nameLookup, RoleText, TabProps } from './ui';
 import { AwardsCard } from './ResultsView';
+import { ReplayButton } from './ReplayButton';
 import s from './host.module.css';
 
 const OUTCOME_TEXT = {
@@ -35,8 +36,9 @@ export function HouseResults({ view }: TabProps) {
           <h2 className={s.h2} style={{ margin: 0 }}>Results</h2>
           {!ended && <span className={s.badgeWarn}>The game is not over yet.</span>}
           <div className={s.spacer} />
+          <ReplayButton view={view} onError={setErr} />
           {!locked && (
-            <a className={s.btnPrimary} href={csvHref} download>
+            <a className={s.btn} href={csvHref} download>
               Download CSV
             </a>
           )}

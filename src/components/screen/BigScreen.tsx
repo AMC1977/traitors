@@ -135,12 +135,22 @@ function cueFor(v: ScreenView): { key: string; sound: SoundName | null } | null 
 
 // ---------------------------------------------------------------------------
 
-export function BigScreen({ screenToken }: { screenToken: string }) {
+export function BigScreen({ screenToken: firstToken }: { screenToken: string }) {
+  const [screenToken, setScreenToken] = useState(firstToken);
   const poll = usePoll<ScreenView>(`/api/screen/${encodeURIComponent(screenToken)}`);
   const v = poll.data;
   const remaining = useCountdown(v?.timer ?? null, poll.serverOffsetMs);
   const [unlocked, setUnlocked] = useState(false);
   const lastCue = useRef<string | null>(null);
+
+  // A replay: follow the players to the new game without a reload, so sound stays on.
+  const next = v?.nextScreenToken ?? null;
+  useEffect(() => {
+    if (!next || next === screenToken) return;
+    lastCue.current = null;
+    window.history.replaceState(null, '', `/screen/${encodeURIComponent(next)}`);
+    setScreenToken(next);
+  }, [next, screenToken]);
 
   // Sound cues.
   useEffect(() => {
