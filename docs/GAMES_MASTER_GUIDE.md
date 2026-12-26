@@ -75,3 +75,5 @@ Press **Start** once. After that every phase advances on its own timer.
 ## Afterwards
 
 The **Results** tab shows every role, every answer and every vote. Press **Download CSV** to keep a copy, then delete the session if you don't need it.
+
+Going again with the same people? Press **Replay with the same players** on the Results tab. It sets up a new game with the same teams, 11 new questions and a new traitor draw, and publishes the briefings. Each phone shows **Join the new game**. Give the traitors time to read their answers, then press **Open the lobby**. To change anything first, withdraw the briefings.

@@ -458,6 +458,13 @@ function hostPanel(state: GameState, me: Player, now: Ms): HostPanel | null {
   };
 }
 
+/** After the game: this player's own link to the new one, and whether they may set it up. */
+function replayFor(state: GameState, me: Player): PlayerView['replay'] {
+  if (state.status !== 'ended' || state.isRehearsal || me.status === 'removed') return null;
+  const token = state.replay?.tokens[me.id];
+  return { path: token ? `/play/${token}` : null, canCreate: isHouseState(state) && me.isHost === true };
+}
+
 export function playerView(state: GameState, playerId: string, now: Ms): PlayerView {
   const me = state.players.find((p) => p.id === playerId);
   if (!me) throw new Error('playerView: unknown player');
@@ -490,5 +497,6 @@ export function playerView(state: GameState, playerId: string, now: Ms): PlayerV
     mode: state.settings.mode ?? 'teams',
     house: isHouseState(state) ? { ...houseHeader(state)!, isHost: me.isHost === true } : null,
     hostPanel: hostPanel(state, me, now),
+    replay: replayFor(state, me),
   };
 }

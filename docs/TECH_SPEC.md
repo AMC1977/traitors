@@ -17,6 +17,7 @@ Every file has exactly one owner. Do not create or edit files outside your list,
 | `src/lib/engine/index.ts` | Re-exports the public engine API (§6) |
 | `src/lib/engine/fraction.ts` | Fraction maths (§5.4) |
 | `src/lib/engine/rng.ts` | `mulberry32(seed): Rng`, `hash01(s: string): number` (FNV-1a 32-bit / 2^32), `shuffle`, `pick` |
+| `src/lib/engine/replay.ts` | `buildReplay`, `markReplayed`: a finished game's players in a new one (SPEC 3 "Replay"). `GameState.replay` holds the links and is server only |
 | `src/lib/engine/create.ts` | `createSession`, `createRehearsal`, `duplicateSession` |
 | `src/lib/engine/setup.ts` | roster, teams, settings, questions, slots, rules template |
 | `src/lib/engine/publish.ts` | publish, unpublish, redraw, traitor draw, replacement, open lobby |
@@ -398,6 +399,7 @@ Host routes require the host cookie (`unauthorized` otherwise).
 | GET `/api/host/sessions/[id]` | host | — | `HostView` (ticks; `rehearsalDone` = any rehearsal session with status ended) |
 | DELETE `/api/host/sessions/[id]` | host | — | `OkResponse` (session + tokens) |
 | POST `/api/host/sessions/[id]/duplicate` | host | `DuplicateSessionRequest` | `CreateSessionResponse` |
+| POST `/api/host/sessions/[id]/replay` | host | — | `CreateSessionResponse`: a new game with the same players (ended, non-rehearsal sessions; repeat calls return the same one) |
 | POST `/api/host/sessions/[id]/action` | host | `HostActionRequest` | `HostActionResponse` or `ApiError` |
 | GET `/api/host/sessions/[id]/results.csv` | host | — | `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="traitors-<joinCode>-results.csv"` |
 | GET `/api/host/question-sets` | host | — | `QuestionSetsListResponse` (starter first) |
@@ -406,6 +408,7 @@ Host routes require the host cookie (`unauthorized` otherwise).
 | PUT `/api/host/question-sets/[id]` | host | `UpdateQuestionSetRequest` | `OkResponse` (`not_allowed` for starter) |
 | DELETE `/api/host/question-sets/[id]` | host | — | `OkResponse` (`not_allowed` for starter) |
 | GET `/api/play/view?since=` | player | — | `PlayerPollResponse` |
+| POST `/api/play/replay` | house host + device | — | `PlayReplayResponse`: as the console's replay, returning the host's own new link |
 | POST `/api/play/claim` | player token (device from body) | `ClaimRequest` | `ClaimResponse` |
 | POST `/api/play/action` | player + device | `PlayerActionRequest` | `PlayerActionResponse` or `ApiError` |
 | GET `/api/join/[code]` | — | — | `JoinInfoResponse` (non-removed, non-watcher players; `not_found` bad code) |

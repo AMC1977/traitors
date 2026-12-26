@@ -6,6 +6,7 @@ import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
 import { nameLookup, recruitedIds, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { ReplayButton } from './ReplayButton';
 import s from './host.module.css';
 
 function tallyText(t: TallyEntry[] | null, name: (id: string) => string) {
@@ -78,7 +79,8 @@ export function ResultsView({ view }: TabProps) {
           {!ended && <span className={s.badgeWarn}>The game is not over yet; these are the results so far.</span>}
           <div className={s.spacer} />
           {!ended && control}
-          <a className={s.btnPrimary} href={csvHref} download>
+          <ReplayButton view={view} onError={setErr} />
+          <a className={s.btn} href={csvHref} download>
             Download CSV
           </a>
           <button

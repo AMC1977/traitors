@@ -246,6 +246,7 @@ function fullHostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolea
       endedAt: state.endedAt,
     },
     origins: clone(originsOf(state)),
+    replay: state.replay ? { sessionId: state.replay.sessionId } : null,
     settings: clone(state.settings),
     effective: {
       teamCount: effectiveTeamCount(state),

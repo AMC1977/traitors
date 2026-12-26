@@ -22,6 +22,13 @@
 5. When everyone is in (5 to 8 people), open **Host controls** on your phone and press **Start**. You can close the laptop now.
 6. During the game, Host controls has **Pause**, **+15 s** and **Skip**, plus lines to read out. If someone's phone dies, approve them there when they rejoin.
 
+## Host: playing again
+
+1. When the game ends, tap **Replay with the same players** at the top of your phone.
+2. Everyone else taps **Join the new game** on theirs. The TV moves on by itself.
+3. When everyone is in, press **Start** as before. The questions are new and the traitors are drawn again, so it could be anyone, last game's traitors included.
+4. Someone gone home? Press **Start**, then **Start without them**. You still need at least 5.
+
 ## Players
 
 1. Scan the QR code on the TV. (No camera? Go to https://thetraitorsquiz.vercel.app/play and type the 5-letter code.)

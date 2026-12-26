@@ -14,6 +14,7 @@ import { JuryPanel } from './JuryPanel';
 import { MessageScreen } from './Simple';
 import { HostPanel } from './HostPanel';
 import type { HostAct } from './HostPanel';
+import { ReplayCard } from './ReplayCard';
 import styles from './play.module.css';
 
 export type Act = (action: PlayerAction) => Promise<boolean>;
@@ -162,6 +163,7 @@ export function PlayerApp({ token }: { token: string }) {
       {!poll.online && <div className={styles.banner}>Reconnecting…</div>}
       <Header view={view} onHelp={() => setRulesOpen(true)} />
       {view.me.status !== 'removed' && view.screen.type !== 'removed' && <TimerStrip view={view} serverOffsetMs={poll.serverOffsetMs} />}
+      <ReplayCard view={view} headers={headers} onError={showToast} />
       {house && view.hostPanel && <HostPanel panel={view.hostPanel} hostAct={hostAct} onError={showToast} />}
       {view.me.status === 'watcher' && (
         <p className={`${styles.status} ${styles.small}`} style={{ padding: '8px 16px 0' }}>

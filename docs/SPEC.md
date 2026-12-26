@@ -183,6 +183,19 @@ A banished traitor scores nothing as a detective for picking their own successor
 | All traitors are banished early | The game carries on. Teams do not know it, and the scoreboard race continues. |
 | A traitor does not turn up | The game runs with one fewer traitor. If fewer than two remain, the games master can appoint a replacement, whose phone shows the briefing at the role reveal. |
 
+### Replay
+
+After a game ends, the host can play again with the same players in one tap. A replay is an entirely new game, and the finished one keeps its results.
+
+- In a house party the host's phone shows "Replay with the same players" at the end of the game. The console's results page shows the same button in both modes.
+- The new game has its own join code, links, pot, votes and results. It keeps the name, the settings and, in a house party, the host and the party PIN.
+- Everyone from the finished game takes part, including banished players and late arrivals. Players the host removed do not.
+- Traitors are drawn again from all the players. Last game's traitors are neither kept nor ruled out, because ruling them out would tell the table who is faithful.
+- The 11 questions are new. A replay of a sealed-set party uses a blind draw, because the table has now seen the sealed answers. A teams game uses its own unplayed questions first and tops up from the starter bank.
+- Each player's phone shows "Join the new game", which takes them straight in with no code or name to type. The big screen moves to the new game by itself.
+- A house party replay opens in the lobby, and the host presses start when everyone is in. A teams replay is published straight away, so traitors get their answers in their new briefing. If too few players are left for the teams, it waits in setup.
+- Pressing the button twice, or on the phone and the console together, makes one new game. Rehearsals cannot be replayed.
+
 ## 4. Part 1: the game engine
 
 The engine is a server-side state machine that owns all game state and decides what each client is allowed to see. Phones, the console and the big screen are views of it and never compute scores, roles or results themselves.
@@ -738,6 +751,11 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 - [ ] A pot of 549 ends with no winner. A pot of 550 with one living traitor ends with that traitor holding 550.
 - [ ] A pot of 550 with every traitor banished shows all the faithful as winners, including banished faithful.
 - [ ] With 5 players, one banishment leaves four and no further vote runs.
+- [ ] Replaying a finished house party opens a new lobby with the same players, host and party PIN, and every phone can join it in one tap.
+- [ ] Over 700 replays of one game, every player is drawn as a traitor at the same rate, whatever their role was before.
+- [ ] A replay uses none of the 11 questions just played, and the finished game's results do not change.
+- [ ] Two replay requests at the same moment make one new game.
+- [ ] No player's phone ever receives another player's link to the new game.
 - [ ] A sealed set loads by code, and its questions never reach the host's browser before each question opens.
 - [ ] Two blind draws on the same deployment share no questions while the bank has enough unused ones.
 - [ ] A session named "Sam's house party" shows that name on the big screen lobby, every phone header, the join screen and the rules page, and a rename updates all four within a second.

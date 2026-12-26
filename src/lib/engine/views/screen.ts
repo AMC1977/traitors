@@ -379,5 +379,6 @@ export function screenView(state: GameState, now: Ms): ScreenView {
     stage: stageOf(state),
     mode: state.settings.mode ?? 'teams',
     house: houseHeader(state),
+    nextScreenToken: state.status === 'ended' ? state.replay?.screenToken ?? null : null,
   };
 }
