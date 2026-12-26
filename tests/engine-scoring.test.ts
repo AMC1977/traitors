@@ -59,7 +59,7 @@ describe('scoring (75-point cases)', () => {
     g.vote(a1, a4);
     g.vote(a2, a4);
     g.vote(a3, a4);
-    g.vote(a4, 'nobody');
+    g.vote(a4, a1);
     g.toPhase('QUESTION_ANSWER', 4);
     expect(g.s.players.find((p) => p.name === a4)!.status).toBe('banished');
     const potBefore = g.s.teams[0].pot;
@@ -80,6 +80,7 @@ describe('scoring (75-point cases)', () => {
 
   it('round 3 questions are worth base x multiplier and pots stay exact fractions', () => {
     const g = Game.start(9);
+    g.skipTables = true;
     // 9 players: teams of 5 and 4.
     const big = g.s.teams.findIndex((t) => g.s.players.filter((p) => p.teamId === t.id).length === 5);
     const names = g.team(big);

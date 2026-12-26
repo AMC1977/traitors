@@ -12,9 +12,9 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
         "You are in a team. Answer questions on your phone to build your team's pot.",
         'There are {traitors} traitors. {traitorKnowledge} {traitorSpread}',
         'Traitors do not know each other.',
-        'There are {questions} questions in three rounds, the last worth {round3Multiplier}x. For each question your team has {discussSeconds} seconds to talk it over, then {answerSeconds} seconds to answer in secret. Your answer is your own. You do not have to follow the team.',
+        'There are {questions} questions in three rounds, the last worth {round3Multiplier}x. For each question your team has {discussSeconds} seconds to talk it over, and {answerSeconds} more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own. You do not have to follow the team.',
         'After each question the screen shows how many of your team got it right. It never shows who.',
-        'After rounds 1 and 2 your team votes. Banish one teammate or vote for nobody. A banished player\'s role is revealed to the room.',
+        'After rounds 1 and 2 your team votes. Everyone must vote, and one teammate is banished. Run out of time and the game votes for you at random. If the vote is tied twice, the game picks between the tied players at random. A banished player\'s role is revealed to the room.',
         'Banished players stop answering, so every banishment costs your team points.',
         '{catchBonusLine}',
         'After round 3 your team chooses: end the game, or banish one more.',
@@ -27,7 +27,7 @@ export const DEFAULT_RULES_TEMPLATE: RulesTemplate = {
         'If a traitor is still in your team at the end, they take the whole pot and the rest of you get nothing.',
         'The biggest pot wins, whether a team holds it or a traitor does.',
         'If you are faithful: score well, and find your traitor before the end.',
-        'If you are a traitor: help the pot grow, and do not get caught.',
+        'If you are a traitor: help the pot grow, and do not get caught. {tickLine} If you are banished at a round table, you secretly name a successor.',
         'If you are banished: you join the jury. Name the traitors correctly and you win best detective.',
       ],
     },
@@ -63,9 +63,9 @@ export const DEFAULT_HOUSE_RULES_TEMPLATE: RulesTemplate = {
         'Everyone plays at one table and builds one pot by answering questions on your phone.',
         '{traitorsHouse} You will be told how many. They do not know each other.',
         'Before each round there is a {eyesDownSeconds}-second "eyes down". Everyone studies the coming questions on their own phone. The traitors\' phones also show the answers.',
-        'For each question the table has {discussSeconds} seconds to talk it over, then {answerSeconds} seconds to answer in secret. Your answer is your own.',
+        'For each question the table has {discussSeconds} seconds to talk it over, and {answerSeconds} more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own.',
         'After each question the screen shows how many of you got it right. It never shows who.',
-        'After rounds 1 and 2 the table votes. Banish one player or vote for nobody. A banished player\'s role is revealed.',
+        'After rounds 1 and 2 the table votes. Everyone must vote, and one player is banished. Run out of time and the game votes for you at random. If the vote is tied twice, the game picks between the tied players at random. A banished player\'s role is revealed.',
         'Banished players stop answering, so every banishment makes the target harder to reach.',
         'After round 3 the table chooses: end the game, or banish one more.',
       ],
@@ -77,7 +77,7 @@ export const DEFAULT_HOUSE_RULES_TEMPLATE: RulesTemplate = {
         'If the pot reaches {potTarget} and a traitor is still at the table, the traitors take it all.',
         'If the pot reaches {potTarget} and every traitor has been banished, the faithful share it.',
         'If you are faithful: use what the traitors know, then find them before the end.',
-        'If you are a traitor: help the pot reach the target, and do not get caught.',
+        'If you are a traitor: help the pot reach the target, and do not get caught. {tickLine} If you are banished at a round table, you secretly name a successor.',
         'If you are banished: turn detective. Name the traitors correctly and you win best detective.',
       ],
     },
@@ -117,6 +117,7 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     traitorSpread: state ? traitorSpread(state) : null,
     traitorCatchBonus: s.traitorCatchBonus ?? 0,
     briefingMode: s.briefingMode ?? 'advance',
+    traitorTick: s.traitorTick ?? 'always',
     potTarget: s.potTarget ?? 550,
     eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
@@ -132,7 +133,8 @@ function value(key: keyof RulesNumbers, n: RulesNumbers): string {
 /** Replace {placeholders} in every title and item. Unknown placeholders are left as written. */
 export function renderRules(template: RulesTemplate, numbers: RulesNumbers): RulesTemplate {
   const sub = (text: string) =>
-    text.replace(/\{(\w+)\}/g, (m, key: string) => {
+    text
+      .replace(/\{(\w+)\}/g, (m, key: string) => {
       if (key === 'traitorKnowledge') {
         return numbers.briefingMode === 'eyes_down'
           ? `Before each round there is a ${numbers.eyesDownSeconds ?? 45}-second "eyes down": everyone studies the questions, and the traitors' phones also show the answers.`
@@ -141,6 +143,11 @@ export function renderRules(template: RulesTemplate, numbers: RulesNumbers): Rul
       if (key === 'catchBonusLine') {
         const n = numbers.traitorCatchBonus ?? 0;
         return n > 0 ? `Catch a traitor and your team gets ${n} bonus points.` : '';
+      }
+      if (key === 'tickLine') {
+        const tick = numbers.traitorTick ?? 'always';
+        if (tick === 'off') return '';
+        return tick === 'hold' ? 'Hold the question to see a small green tick on the right answer.' : 'A small green tick marks the right answer on your phone.';
       }
       if (key === 'traitorSpread') {
         const spread = numbers.traitorSpread;
@@ -153,7 +160,8 @@ export function renderRules(template: RulesTemplate, numbers: RulesNumbers): Rul
         return t === 0 ? 'One or two of you are traitors.' : t === 1 ? 'One of you is a traitor.' : `${t} of you are traitors.`;
       }
       return key in numbers ? value(key as keyof RulesNumbers, numbers) : m;
-    });
+    })
+      .replace(/ {2,}/g, ' ');
   return {
     // A line that renders empty (a switched-off rule) is left out.
     sections: template.sections.map((sec) => ({ title: sub(sec.title), items: sec.items.map(sub).filter((i) => i.trim() !== '') })),

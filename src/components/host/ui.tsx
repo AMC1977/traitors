@@ -130,8 +130,8 @@ export function nameLookup(view: HostView) {
   return (id: string) => (id === 'nobody' ? 'Nobody' : m.get(id) ?? 'Unknown');
 }
 
-/** Players recruited as traitors during play (MODIFICATIONS 2). Empty for a redacted (house) view. */
-export function recruitedIds(view: HostView): Set<string> {
+/** Successors: players who became traitors during play. Empty for a redacted (house) view. */
+export function successorIds(view: HostView): Set<string> {
   if (view.redacted) return new Set();
   return new Set(view.players.filter((p) => p.recruited && p.role === 'traitor').map((p) => p.id));
 }
@@ -139,15 +139,18 @@ export function recruitedIds(view: HostView): Set<string> {
 export const PHASE_LABEL: Record<Phase, string> = {
   LOBBY: 'Lobby',
   BRIEFING: 'Briefing',
-  ROLES: 'Role check',
+  ROLES: 'Roles',
   NEXT_UP: 'Next up',
   EYES_DOWN: 'Eyes down',
   QUESTION_DISCUSS: 'Question: discuss',
-  QUESTION_ANSWER: 'Question: answers open',
+  QUESTION_ANSWER: 'Question: last answers',
   QUESTION_REVEAL: 'Question: reveal',
   TABLE_DISCUSS: 'Round table: discussion',
   TABLE_VOTE: 'Round table: vote',
   TABLE_REVOTE: 'Round table: revote',
+  VOTE_GRACE: 'Round table: waiting for missing votes',
+  TABLE_SUCCESSOR: 'Round table: naming a successor',
+  ROLE_CHECK: 'Role check',
   TABLE_REVEAL: 'Round table: reveal',
   FINAL_DECISION: 'Final decision',
   FINAL_DECISION_REVEAL: 'Final decision: reveal',
@@ -159,6 +162,9 @@ export const PHASE_LABEL: Record<Phase, string> = {
   TIEBREAK_REVEAL: 'Tie-break: reveal',
   ENDED: 'Game over',
 };
+
+/** The console's Next button; once everyone has answered it goes straight to the reveal. */
+export const EVERYONE_IN = 'Everyone is in. Next question?';
 
 /** Pointer-held "show roles" control. Children render with `shown`. */
 export function useHold(): [boolean, React.HTMLAttributes<HTMLButtonElement>] {

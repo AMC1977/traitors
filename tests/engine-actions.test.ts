@@ -26,8 +26,9 @@ describe('player actions', () => {
     const g = Game.start(8);
     const a = g.team(0);
     g.toPhase('QUESTION_DISCUSS', 0);
-    const early = g.tryAct(a[0], { type: 'answer', questionIndex: 0, option: 0 });
-    expect(early.ok ? null : early.error).toBe('wrong_phase');
+    // Phones accept answers from the moment the question appears.
+    g.answer(a[0], true);
+    expect(g.s.answers).toHaveLength(1);
     g.next();
     g.answer(a[0], false);
     g.answer(a[0], true);
@@ -101,16 +102,18 @@ describe('player actions', () => {
     g.vote(a1, a4);
     g.vote(a2, a4);
     g.vote(a3, a4);
-    g.toPhase('NEXT_UP');
+    g.toPhase('ROLE_CHECK');
     const notJury = g.tryAct(a1, { type: 'jury_picks', suspectIds: [g.pid(b[0])] });
     expect(notJury.ok ? null : notJury.error).toBe('not_allowed');
     const revealedTraitor = g.s.players.find((p) => p.name === a4)!.role === 'traitor' ? 1 : 0;
-    const max = 2 - revealedTraitor;
+    // A caught traitor's successor is announced (never who), so there is one more to find.
+    const max = 2 - revealedTraitor + revealedTraitor;
     const tooMany = g.tryAct(a4, { type: 'jury_picks', suspectIds: [g.pid(b[0]), g.pid(b[1]), g.pid(b[2])] });
     expect(tooMany.ok ? null : tooMany.error).toBe('validation');
     const self = g.tryAct(a4, { type: 'jury_picks', suspectIds: [g.pid(a4)] });
     expect(self.ok ? null : self.error).toBe('validation');
-    g.act(a4, { type: 'jury_picks', suspectIds: [g.pid(b[0]), g.pid(b[1])].slice(0, max) });
+    const living = b.filter((n) => g.s.players.find((p) => p.name === n)!.status === 'active').map((n) => g.pid(n));
+    g.act(a4, { type: 'jury_picks', suspectIds: living.slice(0, max) });
     expect(g.s.juryPicks[0].suspectIds).toHaveLength(max);
     g.toPhase('FINALE');
     const locked = g.tryAct(a4, { type: 'jury_picks', suspectIds: [] });

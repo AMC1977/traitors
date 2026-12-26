@@ -96,7 +96,7 @@ function checkStep(s0: GameState, now: number, failures: string[]): void {
     let opts: Twin;
     if (p.role === 'faithful' || juror) opts = all;
     else {
-      const aidOn = s.settings.answerAid || s.status === 'published';
+      const aidOn = (s.settings.traitorTick ?? 'always') !== 'off' || s.status === 'published';
       opts = { rotate: !aidOn, swap: true, permute: true };
     }
     const a = json(playerView(s, p.id, now));
@@ -109,18 +109,18 @@ function strippedPhone(v: PlayerView): unknown {
   const c = structuredClone(v) as unknown as Record<string, unknown>;
   delete c.me;
   const sc = c.screen as Record<string, unknown>;
-  // roleCheck (round cards, MODIFICATIONS 2) is the hold-to-see own role: same shape for everyone.
-  for (const k of ['myAnswer', 'myVote', 'myChoice', 'myCorrect', 'role', 'howToWin', 'replacementBriefing', 'confirmed', 'options', 'roleCheck']) delete sc[k];
+  // check (ROLE_CHECK) is the hold-to-see own role: same shape for everyone.
+  for (const k of ['myAnswer', 'myVote', 'myChoice', 'myCorrect', 'role', 'howToWin', 'replacementBriefing', 'confirmed', 'options', 'check']) delete sc[k];
   if (sc.result && typeof sc.result === 'object') delete (sc.result as Record<string, unknown>).youWereBanished;
   return c;
 }
 
-function runAndCheck(seed: number, answerAid: boolean): { failures: string[]; identicalChecks: number } {
+function runAndCheck(seed: number, tick_: 'always' | 'off'): { failures: string[]; identicalChecks: number } {
   const { state, ctx } = rehearsal(seed);
   let now = T0 + 1000;
   ctx.setNow(now);
   let s = state;
-  if (answerAid) s = host(s, { type: 'update_settings', patch: { answerAid: true } }, ctx);
+  s = host(s, { type: 'update_settings', patch: { traitorTick: tick_ } }, ctx);
   s = host(s, { type: 'start' }, ctx);
   const rng = mulberry32(seed);
   const failures: string[] = [];
@@ -130,8 +130,8 @@ function runAndCheck(seed: number, answerAid: boolean): { failures: string[]; id
     if (s.rev !== lastRev) {
       lastRev = s.rev;
       checkStep(s, now, failures);
-      // Traitor and faithful teammate phones are identical in play (answer aid off).
-      if (!answerAid && s.status === 'in_game' && s.phase!.phase !== 'FINALE') {
+      // Traitor and faithful teammate phones are identical in play (green tick off).
+      if (tick_ === 'off' && s.status === 'in_game' && s.phase!.phase !== 'FINALE') {
         for (const t of s.players.filter((p) => p.role === 'traitor' && p.status === 'active')) {
           const f = s.players.find((p) => p.teamId === t.teamId && p.role === 'faithful' && p.status === 'active');
           if (!f) continue;
@@ -152,14 +152,14 @@ function runAndCheck(seed: number, answerAid: boolean): { failures: string[]; id
 describe('visibility: hidden-information invariance', () => {
   for (const seed of [1, 2, 3]) {
     it(`seed ${seed}: screen, sayThis and every phone are invariant under hidden changes, every step`, () => {
-      const { failures, identicalChecks } = runAndCheck(seed, false);
+      const { failures, identicalChecks } = runAndCheck(seed, 'off');
       expect(failures).toEqual([]);
       expect(identicalChecks).toBeGreaterThan(50);
     });
   }
 
-  it('with the answer aid on, faithful phones and the screen still never change with the answers', () => {
-    const { failures } = runAndCheck(4, true);
+  it('with the green tick on, faithful phones and the screen still never change with the answers', () => {
+    const { failures } = runAndCheck(4, 'always');
     expect(failures).toEqual([]);
   });
 
@@ -183,10 +183,9 @@ describe('visibility: hidden-information invariance', () => {
     }
   });
 
-  it('the answer aid reaches only living traitors and only while the question is up', () => {
+  it('by default the green tick reaches only living traitors and only while the question is up', () => {
     const { state, ctx } = rehearsal(5);
-    let s = host(state, { type: 'update_settings', patch: { answerAid: true } }, ctx);
-    s = host(s, { type: 'start' }, ctx);
+    let s = host(state, { type: 'start' }, ctx);
     let now = ctx.now;
     while (s.phase!.phase !== 'QUESTION_DISCUSS') s = tick(s, (now += 1000), mulberry32(1));
     for (const p of s.players) {

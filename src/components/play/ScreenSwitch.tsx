@@ -3,9 +3,9 @@
 import type { PlayerView } from '@/lib/types';
 import type { Act } from './PlayerApp';
 import { BriefingScreen } from './BriefingScreen';
-import { RoleScreen } from './RoleScreen';
+import { RoleCheckScreen, RoleScreen } from './RoleScreen';
 import { QuestionResultScreen, QuestionScreen } from './QuestionScreens';
-import { FinalDecisionRevealScreen, FinalDecisionScreen, TableDiscussScreen, VerdictScreen, VoteScreen } from './TableScreens';
+import { FinalDecisionRevealScreen, FinalDecisionScreen, SuccessorScreen, TableDiscussScreen, VerdictScreen, VoteScreen } from './TableScreens';
 import { EndedScreen, FinaleScreen } from './EndScreens';
 import { TiebreakQuestionScreen, TiebreakRevealScreen } from './TiebreakScreens';
 import { SplitStealChooseScreen, SplitStealRevealScreen, SplitStealTalkScreen } from './SplitStealScreens';
@@ -23,6 +23,8 @@ export function screenKey(view: PlayerView): string {
       return `vote:${s.table}:${s.stage}`;
     case 'tableDiscuss':
     case 'verdict':
+    case 'successor':
+    case 'roleCheck':
       return `${s.type}:${s.table}`;
     case 'eyesDown':
     case 'eyesDownWait':
@@ -48,7 +50,11 @@ export function ScreenSwitch({ view, act }: { view: PlayerView; act: Act }) {
     case 'role':
       return <RoleScreen role={s.role} howToWin={s.howToWin} confirmed={s.confirmed} replacementBriefing={s.replacementBriefing} act={act} />;
     case 'nextUp':
-      return <NextUpScreen target={s.target} label={s.label} house={house} roleCheck={s.roleCheck ?? null} />;
+      return <NextUpScreen target={s.target} label={s.label} house={house} />;
+    case 'successor':
+      return <SuccessorScreen d={s} act={act} />;
+    case 'roleCheck':
+      return <RoleCheckScreen check={s.check} />;
     case 'question':
       return <QuestionScreen q={s} act={act} />;
     case 'questionResult':

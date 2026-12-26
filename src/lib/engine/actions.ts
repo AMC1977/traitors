@@ -9,7 +9,8 @@ import type {
 } from '@/lib/types';
 import { STARTER_SET } from '@/lib/questions/starter';
 import { computeFix, nominalRunSeconds } from './coach/projection';
-import { advance, undoCutoffs } from './phases';
+import { advance, closeAnswers, undoCutoffs } from './phases';
+import { namings } from './successor';
 import { applyOne } from './inputs';
 import { bankQuestion, overlapsSession, pickBankQuestion } from './tiebreak';
 import { applyDraw, appointReplacement, buildPlayQuestions, openLobby, publish, redrawRoles, unpublish } from './publish';
@@ -74,6 +75,7 @@ export function undoStatus(s: GameState): { ok: boolean; reason: string | null }
   if (s.status !== 'in_game' || !ph || ph.phase === 'ENDED') return { ok: false, reason: 'Undo is only available during the game.' };
   if (!s.undo) return { ok: false, reason: 'Nothing to undo: undo goes back one step only.' };
   if (isHouse(s) && ph.phase === 'ROLES') return { ok: false, reason: 'Roles have been drawn and shown, so the game cannot go back to the lobby.' };
+  if (ph.phase === 'ROLE_CHECK') return { ok: false, reason: 'Players have already checked their roles in this step, so it cannot be undone.' };
   if (REVEAL_PHASES.includes(ph.phase)) {
     return { ok: false, reason: 'The room has already seen a reveal in this step, so it cannot be undone.' };
   }
@@ -124,7 +126,8 @@ function canUndoInputs(s: GameState): boolean {
   const newPrediction = (s.juryPredictions ?? []).some(
     (p) => p.at >= since && !snapPredictions.some((q) => q.juryPlayerId === p.juryPlayerId && q.table === p.table && q.at === p.at && q.target === p.target),
   );
-  return !(newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice || newPrediction);
+  const newSuccessor = ph.phase === 'TABLE_SUCCESSOR' && namings(s, ph.table!).some((tt) => tt.successor.chosenId != null);
+  return !(newSuccessor || newAnswer || newVote || newDecision || newPick || newConfirm || newGuess || newChoice || newPrediction);
 }
 
 function restoreUndo(cur: GameState, now: Ms, ctx: EngineCtx): GameState {
@@ -328,6 +331,11 @@ function hostDispatch(
       advance(s, now, ctx.actor);
       return s;
     }
+    case 'close_answers':
+      if (s.status !== 'in_game') bail('wrong_status', 'The game is not running');
+      closeAnswers(s, now, ctx.actor);
+      addLog(s, now, 'close_answers', ctx.actor, {});
+      return s;
     case 'end_now': {
       requireTimed(s);
       const ph = s.phase!;

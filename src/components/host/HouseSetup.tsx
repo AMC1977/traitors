@@ -32,6 +32,7 @@ export const HOST_JOIN_LINE = "On your own phone, scan the code, tap I'm the hos
 
 const HOUSE_PLACEHOLDERS = [
   'traitorsHouse',
+  'tickLine',
   'traitors',
   'potTarget',
   'eyesDownSeconds',
@@ -348,21 +349,24 @@ function SourceTab({ view, act }: TabProps) {
 // ---------------------------------------------------------------------------
 
 const HOUSE_TIMERS: { key: TimerSettingKey; label: string; min: number; max: number }[] = [
-  { key: 'rolesSeconds', label: 'Role check', min: 10, max: 300 },
+  { key: 'rolesSeconds', label: 'Roles at the start', min: 10, max: 300 },
   { key: 'eyesDownSeconds', label: 'Eyes down (before each round)', min: 10, max: 300 },
   { key: 'discussSeconds', label: 'Question discussion', min: 5, max: 300 },
-  { key: 'answerSeconds', label: 'Answer window', min: 5, max: 120 },
+  { key: 'answerSeconds', label: 'Last answers (after the discussion)', min: 5, max: 120 },
   { key: 'revealSeconds', label: 'Question reveal', min: 3, max: 120 },
   { key: 'tableDiscussSeconds', label: 'Round table discussion (tables 1 and 2)', min: 10, max: 600 },
   { key: 'finalDiscussSeconds', label: 'Final vote discussion', min: 10, max: 600 },
   { key: 'voteSeconds', label: 'Vote', min: 5, max: 180 },
   { key: 'revoteSeconds', label: 'Revote', min: 5, max: 180 },
+  { key: 'voteGraceSeconds', label: 'Extra time for missing votes', min: 5, max: 120 },
+  { key: 'successorSeconds', label: 'Naming a successor', min: 5, max: 120 },
+  { key: 'roleCheckSeconds', label: 'Role check after round tables 1 and 2', min: 3, max: 60 },
   { key: 'finalDecisionSeconds', label: 'Final decision (end or banish)', min: 5, max: 180 },
   { key: 'revealBeatSeconds', label: 'Vote reveal beat', min: 2, max: 30 },
   { key: 'finaleBeatSeconds', label: 'Finale beat', min: 2, max: 60 },
 ];
 
-const TIMER_FALLBACK: Partial<Record<TimerSettingKey, number>> = { eyesDownSeconds: 45 };
+const TIMER_FALLBACK: Partial<Record<TimerSettingKey, number>> = { eyesDownSeconds: 45, voteGraceSeconds: 20, successorSeconds: 20, roleCheckSeconds: 15 };
 
 function HouseSettingsTab({ view, act }: TabProps) {
   const st = view.settings;
@@ -398,6 +402,22 @@ function HouseSettingsTab({ view, act }: TabProps) {
               <QuickTimingsButton view={view} act={act} />
             </div>
           )}
+          <label className={s.label}>
+            The traitor&apos;s green tick
+            <select
+              className={s.select}
+              disabled={ended}
+              value={st.traitorTick ?? 'always'}
+              onChange={(e) => patch({ traitorTick: e.target.value as 'always' | 'hold' | 'off' })}
+            >
+              <option value="always">Always on during the question</option>
+              <option value="hold">Only while they hold the question</option>
+              <option value="off">Off</option>
+            </select>
+            <span className={`${s.muted} ${s.small}`}>
+              A small green tick beside the right answer, on traitors&apos; phones only. &quot;Hold&quot; is safer if people sit close together.
+            </span>
+          </label>
           {toggle('autoRun', 'Automatic running', 'Phases move on by themselves. Off: every step waits for Next.')}
           {toggle('manualReveals', 'Manual reveals', 'Vote and finale reveals wait for a tap on Next.')}
           {toggle('soundOn', 'Sound', 'The big screen plays short sound effects.')}

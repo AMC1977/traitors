@@ -16,7 +16,7 @@ import { RolesHiddenContext, useHideRolesPref } from './ui';
 import { OriginsCard } from './OriginsCard';
 import s from './host.module.css';
 
-const GUARDED = new Set(['start', 'next', 'end_now']);
+const GUARDED = new Set(['start', 'next', 'end_now', 'close_answers']);
 
 type MainTab = 'setup' | 'run' | 'results';
 

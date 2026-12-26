@@ -315,17 +315,19 @@ function TeamsTab({ view, act }: TabProps) {
 
 const TIMERS: { key: TimerSettingKey; label: string; min: number; max: number; fallback?: (st: Settings) => number }[] = [
   { key: 'briefingSeconds', label: 'Briefing (rules on the big screen)', min: 10, max: 600 },
-  { key: 'rolesSeconds', label: 'Role check', min: 10, max: 300 },
+  { key: 'rolesSeconds', label: 'Roles at the start', min: 10, max: 300 },
   { key: 'nextUpSeconds', label: 'Next-up card', min: 2, max: 30 },
-  { key: 'roleCheckSeconds', label: 'Round card after round tables 1 and 2 (everyone checks their role)', min: 3, max: 60, fallback: () => 8 },
+  { key: 'roleCheckSeconds', label: 'Role check after round tables 1 and 2', min: 3, max: 60, fallback: () => 15 },
   { key: 'discussSeconds', label: 'Question discussion (rounds 1 and 2)', min: 5, max: 300 },
   { key: 'round3DiscussSeconds', label: 'Question discussion (round 3)', min: 5, max: 300, fallback: (st) => st.discussSeconds },
-  { key: 'answerSeconds', label: 'Answer window', min: 5, max: 120 },
+  { key: 'answerSeconds', label: 'Last answers (after the discussion)', min: 5, max: 120 },
   { key: 'revealSeconds', label: 'Question reveal', min: 3, max: 120 },
   { key: 'tableDiscussSeconds', label: 'Round table discussion (tables 1 and 2)', min: 10, max: 600 },
   { key: 'finalDiscussSeconds', label: 'Final vote discussion', min: 10, max: 600 },
   { key: 'voteSeconds', label: 'Vote', min: 5, max: 180 },
   { key: 'revoteSeconds', label: 'Revote', min: 5, max: 180 },
+  { key: 'voteGraceSeconds', label: 'Extra time for missing votes', min: 5, max: 120, fallback: () => 20 },
+  { key: 'successorSeconds', label: 'Naming a successor', min: 5, max: 120, fallback: () => 20 },
   { key: 'finalDecisionSeconds', label: 'Final decision (end or banish)', min: 5, max: 180 },
   { key: 'revealBeatSeconds', label: 'Vote reveal beat', min: 2, max: 30 },
   { key: 'finaleBeatSeconds', label: 'Finale beat', min: 2, max: 60 },
@@ -336,7 +338,7 @@ function SettingsTab({ view, act }: TabProps) {
   const setup = view.session.status === 'setup';
   const ended = view.session.status === 'ended';
   const patch = (p: Partial<Settings>) => act({ type: 'update_settings', patch: p });
-  const toggle = (key: 'autoRun' | 'manualReveals' | 'answerAid' | 'soundOn' | 'recruitWhenAllCaught', label: string, help: string) => (
+  const toggle = (key: 'autoRun' | 'manualReveals' | 'soundOn', label: string, help: string) => (
     <label className={s.check}>
       <input type="checkbox" checked={st[key] ?? true} disabled={ended} onChange={(e) => patch({ [key]: e.target.checked })} />
       <span>
@@ -407,11 +409,22 @@ function SettingsTab({ view, act }: TabProps) {
             <NumberField value={st.traitorCatchBonus ?? 150} min={0} max={10000} disabled={ended} onCommit={(v) => patch({ traitorCatchBonus: v })} />
             <span className={`${s.muted} ${s.small}`}>Added to the team&apos;s pot when its banished player is revealed as a traitor.</span>
           </label>
-          {toggle(
-            'recruitWhenAllCaught',
-            'Secretly recruit a new traitor when every traitor has been caught',
-            'After round table 1 or 2, one faithful player becomes a traitor; they find out when they check their role.',
-          )}
+          <label className={s.label}>
+            The traitor&apos;s green tick
+            <select
+              className={s.select}
+              disabled={ended}
+              value={st.traitorTick ?? 'always'}
+              onChange={(e) => patch({ traitorTick: e.target.value as 'always' | 'hold' | 'off' })}
+            >
+              <option value="always">Always on during the question</option>
+              <option value="hold">Only while they hold the question</option>
+              <option value="off">Off</option>
+            </select>
+            <span className={`${s.muted} ${s.small}`}>
+              A small green tick beside the right answer, on traitors&apos; phones only. &quot;Hold&quot; is safer if people sit close together.
+            </span>
+          </label>
           <label className={s.label}>
             If first place is tied
             <select
@@ -431,7 +444,6 @@ function SettingsTab({ view, act }: TabProps) {
           )}
           {toggle('autoRun', 'Automatic running', 'Phases move on by themselves. Off: every step waits for Next.')}
           {toggle('manualReveals', 'Manual reveals', 'Vote and finale reveals wait for you to tap Next.')}
-          {toggle('answerAid', 'Answer aid', 'Traitor phones highlight the right answer while the question is held.')}
           {toggle('soundOn', 'Sound', 'The big screen plays short sound effects.')}
         </div>
       </div>

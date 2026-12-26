@@ -6,7 +6,7 @@ import { formatClock, useCountdown } from '@/lib/client/countdown';
 import { CoachPanel } from './CoachPanel';
 import { QuickTimingsButton } from './RunConsole';
 import { activeCount, beforeStart, HOUSE_MAX, HOUSE_MIN, HouseJoinCard, PresenceBadge } from './HouseSetup';
-import { InlineEdit, PHASE_LABEL, RoleText, TabProps, useRoleShown } from './ui';
+import { EVERYONE_IN, InlineEdit, PHASE_LABEL, RoleText, TabProps, useRoleShown } from './ui';
 import { goClass, RejoinList } from './YourMove';
 import s from './host.module.css';
 
@@ -215,9 +215,15 @@ function HouseControls({ view, act, serverOffsetMs }: TabProps & { serverOffsetM
           </div>
           <div className={s.row}>
             <span className={timer?.paused ? s.clockPaused : s.clock}>{timed ? formatClock(remaining) : '--:--'}</span>
-            <button className={`${s.btnHuge} ${goClass(view, 'next')}`} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
-              {view.nextLabel ?? 'Next'}
-            </button>
+            {view.everyoneIn ? (
+              <button className={`${s.btnHuge} ${s.go}`} disabled={busy} onClick={() => run(() => act({ type: 'close_answers' }))}>
+                {EVERYONE_IN}
+              </button>
+            ) : (
+              <button className={`${s.btnHuge} ${goClass(view, 'next')}`} disabled={busy || !view.nextLabel} onClick={() => run(() => act({ type: 'next' }))}>
+                {view.nextLabel ?? 'Next'}
+              </button>
+            )}
           </div>
           <div className={s.controlBar}>
             {view.canResume ? (
@@ -268,7 +274,7 @@ function HouseControls({ view, act, serverOffsetMs }: TabProps & { serverOffsetM
 function HouseLive({ view }: { view: HostView }) {
   const live = view.live;
   if (!live.kind) return null;
-  const title = ({ roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' } as Record<string, string>)[live.kind] ?? 'Live';
+  const title = view.phase?.phase === 'TABLE_SUCCESSOR' ? 'Successor named' : ({ roles: 'Role check', answers: 'Answers', votes: 'Votes', decisions: 'Final decisions' } as Record<string, string>)[live.kind] ?? 'Live';
   const correct = !view.redacted ? live.liveCorrect?.[0] : null;
   return (
     <div className={s.card}>

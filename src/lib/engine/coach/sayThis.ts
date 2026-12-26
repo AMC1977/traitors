@@ -52,10 +52,10 @@ export function sayThis(screen: ScreenView): string[] {
     case 'question':
       if (st.stage === 'discuss') {
         lines.push(`Question ${st.number} for ${st.value} points: ${st.text}`);
-        lines.push('Talk it over with your team. Answers open soon.');
+        lines.push(house ? 'Talk it over. You can answer on your phone at any point, and change your mind.' : 'Talk it over with your team. You can answer on your phone at any point, and change your mind.');
       } else {
         const secs = screen.timer?.durationMs != null ? secondsText(screen.timer.durationMs) : 'a few seconds';
-        lines.push(`Answer now. You have ${secs}.`);
+        lines.push(`Last chance to answer. You have ${secs}.`);
         lines.push('Your answer is your own. You do not have to follow the team.');
       }
       break;
@@ -88,8 +88,14 @@ export function sayThis(screen: ScreenView): string[] {
       break;
     }
     case 'tableVote': {
+      if (st.waitingFor) {
+        const secs = screen.timer?.durationMs != null ? secondsText(screen.timer.durationMs) : 'a few seconds';
+        if (st.waitingFor.length > 0) lines.push(`We are waiting for ${joinNames(st.waitingFor)}.`);
+        lines.push(`You have ${secs}. After that the game votes for you, at random.`);
+        break;
+      }
       if (st.stage === 'main') {
-        lines.push('Vote now. Your vote is secret.');
+        lines.push('Vote now. Everyone must vote, and your vote is secret.');
         for (const t of st.teams) {
           if (!t.voting && (t.skipReason === 'two_left' || t.skipReason === 'too_few')) lines.push(`${teamName(t.teamId)} sits out.`);
           if (!t.voting && t.skipReason === 'chose_end') lines.push(`${teamName(t.teamId)} chose to end the game and watches.`);
@@ -116,7 +122,8 @@ export function sayThis(screen: ScreenView): string[] {
           break;
         }
         case 'NAME':
-          if (cur?.banishedName) lines.push(`${name} has banished ${cur.banishedName}.`);
+          if (cur?.banishedName && cur.byDraw) lines.push(`Still a tie, so the game drew a name at random. ${name} has banished ${cur.banishedName}.`);
+          else if (cur?.banishedName) lines.push(`${name} has banished ${cur.banishedName}.`);
           else lines.push(`${name} banishes nobody.`);
           break;
         case 'PAUSE':
@@ -134,6 +141,14 @@ export function sayThis(screen: ScreenView): string[] {
       }
       break;
     }
+    case 'successor':
+      lines.push(st.traitorNames.length > 1 ? `${joinNames(st.traitorNames)} are each choosing a successor, in secret.` : `${st.traitorNames[0] ?? 'The traitor'} is choosing a successor, in secret.`);
+      lines.push('One of you is about to become a traitor.');
+      break;
+    case 'roleCheck':
+      if (st.successors > 0) lines.push(st.successors === 1 ? 'The traitor has named a successor.' : 'The traitors have named their successors.');
+      lines.push('Everyone, check your role now. Hold your phone close and tell nobody.');
+      break;
     case 'finalDecision':
       if (house) {
         lines.push('The table decides: end the game now, or banish once more?');

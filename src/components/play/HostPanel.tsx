@@ -8,8 +8,20 @@ import styles from './play.module.css';
 
 export type HostAct = (action: HostPhoneAction) => Promise<PostResult<PlayerActionResponse>>;
 
-/** Phases where the host is answering like everyone else: the panel starts folded away. */
-const PLAYING_PHASES: ReadonlySet<Phase> = new Set<Phase>(['EYES_DOWN', 'QUESTION_DISCUSS', 'QUESTION_ANSWER', 'QUESTION_REVEAL']);
+/** Phases where the host is playing like everyone else: the panel starts folded away, so it never hides their own screen. */
+const PLAYING_PHASES: ReadonlySet<Phase> = new Set<Phase>([
+  'ROLES',
+  'EYES_DOWN',
+  'QUESTION_DISCUSS',
+  'QUESTION_ANSWER',
+  'QUESTION_REVEAL',
+  'TABLE_VOTE',
+  'TABLE_REVOTE',
+  'VOTE_GRACE',
+  'TABLE_SUCCESSOR',
+  'ROLE_CHECK',
+  'FINAL_DECISION',
+]);
 
 function statusWord(status: PlayerStatus): string | null {
   if (status === 'banished') return 'banished';
@@ -68,6 +80,12 @@ export function HostPanel({ panel, hostAct, onError }: { panel: HostPanelData; h
         ))}
         <span className={styles.hpChevron}>{open ? 'Hide' : 'Show'}</span>
       </button>
+      {/* Outside the fold: during questions the panel is folded away. */}
+      {panel.everyoneIn && (
+        <button className={`${styles.hpBtn} ${styles.hpEveryone}`} disabled={busy != null} onClick={() => void run('everyone', { type: 'close_answers' })}>
+          {busy === 'everyone' ? 'Sending…' : 'Everyone is in. Next question?'}
+        </button>
+      )}
       {open && (
         <div className={styles.hpBody}>
           {!ended && (

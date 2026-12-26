@@ -18,13 +18,14 @@ describe('results CSV', () => {
     expect(header.slice(0, 8)).toEqual(['player_id', 'name', 'team', 'role', 'final_status', 'banished_table', 'added_late', 'replacement_traitor']);
     expect(header).toContain('q11');
     expect(header).toContain('q11_ok');
-    expect(header.slice(-23)).toEqual([
+    expect(header.slice(-25)).toEqual([
       't1_vote', 't1_revote', 't2_vote', 't2_revote', 't3_decision', 't3_vote', 't3_revote',
       'jury_picks', 'jury_correct', 'holds', 'rank', 'winner', 'best_detective',
       'tiebreak_question', 'tiebreak_answer', 'tiebreak_guess', 'tiebreak_party_guess', 'won_by_tiebreak',
       'showdown_party', 'showdown_choice', 'showdown_decision', 'showdown_payout', 'decided_by',
+      'successor_of', 'votes_cast_by_game',
     ]);
-    expect(header).toHaveLength(8 + 22 + 1 + 7 + 6 + 5 + 5);
+    expect(header).toHaveLength(8 + 22 + 1 + 7 + 6 + 5 + 5 + 2);
     expect(header[30]).toBe('correct_total');
     expect(lines).toHaveLength(1 + 8);
     const winners = lines.slice(1).filter((l) => l.split(',')[header.indexOf('winner')] === 'yes');
@@ -46,7 +47,10 @@ describe('rules', () => {
     expect(r.sections.map((s) => s.title)).toEqual(['How to play', 'How to win', 'House rules']);
     expect(text).toContain('There are 2 to 4 traitors.');
     expect(text).toContain('30 seconds');
-    expect(text).toContain('15 seconds');
+    expect(text).toContain('15 more to answer in secret');
+    expect(text).toContain('Everyone must vote');
+    expect(text).not.toMatch(/vote for nobody/);
+    expect(text).toContain('A small green tick marks the right answer on your phone.');
     expect(text).toContain('11 questions in three rounds, the last worth 2x');
     expect(text).not.toMatch(/\{\w+\}/);
     expect(text).not.toMatch(/—/);

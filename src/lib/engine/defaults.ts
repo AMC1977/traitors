@@ -24,15 +24,16 @@ export const DEFAULT_SETTINGS: Settings = {
   round3Multiplier: 2,
   autoRun: true,
   manualReveals: false,
-  answerAid: false,
+  traitorTick: 'always',
   soundOn: true,
   lobbyBudgetSeconds: 180,
-  // 32:20 nominal for 8 players since the longer round 3 discussion and the role-check cards.
-  targetRunMinutes: 32,
+  // 32:50 nominal for 8 players. Each round table that catches a traitor adds a 20 s successor step.
+  targetRunMinutes: 33,
   traitorCatchBonus: 150,
-  recruitWhenAllCaught: true,
+  voteGraceSeconds: 20,
+  successorSeconds: 20,
   round3DiscussSeconds: 45,
-  roleCheckSeconds: 8,
+  roleCheckSeconds: 15,
   briefingMode: 'advance',
 };
 
@@ -82,6 +83,8 @@ export const QUICK_REHEARSAL_SETTINGS: Partial<Settings> = {
   eyesDownSeconds: 10,
   round3DiscussSeconds: 12,
   roleCheckSeconds: 6,
+  voteGraceSeconds: 8,
+  successorSeconds: 8,
 };
 
 export function defaultSettings(mode: 'teams' | 'house' = 'teams'): Settings {

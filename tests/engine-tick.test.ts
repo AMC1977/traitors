@@ -30,19 +30,20 @@ describe('tick', () => {
     const g = Game.start(8);
     g.toPhase('TABLE_VOTE');
     const all = g.s.players.map((p) => p.name);
-    for (const n of all) g.vote(n, 'nobody');
+    for (const i of [0, 1]) g.banish(i, g.team(i)[0]);
+    expect(g.s.votes).toHaveLength(all.length);
     g.wait(10);
     expect(g.phase).toBe('TABLE_REVEAL');
   });
 
   it('roles end early when everyone confirms; final decision ends when every eligible player chose', () => {
-    const g = Game.start(8);
+    const g = Game.start(10);
     g.toPhase('ROLES');
     for (const p of g.s.players) g.act(p.name, { type: 'confirm_role' });
     g.wait(10);
     expect(g.phase).toBe('NEXT_UP');
     g.toPhase('FINAL_DECISION');
-    for (const p of g.s.players) g.act(p.name, { type: 'final_decision', choice: 'end' });
+    for (const p of g.s.players) if (p.status === 'active') g.act(p.name, { type: 'final_decision', choice: 'end' });
     g.wait(10);
     expect(g.phase).toBe('FINAL_DECISION_REVEAL');
   });

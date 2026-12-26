@@ -58,19 +58,24 @@ Press **Start** once. After that every phase advances on its own timer.
 | Someone hasn't arrived at start time | The Your move box lists everyone missing. Wait, remove anyone who isn't coming, or press **Start anyway**: anyone you don't remove stays in their team and can join late from their link, scoring nothing until they do. |
 | Someone arrives late | Add them as a late arrival. Before question 1 they play as a faithful; after that they can only watch. |
 | Someone leaves | Remove them. They stop playing and their role is never revealed. |
+| Someone doesn't vote | Nothing to do. The big screen names them for 20 seconds, then the game votes for them at random. The coach gives you a line to read. |
 | Running late | The coach shows the projected finish and offers a one-tap timing fix. |
 
 ## How the game goes
 
 1. **Briefing (2 minutes):** the big screen shows the rules.
 2. **Roles:** everyone checks their role privately on their phone.
-3. **Round 1:** four questions at 100 points. For each, teams talk for 30 seconds, then answer secretly in 15 seconds. The screen shows the right answer, how many on each team got it right and how their answers were spread. It never shows who.
-4. **Round table 1 (3 minutes):** each team argues, then votes to banish a teammate or nobody. A banished player's role is revealed.
+3. **Round 1:** four questions at 100 points. For each, teams talk for 30 seconds, then have 15 more to finish answering. Phones take answers from the start. Once every player has answered, your Next button turns into **Everyone is in. Next question?** One tap goes straight to the answer; leave it and the timer runs on. The screen shows the right answer, how many on each team got it right and how their answers were spread. It never shows who.
+4. **Round table 1 (3 minutes):** each team argues, then votes to banish a teammate. Everyone has to vote, so somebody always goes. A second tie is settled by a random draw. The banished player's role is revealed. A banished traitor then has 20 seconds to name a **successor** in secret, and everybody checks their role for 15 seconds.
 5. **Round 2** and **round table 2:** the same again.
 6. **Round 3:** three questions at double points.
-7. **Final vote:** each team debates for 2 minutes, then chooses to end the game or banish once more.
+7. **Final vote:** each team with three or more players left debates for 2 minutes, then chooses to end the game or banish once more. A team that started with four is down to two by now, so it skips this.
 8. **Finale:** team by team, any surviving traitor steals their team's whole pot. Then the leaderboard, the winner and best detective (the banished player who spotted the most traitors).
 9. **A tie for first:** two or three tied parties play **split or steal** (argue for 75 seconds, choose in secret). A four-way tie uses a closest-number question instead.
+
+## The traitors' green tick
+
+During each question a small green tick marks the right answer on traitors' phones. If your guests will sit shoulder to shoulder, change **The traitor's green tick** in Settings to show only while a traitor holds the question, or turn it off.
 
 ## Afterwards
 

@@ -9,7 +9,7 @@ import { canUndo, undoStatus } from '../actions';
 import { coach, hostPhoneCoach, safeNextLabel } from '../coach';
 import { houseSource, houseStartCheck } from '../house';
 import { display } from '../fraction';
-import { describeNext } from '../phases';
+import { describeNext, everyoneIn } from '../phases';
 import {
   defaultTeamCount,
   defaultTraitorCount,
@@ -20,7 +20,8 @@ import {
   startCheck,
 } from '../setup';
 import { clone, isConnected, isHouse, listText } from '../util';
-import { tableRecord } from '../votes';
+import { openStage, requiredVoters, tableRecord } from '../votes';
+import { namings } from '../successor';
 import { timerOf } from './common';
 import { voteLabel } from './screen';
 
@@ -74,6 +75,22 @@ function livePanel(state: GameState): LivePanel {
         liveSpread: null,
       };
     }
+    case 'TABLE_SUCCESSOR': {
+      const open = new Map(namings(state, ph.table!).map((tt) => [tt.successor.byId, tt.successor] as const));
+      return {
+        kind: 'decisions',
+        ...split(
+          state.players.filter((p) => open.has(p.id)),
+          (id) => {
+            const c = open.get(id)?.chosenId;
+            return c ? voteLabel(state, c) : undefined;
+          },
+        ),
+        liveCorrect: null,
+        liveSpread: null,
+      };
+    }
+    case 'QUESTION_DISCUSS':
     case 'QUESTION_ANSWER': {
       const i = ph.questionIndex!;
       const ans = (id: string) => state.answers.find((a) => a.playerId === id && a.questionIndex === i);
@@ -99,16 +116,13 @@ function livePanel(state: GameState): LivePanel {
       };
     }
     case 'TABLE_VOTE':
-    case 'TABLE_REVOTE': {
-      const stage = ph.phase === 'TABLE_VOTE' ? 'main' : 'revote';
-      const rec = tableRecord(state, ph.table!);
-      const teams = new Set(
-        (rec?.teams ?? []).filter((tt) => tt.voting && (stage === 'main' || tt.revoteOptions != null)).map((tt) => tt.teamId),
-      );
+    case 'TABLE_REVOTE':
+    case 'VOTE_GRACE': {
+      const stage = openStage(ph)!;
       return {
         kind: 'votes',
         ...split(
-          active.filter((p) => teams.has(p.teamId)),
+          requiredVoters(state, ph.table!, stage),
           (id) => {
             const v = state.votes.find((x) => x.playerId === id && x.table === ph.table && x.stage === stage);
             return v ? voteLabel(state, v.target) : undefined;
@@ -307,6 +321,7 @@ function fullHostView(state: GameState, now: Ms, opts?: { rehearsalDone?: boolea
     canUndo: canUndo(state),
     undoBlockedReason: undoStatus(state).reason,
     canPause: timed && ph!.pausedAt == null && !ph!.waitingForHost,
+    everyoneIn: everyoneIn(state),
     canResume: state.status === 'in_game' && ph != null && ph.pausedAt != null,
     publishCheck: publishCheck(state),
     startCheck: startCheck(state),

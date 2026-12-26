@@ -7,7 +7,7 @@ Last updated 1 Dec 2026 (house party mode added). This file is the starting poin
 **The Traitors Quiz**: a 30-minute party quiz played on phones with a big screen for the room. There are two kinds of game, chosen when a session is created:
 
 - **Team party** (`mode: 'teams'`, the original): 8 to 24 people in 2 or 3 teams, a games master on a laptop console who does not play. A few hidden traitors know every answer in advance and steal their team's pot if they survive to the end.
-- **House party** (`mode: 'house'`, added 1 Dec): one table of 5 to 8 friends or family, a host who plays and runs the game from their own phone, 1 or 2 traitors drawn at start who learn each round's answers during a 45-second "eyes down", and a shared pot that must reach a target (700) for anyone to win. See SPEC §9 and TECH_SPEC §17.
+- **House party** (`mode: 'house'`, added 1 Dec): one table of 5 to 8 friends or family, a host who plays and runs the game from their own phone, 1 or 2 traitors drawn at start who learn each round's answers during a 45-second "eyes down", and a shared pot that must reach a target (550) for anyone to win. See SPEC §9 and TECH_SPEC §17.
 
 ## Where it lives
 
@@ -64,14 +64,25 @@ Built to SPEC §9 as written by the owner; the build contract is TECH_SPEC §17.
 
 Build decisions (mine, recorded in TECH_SPEC §17): eyes down doubles as the round card (no NEXT_UP before rounds); no BRIEFING phase (lobby straight to roles); a table votes only with 5 or more living; a sealed set is exactly 11 questions in play order; a blind draw takes 1 knowable + 3 unknowable in rounds 1 and 2 and 3 unknowable in round 3, least recently used first; pre-added names nobody claims are dropped by "start without them"; undo back to the lobby is refused once roles are drawn; the results CSV is locked until a real house game ends; the host may still skip eyes down (the "full 45 seconds" rule only stops it ending early when everyone is done).
 
-The 700 target is untested with real people. In bot rehearsals pots landed between about 360 and 750, so it does produce all three outcomes; tune it after a real rehearsal.
+The 550 target (700 until 26 Dec) is untested with real people. In bot rehearsals pots landed between about 360 and 750, so it does produce all three outcomes; tune it after a real rehearsal.
 
 ## Decisions on record
 
 - Teams: minimum 4 players, no maximum (24 players in 3 teams can't fit the spec's "four to six").
 - Big games (16 to 24 players, 3 teams) can run past 33 minutes, up to about 35. The owner accepted this.
 - A traitor who leaves (is removed) during the finale holds nothing and is not revealed.
-- Traitors see answers only in their pre-party briefing; the in-game answer aid exists but is off by default.
+- Traitors see a small green tick beside the right answer during each question (setting `traitorTick`: always, hold or off; always by default, chosen 26 Dec).
+
+## Compulsory votes, successors and the host skip (26 Dec)
+
+Product rules: SPEC sections 2, 3 and 9. Build notes: TECH_SPEC section 19. Both modes:
+
+- Everyone votes. Missing voters are named on the big screen for 20 s, then the game votes for them at random. A second tie is a random draw between the tied players. Every round table banishes one player per voting team.
+- A traitor banished at round table 1 or 2 secretly names a successor. Everyone then checks their role. This replaced the random recruit of 6 Dec.
+- Phones take answers from the moment the question appears. Once everyone is in, the host can skip straight to the reveal.
+- The green tick on traitors' phones, and a role reveal that fills the screen.
+
+Consequences worth knowing: a team of four is always down to two after two round tables, so it never reaches the final vote. A house party of five holds one vote, of six two, and only seven or eight can reach the final vote.
 
 ## Modifications (6 Dec)
 
@@ -109,7 +120,7 @@ The owner asked for the host name, IP address and MAC address of each hosted ses
 
 ## Testing
 
-- `npm test` runs 367 vitest tests (309 for teams mode, plus house party, question bank and house API tests): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
+- `npm test` runs 414 vitest tests (the 26 December rules are in `tests/engine-rules.test.ts`): engine rules, leak tests on every view, store, API and client helpers. `npx tsc --noEmit` and `npx next build` must stay clean.
 - An overnight deep test (rules fuzzing, security, browsers, load and a fact-check) found issues that were all fixed in commits `5e824a4` to `27b0a55`. The testers' scripts are in the session scratchpad and will not survive into a new session; the important cases were adopted into `tests/engine-fixes.test.ts`.
 - **Final retest (1 Dec):** 400 fuzzed games with no endless tie-breaks, 0 lost acknowledged taps out of about 120,000, a monotonic poll cursor (equal cursors always gave identical views across about 7,400 responses), 27 of 27 targeted cases and 0 leaks. It found two last issues, both fixed in the commit after `3c515f4`: an on-time tap could get a false 409 because the store re-timed inputs past the deadline (now capped at deadline − 1 ms, first input per slot only), and an identical resend of a vote or decision returned a false "Too late" (now 200).
 - **Input timing in one line:** each input is stored with `at = max(arrival, last stored + 1)` but never past its window's deadline, so the fold order is deterministic and an acknowledged on-time tap always counts. The view cursor is `inputs_rev × 1,000,000 + rev`.

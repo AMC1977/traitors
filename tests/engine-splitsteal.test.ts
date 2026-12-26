@@ -8,6 +8,7 @@ import { Game, host, makeCtx, rehearsal } from './engine-helpers';
 /** A human game stopped at the finale card, with crafted roles and pots, then entered into FINALE. */
 function craft(n: number, traitorsPerTeam: number[], pots: number[], mode: 'split_steal' | 'number' = 'split_steal', seed = 1): Game {
   const g = Game.start(n, seed);
+  g.skipTables = true;
   if (mode === 'number') g.s = { ...g.s, settings: { ...g.s.settings, tieMode: 'number' } };
   g.until((x) => x.phase === 'NEXT_UP' && x.s.phase!.nextUp!.kind === 'finale');
   const s: GameState = structuredClone(g.s);
@@ -282,7 +283,11 @@ describe('split or steal: running', () => {
     s = host(s, { type: 'start' }, ctx);
     let now = ctx.now;
     const rng = mulberry32(3);
-    while (s.phase!.phase !== 'FINALE') s = tick(s, (now += 1000), rng);
+    const g = new Game(s, ctx);
+    g.skipTables = true;
+    g.toPhase('FINALE');
+    s = g.s;
+    now = g.ctx.now;
     expect(s.splitSteal).not.toBeNull();
     s = host(s, { type: 'set_auto_play', on: true }, makeCtx(1, now));
     while (s.status !== 'ended') s = tick(s, (now += 1000), rng);

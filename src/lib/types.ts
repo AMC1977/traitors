@@ -57,7 +57,13 @@ export type Phase =
   | 'TABLE_DISCUSS'
   | 'TABLE_VOTE'
   | 'TABLE_REVOTE'
+  /** A vote or revote ran out of time with votes missing: the big screen names who, then the game votes for them. */
+  | 'VOTE_GRACE'
   | 'TABLE_REVEAL'
+  /** Tables 1-2, a traitor was banished and a later vote is still possible: they secretly name a successor. */
+  | 'TABLE_SUCCESSOR'
+  /** Tables 1-2: every living player can check their role (how a successor finds out). */
+  | 'ROLE_CHECK'
   | 'FINAL_DECISION'
   | 'FINAL_DECISION_REVEAL'
   | 'FINALE'
@@ -144,8 +150,11 @@ export interface Settings {
   autoRun: boolean; // true
   /** Reveal beats (TABLE_REVEAL, FINAL_DECISION_REVEAL, FINALE) wait for `next`. */
   manualReveals: boolean; // false
-  /** Traitor phones may highlight the correct option while the question text is held. */
-  answerAid: boolean; // false
+  /**
+   * The green tick on a living traitor's phone beside the correct option: 'always' while the
+   * question is on screen, 'hold' only while the question is held, 'off' never. Absent = 'always'.
+   */
+  traitorTick?: 'always' | 'hold' | 'off'; // 'always'
   /** Big screen plays sound effects. */
   soundOn: boolean; // true
 
@@ -167,12 +176,14 @@ export interface Settings {
 
   /** Teams (MODIFICATIONS 1): points added to a team's pot when it banishes a traitor. 0 = off. */
   traitorCatchBonus?: number; // 150
-  /** Teams (MODIFICATIONS 2): once every traitor in play is caught, secretly recruit a faithful player. */
-  recruitWhenAllCaught?: boolean; // true
+  /** Extra time for players who have not voted, before the game votes for them. Absent = 20. */
+  voteGraceSeconds?: number; // 20
+  /** Time a banished traitor has to name a successor. Absent = 20. */
+  successorSeconds?: number; // 20
   /** Round 3 question discussion (MODIFICATIONS 10). Absent = discussSeconds. */
   round3DiscussSeconds?: number; // teams 45, house 60
-  /** Teams: the round card after round tables 1 and 2 carries a role check for every living player. */
-  roleCheckSeconds?: number; // 12
+  /** ROLE_CHECK after round tables 1 and 2. Absent = 15. */
+  roleCheckSeconds?: number; // 15
   /**
    * Teams (MODIFICATIONS 4): 'advance' = roles drawn at publish, traitors read the answers in their
    * briefing link; 'eyes_down' = roles drawn at START and traitors see each round's answers in an
@@ -198,7 +209,9 @@ export type TimerSettingKey =
   | 'finaleBeatSeconds'
   | 'eyesDownSeconds'
   | 'round3DiscussSeconds'
-  | 'roleCheckSeconds';
+  | 'roleCheckSeconds'
+  | 'voteGraceSeconds'
+  | 'successorSeconds';
 
 // ---------------------------------------------------------------------------
 // Questions
@@ -309,8 +322,10 @@ export interface Player {
   isBot: boolean;
   /** House: the one player who hosts from their phone. */
   isHost?: boolean;
-  /** Teams: made a traitor during play after every traitor in play was caught (MODIFICATIONS 2). */
+  /** Became a traitor during play: named as a successor by a banished traitor. */
   recruitedAt?: Ms | null;
+  /** The banished traitor who named them. */
+  successorOf?: string | null;
   /**
    * Rehearsal only: the simulated player acts by itself in tick. Absent = true for bots.
    * Set false by `set_auto_play`, or automatically when the player's own phone acts.
@@ -341,6 +356,8 @@ export interface Answer {
   questionIndex: number;
   option: OptionIndex;
   at: Ms;
+  /** When they first answered this question (`at` moves with every change of mind). Absent = `at`. The answer step ends early on the last first answer only. */
+  firstAt?: Ms;
   correct: boolean;
   /** Client tap counter of the stored input (absent = 0). Compared only with inputs from the same device. */
   seq?: number;
@@ -359,6 +376,8 @@ export interface Vote {
   at: Ms;
   seq?: number;
   deviceId?: string | null;
+  /** Cast at random by the game: the player ran out of time. */
+  byGame?: boolean;
 }
 
 /** SERVER/HOST ONLY. Table 3 "end or banish" choice; locked once cast. */
@@ -420,7 +439,9 @@ export interface TallyEntry {
 }
 
 export type TableOutcome =
-  | { kind: 'banish'; playerId: string }
+  /** byDraw: still tied after the revote, so a random draw between the tied players decided. */
+  | { kind: 'banish'; playerId: string; byDraw?: boolean }
+  /** Only when no living player could be voted for (and in games from before voting was compulsory). */
   | { kind: 'nobody'; reason: 'most_votes' | 'tie_after_revote' };
 
 /** too_few: house table with 4 or fewer living. */
@@ -438,7 +459,7 @@ export interface TeamTable {
   /** Table 3 only: number of 'banish' choices / living members at decision close. */
   finalBanishCount: number | null;
   finalLiving: number | null;
-  /** Main-vote options: living teammates (+ NOBODY on tables 1-2). Set at TABLE_VOTE entry. */
+  /** Main-vote options: living teammates. Set at TABLE_VOTE entry. */
   options: VoteTarget[];
   mainTally: TallyEntry[] | null;
   /** Tied top options, if a revote happened. */
@@ -447,6 +468,22 @@ export interface TeamTable {
   outcome: TableOutcome | null;
   /** Points added to the pot for banishing a traitor (from the ROLE beat), else absent/null. */
   catchBonus?: number | null;
+  /** SERVER/HOST ONLY. Set when this team's banished traitor gets to name a successor. */
+  successor?: SuccessorRecord | null;
+}
+
+/** SERVER/HOST ONLY. */
+export interface SuccessorRecord {
+  /** The banished traitor. */
+  byId: string;
+  chosenId: string | null;
+  chosenAt: Ms | null;
+  /** Final once the step closes: the chosen player, or a random one. */
+  playerId: string | null;
+  /** The game picked. */
+  auto: boolean;
+  /** false: the named player was a traitor already, so nothing changed. */
+  effective: boolean;
 }
 
 export interface TableRecord {
@@ -758,6 +795,8 @@ export interface PhaseState {
   table: TableNo | null;
   /** For NEXT_UP only. */
   nextUp: NextUpTarget | null;
+  /** For VOTE_GRACE: the vote that ran out of time. */
+  voteStage?: VoteStage | null;
   /** For TABLE_REVEAL. */
   tableBeats: TableBeat[] | null;
   /** For FINALE. */
@@ -854,6 +893,8 @@ export interface RulesNumbers {
   briefingMode?: 'advance' | 'eyes_down';
   potTarget?: number;
   eyesDownSeconds?: number;
+  /** How a traitor's phone marks the right answer during a question. */
+  traitorTick?: 'always' | 'hold' | 'off';
   traitors: number;
   teams: number;
   questions: number;
@@ -1186,16 +1227,21 @@ export type PlayerScreen =
       type: 'nextUp';
       target: NextUpTarget;
       label: string;
-      /**
-       * Teams, round cards after round tables 1 and 2, every living player: "hold to check your role".
-       * `recruited` and `briefing` (remaining questions with answers) only for a player recruited as a
-       * traitor since their last check; identical layout for everyone otherwise.
-       */
-      roleCheck?: RoleCheck | null;
     }
   /**
-   * QUESTION_DISCUSS / QUESTION_ANSWER. No correct answer. `aidCorrectIndex`
-   * is present ONLY for a living traitor with settings.answerAid on; absent otherwise.
+   * TABLE_SUCCESSOR. `naming` only for a banished traitor who gets to name a successor; everyone
+   * else waits. options are living players.
+   */
+  | {
+      type: 'successor';
+      table: TableNo;
+      naming: { options: { id: string; name: string }[]; myChoice: string | null } | null;
+    }
+  /** ROLE_CHECK. check = null for players who are out (jury, watchers). */
+  | { type: 'roleCheck'; table: TableNo; check: RoleCheck | null }
+  /**
+   * QUESTION_DISCUSS / QUESTION_ANSWER (phones accept answers in both). No correct answer.
+   * `aidCorrectIndex` and `aidMode` are present ONLY for a living traitor with the green tick on.
    * `readOnly` for jury/watchers/removed (no buttons, myAnswer null).
    */
   | {
@@ -1210,6 +1256,7 @@ export type PlayerScreen =
       myAnswer: OptionIndex | null;
       readOnly: boolean;
       aidCorrectIndex?: OptionIndex;
+      aidMode?: 'always' | 'hold';
       /** A juror answering for their own jury score only (MODIFICATIONS 3). */
       juryAnswer?: boolean;
     }
@@ -1254,6 +1301,10 @@ export type PlayerScreen =
       skipReason: TableSkipReason | null;
       options: { target: VoteTarget; label: string }[];
       myVote: VoteTarget | null;
+      /** VOTE_GRACE: last chance before the game votes for anyone still missing. */
+      grace?: boolean;
+      /** Revote only: the game cast this player's first vote, for this name. */
+      gameVotedFor?: string | null;
     }
   /** FINAL_DECISION. myChoice is own choice only. */
   | { type: 'finalDecision'; eligible: boolean; skipReason: TableSkipReason | null; myChoice: FinalChoice | null }
@@ -1267,11 +1318,15 @@ export type PlayerScreen =
       type: 'verdict';
       table: TableNo;
       voting: boolean;
+      /** Own vote only: they ran out of time and the game voted for this player on their behalf. */
+      gameVotedFor?: string | null;
       result: {
         tally: { label: string; votes: number }[];
         banishedName: string | null;
         banishedRole: Role | null;
         youWereBanished: boolean;
+        /** A random draw between the tied players decided it. */
+        byDraw?: boolean;
         /** Points added for catching a traitor (from the ROLE beat). */
         catchBonus?: number | null;
       } | null;
@@ -1391,6 +1446,8 @@ export interface HostPanel {
   canResume: boolean;
   canAddTime: boolean;
   canSkip: boolean;
+  /** Every living player has selected an answer: the host may skip straight to the reveal. */
+  everyoneIn: boolean;
   /** Start blockers (empty when start is possible). */
   startProblems: string[];
   /** Pre-added names nobody has claimed (start then needs force). */
@@ -1402,13 +1459,13 @@ export interface HostPanel {
   screenPath: string;
 }
 
-/** The role check on a round card (teams). */
+/** ROLE_CHECK: the player's own role. */
 export interface RoleCheck {
   role: Role;
   howToWin: string;
-  /** This player was recruited as a traitor since the game started. */
+  /** This player became a traitor during play (a successor). */
   recruited: boolean;
-  /** Recruit with advance briefings only: the questions still to come, with answers. */
+  /** Successor with advance briefings and the green tick off: the questions still to come, with answers. */
   briefing: BriefingQuestion[] | null;
 }
 
@@ -1558,7 +1615,13 @@ export type ScreenStage =
       table: TableNo;
       stage: VoteStage;
       teams: { teamId: string; voting: boolean; revoting: boolean; skipReason: TableSkipReason | null; voted: number; living: number }[];
+      /** VOTE_GRACE only: the players everyone is waiting for. */
+      waitingFor?: string[] | null;
     }
+  /** TABLE_SUCCESSOR: names of the banished traitors choosing (their roles are public). */
+  | { type: 'successor'; table: TableNo; traitorNames: string[] }
+  /** ROLE_CHECK. successors: how many were named at this table. Never who. */
+  | { type: 'roleCheck'; table: TableNo; successors: number }
   /**
    * TABLE_REVEAL. `teams` holds only teams whose VOTES beat has been reached, and
    * within each only the fields its beats have reached: tally from VOTES,
@@ -1574,6 +1637,8 @@ export type ScreenStage =
         tally: { label: string; votes: number }[];
         nameShown: boolean;
         banishedName?: string | null;
+        /** A random draw decided it (from NAME). */
+        byDraw?: boolean;
         role?: Role;
         /** Points for catching a traitor, from the ROLE beat. */
         catchBonus?: number | null;
@@ -1794,7 +1859,7 @@ export interface HostPlayer {
   banishedAtTable: TableNo | null;
   /** House host. */
   isHost?: boolean;
-  /** Teams: secretly recruited as a traitor during play (MODIFICATIONS 2). False when redacted. */
+  /** Became a traitor during play (a successor). False when redacted. */
   recruited?: boolean;
 }
 
@@ -1877,6 +1942,8 @@ export interface HostView {
   undoBlockedReason: string | null;
   canPause: boolean;
   canResume: boolean;
+  /** Every living player has selected an answer: the host may skip straight to the reveal. */
+  everyoneIn: boolean;
   publishCheck: CheckResult;
   startCheck: CheckResult;
   coach: CoachOutput;
@@ -1956,6 +2023,8 @@ export type HostAction =
   | { type: 'resume' }
   | { type: 'add_time'; seconds?: number }
   | { type: 'end_now' }
+  /** QUESTION_DISCUSS / QUESTION_ANSWER, once every living player has answered: straight to the reveal. */
+  | { type: 'close_answers' }
   | { type: 'approve_rejoin'; requestId: string }
   | { type: 'reject_rejoin'; requestId: string }
   | { type: 'apply_coach_fix'; fixId: string }
@@ -2000,17 +2069,19 @@ export type PlayerAction =
   | { type: 'confirm_role'; seq?: number }
   | { type: 'answer'; questionIndex: number; option: OptionIndex; seq?: number }
   | { type: 'vote'; table: TableNo; stage: VoteStage; target: VoteTarget; seq?: number }
+  /** TABLE_SUCCESSOR, the banished traitor only. Locked once sent. */
+  | { type: 'name_successor'; table: TableNo; target: string; seq?: number }
   | { type: 'final_decision'; choice: FinalChoice; seq?: number }
   | { type: 'jury_picks'; suspectIds: string[]; seq?: number }
   /** TIEBREAK_QUESTION, tied parties only. Finite, |value| <= 1e12. Changeable until the window closes. */
   | { type: 'tiebreak_guess'; value: number; seq?: number }
   /** SPLITSTEAL_CHOOSE, tied parties only. Changeable until the window closes. */
   | { type: 'split_steal_choice'; choice: SplitStealChoice; seq?: number }
-  /** Jurors: who a later round table will banish (player id or NOBODY). Changeable until its vote closes. */
+  /** Jurors: who a later round table will banish (player id, or NOBODY for the final vote). Changeable until its vote closes. */
   | { type: 'jury_predict'; table: TableNo; target: VoteTarget; seq?: number };
 
 /** Which input slot an action fills (a later input for the same slot replaces an earlier one). */
-export type PendingInputKind = 'role' | 'answer' | 'vote' | 'final' | 'splitsteal' | 'tiebreak' | 'jury' | 'predict';
+export type PendingInputKind = 'role' | 'answer' | 'vote' | 'successor' | 'final' | 'splitsteal' | 'tiebreak' | 'jury' | 'predict';
 
 /**
  * A validated player input waiting in the per-player inputs store, folded into the
@@ -2157,7 +2228,7 @@ export type HouseEnterResponse = { token: string } | { needsApproval: true; play
 /** POST /api/play/host (house host only). */
 export type HostPhoneAction = Extract<
   HostAction,
-  { type: 'start' | 'next' | 'pause' | 'resume' | 'add_time' | 'end_now' | 'approve_rejoin' | 'reject_rejoin' | 'remove_player' }
+  { type: 'start' | 'next' | 'pause' | 'resume' | 'add_time' | 'end_now' | 'close_answers' | 'approve_rejoin' | 'reject_rejoin' | 'remove_player' }
 >;
 export interface HostPhoneRequest {
   action: HostPhoneAction;

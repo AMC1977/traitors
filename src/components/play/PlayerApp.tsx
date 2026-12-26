@@ -173,7 +173,8 @@ export function PlayerApp({ token }: { token: string }) {
       <main className={styles.main}>
         <ScreenSwitch key={screenKey(view)} view={view} act={act} />
       </main>
-      {view.jury && <JuryPanel jury={view.jury} act={act} house={house} />}
+      {/* One list of names at a time: the jury list waits while they name a successor. */}
+      {view.jury && !(view.screen.type === 'successor' && view.screen.naming) && <JuryPanel jury={view.jury} act={act} house={house} />}
       {rulesOpen && <RulesOverlay code={view.joinCode} onClose={() => setRulesOpen(false)} />}
       {toast && (
         <div className={styles.toast} role="status">

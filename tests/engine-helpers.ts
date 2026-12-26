@@ -1,5 +1,6 @@
 import type { EngineCtx, GameState, HostAction, Ms, OptionIndex, Phase, PlayerAction, Question } from '@/lib/types';
 import { applyHostAction, applyPlayerAction, createSession, tick } from '@/lib/engine';
+import { enterPhase } from '@/lib/engine/phases';
 import { buildRehearsal } from '@/lib/engine/create';
 import { mulberry32 } from '@/lib/engine/rng';
 
@@ -107,6 +108,11 @@ export function expire(state: GameState): { state: GameState; now: Ms } {
 export class Game {
   s: GameState;
   ctx: ReturnType<typeof makeCtx>;
+  /**
+   * Every round table banishes somebody, so tests about later parts of the game that need all the
+   * players alive go straight past them: next() jumps from a table's card to the step after it.
+   */
+  skipTables = false;
   constructor(s: GameState, ctx: ReturnType<typeof makeCtx>) {
     this.s = s;
     this.ctx = ctx;
@@ -141,6 +147,13 @@ export class Game {
   next(): void {
     this.ctx.setNow(this.ctx.now + 1);
     this.host({ type: 'next' });
+    const nu = this.s.phase?.nextUp;
+    if (!this.skipTables || nu?.kind !== 'table') return;
+    const s = structuredClone(this.s);
+    s.tables = s.tables.filter((r) => r.table !== nu.table);
+    const round = nu.table === 1 ? 2 : 3;
+    enterPhase(s, nu.table < 3 ? { phase: 'NEXT_UP', nextUp: { kind: 'round', round } } : { phase: 'NEXT_UP', nextUp: { kind: 'finale' } }, this.ctx.now, 'host', null);
+    this.s = s;
   }
   /** Press next until pred holds. */
   until(pred: (g: Game) => boolean, limit = 300): void {
@@ -169,12 +182,18 @@ export class Game {
   }
   vote(name: string, target: string): void {
     const ph = this.s.phase!;
+    const revote = ph.phase === 'TABLE_REVOTE' || (ph.phase === 'VOTE_GRACE' && ph.voteStage === 'revote');
     this.act(name, {
       type: 'vote',
       table: ph.table!,
-      stage: ph.phase === 'TABLE_VOTE' ? 'main' : 'revote',
-      target: target === 'nobody' ? 'nobody' : this.pid(target),
+      stage: revote ? 'revote' : 'main',
+      target: this.pid(target),
     });
+  }
+  /** The whole team votes for target; target votes for somebody else. */
+  banish(i: number, target: string): void {
+    const team = this.team(i);
+    for (const n of team) this.vote(n, n === target ? team.find((x) => x !== target)! : target);
   }
   teamTable(t: number, i: number) {
     return this.s.tables.find((r) => r.table === t)!.teams.find((x) => x.teamId === this.s.teams[i].id)!;

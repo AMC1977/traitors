@@ -43,22 +43,15 @@ export function RoleScreen({
         aria-label="Hold to see your role"
         {...handlers}
       >
-        {held ? (
-          <>
-            <p className={styles.big}>{role === 'traitor' ? 'You are a traitor' : 'You are faithful'}</p>
-            <p className={styles.text}>{howToWin}</p>
-            {replacementBriefing && (
-              <>
-                <p className={styles.muted}>You replace a missing traitor. The answers:</p>
-                <AnswerKey questions={replacementBriefing} />
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <p className={styles.big}>Hold to see your role</p>
-            <p className={styles.muted}>Keep your finger down. Tell nobody.</p>
-          </>
+        <p className={styles.big}>Hold to see your role</p>
+        <p className={styles.muted}>Keep your finger down. Tell nobody.</p>
+        {held && (
+          <RoleReveal
+            role={role}
+            line={howToWin}
+            answers={replacementBriefing}
+            answersLine="You replace a missing traitor. The answers:"
+          />
         )}
       </div>
       {confirmed ? (
@@ -80,17 +73,41 @@ export function RoleScreen({
   );
 }
 
-/** The remaining questions with the correct option marked (replacement or recruited traitor). */
-export function AnswerKey({ questions }: { questions: BriefingQuestion[] }) {
+/**
+ * One word filling the screen while the finger is down. The word is stretched to the full width and
+ * a fixed share of the height, so it reads at arm's length on any phone. Same dark background for
+ * both roles.
+ */
+function RoleReveal({ role, line, answers = null, answersLine }: { role: Role; line: string; answers?: BriefingQuestion[] | null; answersLine?: string }) {
+  const word = role === 'traitor' ? 'TRAITOR' : 'FAITHFUL';
+  return (
+    <div className={styles.roleFull} data-role-reveal>
+      <svg className={styles.roleWord} viewBox="0 0 300 72" preserveAspectRatio="none" role="img" aria-label={word}>
+        <text x="0" y="71.5" textLength="300" lengthAdjust="spacingAndGlyphs" fill={role === 'traitor' ? 'var(--bad)' : 'var(--good)'}>
+          {word}
+        </text>
+      </svg>
+      <p className={styles.roleLine}>{line}</p>
+      {answers && answers.length > 0 && (
+        <>
+          <p className={`${styles.muted} ${styles.small}`} style={{ margin: 0 }}>{answersLine}</p>
+          <AnswerKey questions={answers} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Questions with the correct option marked, for a traitor with no other way to learn them. */
+function AnswerKey({ questions }: { questions: BriefingQuestion[] }) {
   return (
     <ol className={styles.answerKey}>
       {questions.map((q) => (
-        <li key={q.number} style={{ marginBottom: 6 }}>
+        <li key={q.number}>
           <strong>
             {q.number}. {OPTION_LETTERS[q.correctIndex]}: {q.options[q.correctIndex]}
           </strong>
-          <br />
-          <span className={styles.muted}>{q.text}</span>
+          <span className={styles.answerKeyText}>{q.text}</span>
         </li>
       ))}
     </ol>
@@ -98,41 +115,37 @@ export function AnswerKey({ questions }: { questions: BriefingQuestion[] }) {
 }
 
 /**
- * Teams, the round cards after round tables 1 and 2: every living player gets the same
- * "hold to check your role" card. Anything role-specific (including a recruit's news and
- * answers) renders only while the card is held, so phones look identical otherwise.
+ * ROLE_CHECK, after round tables 1 and 2: the same "hold to check your role" card for every living
+ * player. Anything role-specific (a successor's news included) renders only while it is held.
  */
-export function RoleCheckHold({ check }: { check: RoleCheck }) {
+export function RoleCheckScreen({ check }: { check: RoleCheck | null }) {
   const { held, handlers } = useHold();
+  if (!check) {
+    return (
+      <div className={styles.center}>
+        <p className={styles.kicker}>Role check</p>
+        <h1 className={styles.big}>Everyone is checking their role</h1>
+        <p className={styles.muted}>The game carries on in a moment.</p>
+      </div>
+    );
+  }
   return (
-    <div
-      className={`${styles.hold} ${held ? styles.holdActive : ''}`}
-      style={{ minHeight: 180, marginTop: 16, width: '100%' }}
-      role="button"
-      tabIndex={0}
-      aria-label="Hold to check your role"
-      {...handlers}
-    >
-      {held ? (
-        <>
-          {check.recruited && <p className={`${styles.big} ${styles.recruited}`}>You have been recruited</p>}
-          <p className={styles.big}>{check.role === 'traitor' ? 'You are a traitor' : 'You are faithful'}</p>
-          <p className={styles.text}>{check.howToWin}</p>
-          {check.recruited && check.briefing && check.briefing.length > 0 && (
-            <>
-              <p className={styles.muted}>The questions still to come, with the answers:</p>
-              <AnswerKey questions={check.briefing} />
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          <p className={styles.big} style={{ fontSize: 24 }}>
-            Hold to check your role
-          </p>
-          <p className={styles.muted}>Keep your finger down. Tell nobody.</p>
-        </>
-      )}
-    </div>
+    <>
+      <p className={styles.kicker} style={{ textAlign: 'center' }}>
+        Role check
+      </p>
+      <div
+        className={`${styles.hold} ${held ? styles.holdActive : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-label="Hold to check your role"
+        {...handlers}
+      >
+        <p className={styles.big}>Hold to check your role</p>
+        <p className={styles.muted}>Keep your finger down. Tell nobody.</p>
+        {held && <RoleReveal role={check.role} line={check.howToWin} answers={check.briefing} answersLine="The questions still to come, with the answers:" />}
+      </div>
+      <p className={styles.status}>Everyone checks, every time. Roles can change.</p>
+    </>
   );
 }

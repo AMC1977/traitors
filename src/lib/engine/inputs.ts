@@ -35,6 +35,7 @@ import {
   recordSplitStealChoice,
   recordTiebreakGuess,
   recordVote,
+  recordSuccessor,
   type RecordResult, recordPrediction } from './playerActions';
 import { runTick, tick } from './tick';
 import { addLog, bail, clone, EngineError } from './util';
@@ -50,6 +51,8 @@ export function inputSlot(action: PlayerAction): { kind: PendingInputKind; key: 
       return { kind: 'answer', key: `q${action.questionIndex}` };
     case 'vote':
       return { kind: 'vote', key: `t${action.table}:${action.stage}` };
+    case 'name_successor':
+      return { kind: 'successor', key: `s${action.table}` };
     case 'final_decision':
       return { kind: 'final', key: 'final' };
     case 'split_steal_choice':
@@ -84,6 +87,9 @@ export function applyAction(s: GameState, p: Player, action: PlayerAction, at: M
       break;
     case 'vote':
       r = recordVote(s, p, action.table, action.stage, action.target, at, actor, seq, deviceId);
+      break;
+    case 'name_successor':
+      r = recordSuccessor(s, p, action.table, action.target, at, actor);
       break;
     case 'final_decision':
       r = recordDecision(s, p, action.choice, at, actor, seq, deviceId);

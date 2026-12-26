@@ -6,11 +6,11 @@ import { mulberry32 } from '@/lib/engine/rng';
 import { Game, host, makeCtx, publishedSession, rehearsal, T0 } from './engine-helpers';
 
 describe('coach projection and timing fix', () => {
-  it('the default schedule projects 32:26 for 8 players from the lobby', () => {
+  it('the default schedule projects 30:13 for 8 players from the lobby', () => {
     const { state } = rehearsal(1);
     const p = projectRun(state, T0)!;
-    // 31:25 before MODIFICATIONS 10 (round 3 discussion 45 s), 2 (role-check cards of 8 s) and 8 (awards beat).
-    expect(p.projectedRunSeconds).toBe(1946);
+    // Two 15 s role checks. Teams of four are down to two after two banishments, so no final vote.
+    expect(p.projectedRunSeconds).toBe(1813);
     expect(p.status).toBe('on_time');
   });
 
@@ -25,14 +25,14 @@ describe('coach projection and timing fix', () => {
     now += 240_000;
     const c = coach(s, now);
     expect(c.projection!.status).toBe('late');
-    // 36:26 nominal, minus whatever the bots saved in ROLES.
-    expect(c.projection!.projectedRunSeconds).toBeGreaterThan(2150);
-    expect(c.projection!.projectedRunSeconds).toBeLessThanOrEqual(2187);
+    // 34:13 nominal, minus whatever the bots saved in ROLES.
+    expect(c.projection!.projectedRunSeconds).toBeGreaterThan(2040);
+    expect(c.projection!.projectedRunSeconds).toBeLessThanOrEqual(2053);
     expect(c.fix).not.toBeNull();
-    // Target 32 min (+30 s goal): round-table discussion 180 -> 60 s is enough.
-    expect(c.fix!.changes).toEqual({ tableDiscussSeconds: 60 });
-    expect(c.fix!.id).toBe('fix:tableDiscussSeconds=60');
-    expect(c.fix!.label).toBe('Shorten round-table discussion to 60 s');
+    // Target 33 min: two round tables of 140 s in place of 180 s are enough.
+    expect(c.fix!.changes).toEqual({ tableDiscussSeconds: 140 });
+    expect(c.fix!.id).toBe('fix:tableDiscussSeconds=140');
+    expect(c.fix!.label).toBe('Shorten round-table discussion to 140 s');
     expect(c.fix!.label).not.toMatch(/—/);
     const late = c.messages.find((m) => m.id === 'late')!;
     expect(late.severity).toBe('problem');
@@ -40,7 +40,7 @@ describe('coach projection and timing fix', () => {
     const stale = applyHostAction(s, { type: 'apply_coach_fix', fixId: 'fix:nope=1' }, makeCtx(1, now));
     expect(stale.ok ? null : stale.error).toBe('validation');
     s = host(s, { type: 'apply_coach_fix', fixId: c.fix!.id }, makeCtx(1, now));
-    expect(s.settings.tableDiscussSeconds).toBe(60);
+    expect(s.settings.tableDiscussSeconds).toBe(140);
     const after = projectRun(s, now)!;
     expect(after.projectedRunSeconds).toBeLessThanOrEqual(33 * 60);
     expect(after.projectedRunSeconds).toBeGreaterThan(29 * 60);
@@ -52,7 +52,7 @@ describe('coach projection and timing fix', () => {
 
   it('the briefing lever is offered only from the lobby', () => {
     const { state } = rehearsal(3);
-    const slow: GameState = { ...state, settings: { ...state.settings, nextUpSeconds: 60, rolesSeconds: 300 } };
+    const slow: GameState = { ...state, settings: { ...state.settings, nextUpSeconds: 60, rolesSeconds: 500 } };
     const c = coach(slow, T0);
     expect(c.fix).not.toBeNull();
     expect(Object.keys(c.fix!.changes)).toContain('briefingSeconds');
@@ -126,7 +126,7 @@ describe('coach lines and messages', () => {
     const end = g.s.phase!.endsAt!;
     const c = coach(g.s, end - 4000);
     expect(c.forYourEyes[0]).toMatch(/^Not answered: /);
-    expect(c.sayThis).toEqual(['Answer now. You have 15 seconds.', 'Your answer is your own. You do not have to follow the team.']);
+    expect(c.sayThis).toEqual(['Last chance to answer. You have 15 seconds.', 'Your answer is your own. You do not have to follow the team.']);
     const a = g.team(0);
     g.host({ type: 'remove_player', playerId: g.pid(a[0]) });
     g.host({ type: 'remove_player', playerId: g.pid(a[1]) });
@@ -152,10 +152,14 @@ describe('coach lines and messages', () => {
     g.vote(a2, a1);
     g.vote(a3, a2);
     g.vote(a4, a1);
+    const b1 = g.team(1)[0];
+    g.banish(1, b1);
     g.next();
     expect(sayThis(screenView(g.s, g.ctx.now))[0]).toBe(`${g.s.teams[0].name} is tied. A 20-second revote starts now.`);
     g.vote(a1, a2);
+    g.vote(a2, a1);
     g.vote(a3, a2);
+    g.vote(a4, a2);
     g.next();
     const seen: string[] = [];
     while (g.phase === 'TABLE_REVEAL') {
@@ -167,6 +171,6 @@ describe('coach lines and messages', () => {
     expect(seen).toContain(`${a2} was…`);
     expect(seen).toContain(`${a2} was ${role}.`);
     expect(seen).toContain(`${a2}, welcome to the jury.`);
-    expect(seen).toContain(`${g.s.teams[1].name} banishes nobody.`);
+    expect(seen).toContain(`${g.s.teams[1].name} has banished ${b1}.`);
   });
 });

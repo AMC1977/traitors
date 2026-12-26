@@ -72,7 +72,7 @@ const screens: PlayerScreen[] = [
     potDisplay: 250,
   },
   { type: 'tableDiscuss', table: 1, eligible: true, skipReason: null, history: [{ number: 1, correct: 2, living: 4 }] },
-  { type: 'vote', table: 1, stage: 'main', voting: true, skipReason: null, options: [{ target: 'p_2', label: 'Ann' }, { target: 'nobody', label: 'Nobody' }], myVote: null },
+  { type: 'vote', table: 1, stage: 'main', voting: true, skipReason: null, options: [{ target: 'p_2', label: 'Ann' }, { target: 'p_3', label: 'Ben' }], myVote: null },
   { type: 'vote', table: 2, stage: 'revote', voting: false, skipReason: null, options: [], myVote: null },
   { type: 'finalDecision', eligible: true, skipReason: null, myChoice: null },
   { type: 'finalDecisionReveal', teams: [{ teamId: 't_1', name: 'Red', colour: '#e5484d', outcome: 'end' }] },
@@ -130,9 +130,14 @@ describe('phone screens', () => {
     expect(r('traitor')).not.toMatch(/traitor|faithful|steal|score/i);
   });
 
-  it('question screen ignores the answer aid until the text is held', () => {
+  it('the green tick shows on the right row by default, and in hold mode only while the question is held', () => {
     const q: PlayerScreen = { type: 'question', number: 3, round: 1, value: 100, text: 'Q?', options: opts, stage: 'answer', canAnswer: true, myAnswer: null, readOnly: false };
-    expect(render(view({ ...q, aidCorrectIndex: 2 }))).toBe(render(view(q)));
+    expect(render(view(q))).not.toMatch(/data-tick/);
+    const html = render(view({ ...q, aidCorrectIndex: 2, aidMode: 'always' }));
+    expect(html.match(/data-tick/g)).toHaveLength(1);
+    // On the third option's row.
+    expect(html.split('<button')[3]).toMatch(/data-tick/);
+    expect(render(view({ ...q, aidCorrectIndex: 2, aidMode: 'hold' }))).toBe(render(view(q)));
   });
 
   it('traitor briefing carries the answers; faithful does not', () => {

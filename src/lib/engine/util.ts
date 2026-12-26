@@ -127,11 +127,13 @@ export function listText(items: string[]): string {
 /**
  * Jury pick limit: public traitor count minus traitors already revealed, minus the juror
  * themself if they are a traitor not yet revealed (MODIFICATIONS 11). Never below 1 while picks
- * are open, so a juror always has someone to name (MODIFICATIONS 3; a recruit may be hiding).
+ * are open, so a juror always has someone to name (MODIFICATIONS 3). Each successor named (the room
+ * is told, never who) adds one.
  */
 export function maxPicks(s: GameState, jurorId: string | null = null): number {
   const revealed = s.players.filter((p) => p.role === 'traitor' && p.roleRevealedAt != null).length;
-  let n = (s.publicTraitorCount ?? 0) - revealed;
+  const successors = s.tables.reduce((k, rec) => k + rec.teams.filter((tt) => tt.successor?.playerId != null).length, 0);
+  let n = (s.publicTraitorCount ?? 0) + successors - revealed;
   const me = jurorId ? s.players.find((p) => p.id === jurorId) : undefined;
   if (me && me.role === 'traitor' && me.roleRevealedAt == null) n -= 1;
   return Math.max(1, n);

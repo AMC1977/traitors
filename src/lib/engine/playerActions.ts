@@ -1,5 +1,6 @@
 import type { Actor, FinalChoice, GameState, Ms, OptionIndex, PhaseState, Player, TableNo, VoteStage, VoteTarget } from '@/lib/types';
-import { isRevoting, offeredOptions, tableRecord, teamTable } from './votes';
+import { isRevoting, offeredOptions, openStage, tableRecord, teamTable } from './votes';
+import { namings, successorOptions } from './successor';
 import { addLog, bail, maxPicks } from './util';
 import { partyOf, recordGuessValue } from './tiebreak';
 import { splitStealPartyOf } from './splitsteal';
@@ -43,6 +44,11 @@ export function recordConfirm(s: GameState, p: Player, at: Ms, actor: Actor): Re
   return 'changed';
 }
 
+/** Phones accept answers from the moment the question appears until the reveal. */
+export function answersOpen(ph: PhaseState): boolean {
+  return ph.phase === 'QUESTION_DISCUSS' || ph.phase === 'QUESTION_ANSWER';
+}
+
 export function recordAnswer(s: GameState, p: Player, i: number, option: OptionIndex, at: Ms, actor: Actor, seq = 0, deviceId: string | null = null): RecordResult {
   if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i > 10) bail('validation', 'Unknown question');
   if (![0, 1, 2, 3].includes(option)) bail('validation', 'Choose A, B, C or D');
@@ -51,20 +57,22 @@ export function recordAnswer(s: GameState, p: Player, i: number, option: OptionI
     s.status === 'ended' ||
     s.questionResults.some((r) => r.questionIndex === i) ||
     (ph?.questionIndex != null && i < ph.questionIndex);
-  if (s.status !== 'in_game' || !ph || ph.phase !== 'QUESTION_ANSWER' || ph.questionIndex !== i) {
-    if (passed || (ph?.phase === 'QUESTION_ANSWER' && ph.questionIndex === i)) bail('too_late', 'Answers for that question are closed');
+  if (s.status !== 'in_game' || !ph || !answersOpen(ph) || ph.questionIndex !== i) {
+    if (passed || ph?.questionIndex === i) bail('too_late', 'Answers for that question are closed');
     bail('wrong_phase', 'Answers are not open');
   }
   // Jurors keep answering for their own score (MODIFICATIONS 3); it never counts for the team.
   const jury = p.status === 'banished';
   if (p.status !== 'active' && !jury) bail('not_allowed', 'You cannot answer');
-  if (!windowOpen(ph, at)) bail('too_late', 'Answers for that question are closed');
+  // The discussion hands over to the answer step, so nothing closes while it waits for the host.
+  if (ph.phase === 'QUESTION_ANSWER' && !windowOpen(ph, at)) bail('too_late', 'Answers for that question are closed');
   const pq = s.playQuestions![i];
   const correct = option === pq.correctIndex;
   const existing = s.answers.find((a) => a.playerId === p.id && a.questionIndex === i);
   if (isStale(existing, seq, at, deviceId)) return 'stale';
   if (existing) {
     if (existing.option === option && existing.at === at && (existing.seq ?? 0) === seq) return 'unchanged';
+    existing.firstAt = existing.firstAt ?? existing.at;
     existing.option = option;
     existing.at = at;
     existing.correct = correct;
@@ -91,8 +99,7 @@ export function recordVote(
   deviceId: string | null = null,
 ): RecordResult {
   const ph = s.phase;
-  const wantPhase = stage === 'main' ? 'TABLE_VOTE' : 'TABLE_REVOTE';
-  if (s.status !== 'in_game' || !ph || ph.phase !== wantPhase || ph.table !== table) {
+  if (s.status !== 'in_game' || !ph || openStage(ph) !== stage || ph.table !== table) {
     const rec = tableRecord(s, table);
     const closed =
       s.status === 'ended' ||
@@ -115,6 +122,27 @@ export function recordVote(
   }
   s.votes.push({ playerId: p.id, table, stage, target, at, ...(seq ? { seq } : {}), ...(deviceId ? { deviceId } : {}) });
   addLog(s, at, 'vote', actor, { playerId: p.id, table, stage, target });
+  return 'changed';
+}
+
+/** A banished traitor names who takes over. Locked on submission, like a vote. */
+export function recordSuccessor(s: GameState, p: Player, table: TableNo, target: string, at: Ms, actor: Actor): RecordResult {
+  const ph = s.phase;
+  const tt = namings(s, table).find((x) => x.successor.byId === p.id);
+  if (s.status !== 'in_game' || ph?.phase !== 'TABLE_SUCCESSOR' || ph.table !== table) {
+    if (tt?.successor.playerId != null) bail('too_late', 'The successor has been chosen');
+    bail('wrong_phase', 'No successor is being named now');
+  }
+  if (!tt || p.status !== 'banished') bail('not_allowed', 'You cannot name a successor');
+  if (!windowOpen(ph, at)) bail('too_late', 'The successor has been chosen');
+  if (!successorOptions(s, tt.teamId).some((x) => x.id === target)) bail('validation', 'That is not one of the options');
+  if (tt.successor.chosenId != null) {
+    if (tt.successor.chosenId === target) return 'unchanged';
+    bail('validation', 'You have already chosen');
+  }
+  tt.successor.chosenId = target;
+  tt.successor.chosenAt = at;
+  addLog(s, at, 'name_successor', actor, { playerId: p.id, table, target });
   return 'changed';
 }
 
@@ -235,15 +263,16 @@ export function predictionTable(s: GameState, p: Player): TableNo | null {
   const rec = s.tables.find((r) => r.table === t);
   if (!rec?.held) return null;
   // Open through the discussion (and, for the final vote, the end-or-banish choice) until the main vote closes.
-  const open = ph.phase === 'TABLE_DISCUSS' || ph.phase === 'FINAL_DECISION' || ph.phase === 'FINAL_DECISION_REVEAL' || ph.phase === 'TABLE_VOTE';
+  const open = ph.phase === 'TABLE_DISCUSS' || ph.phase === 'FINAL_DECISION' || ph.phase === 'FINAL_DECISION_REVEAL' || openStage(ph) === 'main';
   if (!open || rec.teams.every((tt) => tt.mainTally != null)) return null;
   if (ph.phase === 'FINAL_DECISION_REVEAL' && !rec.teams.some((tt) => tt.voting)) return null;
   return t;
 }
 
-/** Who a juror may name: any living player, or nobody. */
-export function predictionOptions(s: GameState): VoteTarget[] {
-  return [...s.players.filter((x) => x.status === 'active').map((x) => x.id), NOBODY];
+/** Who a juror may name: any living player, or nobody at the final vote (which can end with no banishment). */
+export function predictionOptions(s: GameState, table: TableNo): VoteTarget[] {
+  const living = s.players.filter((x) => x.status === 'active').map((x) => x.id);
+  return table === 3 ? [...living, NOBODY] : living;
 }
 
 export function recordPrediction(s: GameState, p: Player, table: TableNo, target: VoteTarget, at: Ms, actor: Actor, seq = 0, deviceId: string | null = null): RecordResult {
@@ -251,8 +280,8 @@ export function recordPrediction(s: GameState, p: Player, table: TableNo, target
   const open = predictionTable(s, p);
   if (open == null) bail('wrong_phase', 'Predictions are not open');
   if (table !== open) bail('too_late', 'That round table has closed');
-  if (s.phase!.phase === 'TABLE_VOTE' && !windowOpen(s.phase, at)) bail('too_late', 'Predictions are closed');
-  if (!predictionOptions(s).includes(target)) bail('validation', 'Pick a living player or nobody');
+  if (openStage(s.phase) === 'main' && !windowOpen(s.phase, at)) bail('too_late', 'Predictions are closed');
+  if (!predictionOptions(s, table).includes(target)) bail('validation', 'Pick one of the names on the list');
   const list = (s.juryPredictions = s.juryPredictions ?? []);
   const existing = list.find((x) => x.juryPlayerId === p.id && x.table === table);
   if (isStale(existing, seq, at, deviceId)) return 'stale';

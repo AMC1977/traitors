@@ -5,7 +5,7 @@ import type { Awards, OkResponse, TallyEntry } from '@/lib/types';
 import { OPTION_LETTERS } from '@/lib/types';
 import { api, errorText } from './api';
 import { SplitStealPanel, TiebreakPanel } from './Tiebreak';
-import { nameLookup, recruitedIds, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
+import { nameLookup, successorIds, RoleText, SpreadRow, TabProps, TeamDot, teamLookup, useRoleShown } from './ui';
 import { ReplayButton } from './ReplayButton';
 import s from './host.module.css';
 
@@ -61,7 +61,7 @@ export function ResultsView({ view }: TabProps) {
   const showRoles = ended || held;
   const team = teamLookup(view);
   const name = nameLookup(view);
-  const recruited = recruitedIds(view);
+  const successors = successorIds(view);
   const fr = view.finalResults;
   const qs = view.playQuestions ?? [];
   const holdOf = new Map((fr?.players ?? []).map((p) => [p.playerId, p]));
@@ -264,9 +264,9 @@ export function ResultsView({ view }: TabProps) {
                       {p.status}
                       {p.banishedAtTable ? ` (table ${p.banishedAtTable})` : ''}
                       {p.replacementTraitor && showRoles ? ', replacement' : ''}
-                      {showRoles && recruited.has(p.id) && (
-                        <span className={s.badge} title="Made a traitor during the game, after every traitor had been caught">
-                          recruited
+                      {showRoles && successors.has(p.id) && (
+                        <span className={s.badge} title="Named as a successor by a banished traitor">
+                          successor
                         </span>
                       )}
                     </td>
@@ -338,7 +338,7 @@ export function ResultsView({ view }: TabProps) {
                           <strong>
                             {' '}
                             {tt.outcome.kind === 'banish'
-                              ? `Banished ${name(tt.outcome.playerId)}`
+                              ? `Banished ${name(tt.outcome.playerId)}${tt.outcome.byDraw ? ' (random draw after a second tie)' : ''}`
                               : tt.outcome.reason === 'tie_after_revote'
                                 ? 'Nobody (tied after revote)'
                                 : 'Nobody'}
@@ -346,9 +346,16 @@ export function ResultsView({ view }: TabProps) {
                         )}
                         {tt.mainTally && <div className={s.small}>Votes: {tallyText(tt.mainTally, name)}</div>}
                         {tt.revoteTally && <div className={s.small}>Revote: {tallyText(tt.revoteTally, name)}</div>}
+                        {tt.successor?.playerId != null && showRoles && (
+                          <div className={s.small}>
+                            Successor: {name(tt.successor.byId)} → {name(tt.successor.playerId)}
+                            {tt.successor.auto ? ' (picked by the game)' : ''}
+                            {tt.successor.effective ? '' : ' (already a traitor, so nothing changed)'}
+                          </div>
+                        )}
                         {votes.length > 0 && (
                           <div className={`${s.small} ${s.muted}`}>
-                            {votes.map((v) => `${name(v.playerId)} → ${name(v.target)}${v.stage === 'revote' ? ' (revote)' : ''}`).join(' · ')}
+                            {votes.map((v) => `${name(v.playerId)} → ${name(v.target)}${v.stage === 'revote' ? ' (revote)' : ''}${v.byGame ? ' (cast by the game)' : ''}`).join(' · ')}
                           </div>
                         )}
                       </td>

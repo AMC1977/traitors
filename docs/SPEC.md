@@ -141,7 +141,7 @@ The games master can override both numbers within 2 to 3 teams and 2 to 4 traito
 - Each living player must cast one vote for a living teammate. No phone offers a "nobody" option in any round, and no player can vote for themselves. Voting is compulsory and abstaining is not allowed. If the timer ends with votes missing, the big screen names those players and a 20-second grace period runs. The engine then casts a random valid vote for anyone still missing, and the results page marks it as cast by the game.
 - The player with the most votes is banished. Every round table ends with a banishment.
 - If the top spot is tied, there is one revote between the tied players only. If it is still tied, the engine banishes one of the tied players at random, and the reveal says the draw decided it. The draw is always between tied players and never across all of the team's living players.
-- A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing.
+- A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing. A team of four therefore never reaches the final vote, because two round tables always leave it with two.
 - Votes are secret. The reveal shows the vote totals per option, never who voted for whom.
 - A banished player's role (faithful or traitor) is shown to the whole room.
 
@@ -156,8 +156,8 @@ A traitor who is banished at round table 1 or 2 secretly names a successor, and 
 - The chosen player cannot refuse. They count as a traitor for the steal and for winning, from that moment.
 - If the chosen player is already a traitor, nothing changes and nobody is told, the banished traitor included. This keeps the other traitor hidden.
 - The big screen says "The traitor has named a successor" after every successor step. It never says who.
-- After every round table, each living player's phone shows "Hold to check your role" for 15 seconds. Every phone shows the same screen, so checking gives nobody away. This is how a successor learns their new role.
-- A successor has no advance briefing. They rely on the green tick during questions, and in house party mode on the next eyes down.
+- After round tables 1 and 2, each living player's phone shows "Hold to check your role" for 15 seconds. Every phone shows the same screen, so checking gives nobody away. This is how a successor learns their new role. The final vote has no role check, because no role can change after it.
+- A successor has no advance briefing. They rely on the green tick during questions, and in house party mode on the next eyes down. If the tick is switched off in a game without eyes down, their role check also lists the answers still to come.
 - The successor rule replaces the random recruit that the built game makes in teams mode once every traitor has been caught.
 
 ### The steal and the winner
