@@ -619,7 +619,7 @@ These rules replace "The steal and the winner" in section 3.
 - If the pot reaches the target and every traitor has been banished, all the faithful win, including those banished earlier.
 - Every role is revealed at the finale, whatever the outcome. There is no leaderboard.
 
-The target gives traitors a reason to help. Guessing alone should leave the table near 490 points, because two forced banishments cut the maximum pot for a table of seven to about 1,170, so it needs the traitors' knowledge to reach 550, and each correct steer exposes them a little. The 550 figure is an estimate and should be tuned in rehearsal.
+The target gives traitors a reason to help. Pure guesswork should leave a table of seven near 290 points, because two forced banishments cut the maximum pot to about 1,170, so it needs its own knowledge or the traitors' knowledge to reach 550, and each correct steer exposes them a little. The 550 figure is an estimate and should be tuned in rehearsal.
 
 ### Voting
 

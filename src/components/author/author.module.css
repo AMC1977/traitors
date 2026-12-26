@@ -153,7 +153,8 @@
 .qNum { font-weight: 700; }
 .qPoints { font-size: 13px; color: var(--muted); }
 
-.options { border: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* min-width: a fieldset is otherwise never narrower than its content, which overflows on phones. */
+.options { min-width: 0; border: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .legend { font-size: 13px; color: var(--muted); margin-bottom: 6px; padding: 0; }
 .optionRow {
   display: flex;

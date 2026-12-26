@@ -387,8 +387,8 @@ function HouseSettingsTab({ view, act }: TabProps) {
             <NumberField value={st.potTarget ?? 550} min={100} max={1400} step={10} disabled={!editable} onCommit={(v) => patch({ potTarget: v })} />
           </label>
           <p className={`${s.muted} ${s.small}`} style={{ margin: 0 }}>
-            The pot must reach this for anyone to win. The most a table can score is 1,400. In rehearsals a table that only guesses
-            lands between about 500 and 600, so 550 is within reach of a table that listens to its traitors. Tune it after a rehearsal.
+            The pot must reach this for anyone to win. The most a table can score is 1,400. Pure guesswork averages
+            about 350, and less after each banishment, so a table needs its own knowledge or its traitors&apos; help. Tune it after a rehearsal.
           </p>
           <p className={`${s.muted} ${s.small}`} style={{ margin: 0 }}>
             Traitors: 1 with 5 players, 2 with 6 to 8. They are drawn when the game starts.
