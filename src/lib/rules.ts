@@ -117,7 +117,7 @@ export function rulesNumbers(state: GameState | null): RulesNumbers {
     traitorSpread: state ? traitorSpread(state) : null,
     traitorCatchBonus: s.traitorCatchBonus ?? 0,
     briefingMode: s.briefingMode ?? 'advance',
-    potTarget: s.potTarget ?? 700,
+    potTarget: s.potTarget ?? 550,
     eyesDownSeconds: s.eyesDownSeconds ?? 45,
   };
 }

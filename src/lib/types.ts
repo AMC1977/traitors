@@ -157,7 +157,7 @@ export interface Settings {
   /** Fixed at creation. Absent in older sessions = 'teams'. */
   mode?: GameMode;
   /** House: the pot must reach this to produce a winner. */
-  potTarget?: number; // 700
+  potTarget?: number; // 550
   /** House: EYES_DOWN length. */
   eyesDownSeconds?: number; // 45
   /** House blind draw: family-safe questions only. */

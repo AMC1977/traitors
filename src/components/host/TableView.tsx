@@ -85,7 +85,7 @@ export function TableView({ sessionId }: { sessionId: string }) {
         </span>
         {house && (
           <span className={s.muted}>
-            Pot {view.teams[0]?.potDisplay ?? 0} of {view.settings.potTarget ?? 700}
+            Pot {view.teams[0]?.potDisplay ?? 0} of {view.settings.potTarget ?? 550}
           </span>
         )}
         <span className={s.clockSmall}>{timed ? formatClock(remaining) : ''}</span>

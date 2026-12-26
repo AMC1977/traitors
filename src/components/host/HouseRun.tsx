@@ -70,7 +70,7 @@ export function PotBar({ pot, target }: { pot: number; target: number }) {
 function PotCard({ view }: { view: HostView }) {
   const table = view.teams[0];
   if (!table) return null;
-  const target = view.settings.potTarget ?? 700;
+  const target = view.settings.potTarget ?? 550;
   return (
     <div className={s.card}>
       <div className={s.row}>

@@ -407,7 +407,7 @@ export function buildHouseFinaleBeats(s: GameState): FinaleBeat[] {
 }
 
 export function potTarget(s: GameState): number {
-  return s.settings.potTarget ?? 700;
+  return s.settings.potTarget ?? 550;
 }
 
 /** SPEC 9 "The pot target and winning", computed at FINALE entry. */
