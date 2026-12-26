@@ -77,7 +77,7 @@ export const DEFAULT_HOUSE_RULES_TEMPLATE: RulesTemplate = {
         'If the pot reaches {potTarget} and a traitor is still at the table, the traitors take it all.',
         'If the pot reaches {potTarget} and every traitor has been banished, the faithful share it.',
         'If you are faithful: use what the traitors know, then find them before the end.',
-        'If you are a traitor: help the pot reach the target, and do not get caught. {tickLine} If you are banished at a round table, you secretly name a successor.',
+        'If you are a traitor: help the pot reach the target, and do not get caught. {tickLine} If you are the last traitor left and are banished at a round table, you secretly name a successor.',
         'If you are banished: turn detective. Name the traitors correctly and you win best detective.',
       ],
     },

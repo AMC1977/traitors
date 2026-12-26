@@ -801,7 +801,7 @@ Product rules: SPEC §2, §3, §9. Tests: `tests/engine-rules.test.ts`. No datab
 | Phase | Entered from | Length | Ends early | Next |
 |---|---|---|---|---|
 | VOTE_GRACE (`phase.voteStage` main or revote) | TABLE_VOTE or TABLE_REVOTE left with votes missing (timer, `next` or `end_now`) | `voteGraceSeconds` 20 | the last missing vote | `castMissingVotes`, then as the vote it belongs to |
-| TABLE_SUCCESSOR | TABLE_REVEAL of table 1 or 2, if `openSuccessors` finds a banished traitor whose team is still at the vote floor | `successorSeconds` 20 | every namer has chosen | `resolveSuccessors`, ROLE_CHECK |
+| TABLE_SUCCESSOR | TABLE_REVEAL of table 1 or 2, if `openSuccessors` finds a banished traitor whose team is still at the vote floor (house: and no other living traitor) | `successorSeconds` 20 | every namer has chosen | `resolveSuccessors`, ROLE_CHECK |
 | ROLE_CHECK | TABLE_REVEAL (table 1 or 2) or TABLE_SUCCESSOR | `roleCheckSeconds` 15 | never | the next round |
 
 **Randomness.** The game vote, the second-tie draw and the unnamed successor use `draw(key, list)` in `rng.ts`: seeded by `botSeed`, so every re-derivation of the same state agrees. Never `Math.random` or `ctx.rng` inside a phase exit.

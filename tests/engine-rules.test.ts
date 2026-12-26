@@ -177,9 +177,17 @@ describe('compulsory voting', () => {
 });
 
 describe('the successor', () => {
+  /** Leaves one traitor in a house party: only the last one names a successor. */
+  function lastTraitor(g: Game): void {
+    if (g.s.teams.length > 1) return;
+    const keep = g.pid(traitorIn(g, 0));
+    g.s = { ...g.s, publicTraitorCount: 1, players: g.s.players.map((p) => (p.role === 'traitor' && p.id !== keep ? { ...p, role: 'faithful' as const } : p)) };
+  }
+
   /** The table's first traitor is caught at table 1 and the game is at TABLE_SUCCESSOR. */
   function caught(g: Game): string {
     g.toPhase('TABLE_VOTE');
+    lastTraitor(g);
     const t = traitorIn(g, 0);
     g.banish(0, t);
     if (g.s.teams.length > 1) g.banish(1, faithfulIn(g, 1)[0]);
@@ -236,7 +244,10 @@ describe('the successor', () => {
   }
 
   it('naming a player who is already a traitor changes nothing and tells nobody', () => {
-    const g = houseGame(7);
+    const g = Game.start(10);
+    const [x, y] = g.team(0).filter((n) => role(g, n) === 'faithful');
+    // Two traitors on one team.
+    g.s = { ...g.s, players: g.s.players.map((p) => ([x, y].includes(p.name) ? { ...p, role: 'traitor' as const } : p)) };
     const t = caught(g);
     const other = traitorIn(g, 0);
     const before = g.s.players.map((p) => p.role);
@@ -274,6 +285,7 @@ describe('the successor', () => {
     // House: 5 players never, 6 after table 1 only, 7 and 8 after both.
     const offered = (n: number, table: 1 | 2): boolean => {
       const g = houseGame(n);
+      lastTraitor(g);
       for (let t = 1; t <= table; t++) {
         g.until((x) => x.s.status === 'ended' || (x.phase === 'TABLE_VOTE' && x.s.phase!.table === t));
         if (g.s.status === 'ended') return false;
@@ -294,6 +306,43 @@ describe('the successor', () => {
     expect(g.s.phase!.nextUp).toEqual({ kind: 'finale' });
   });
 
+  it('house: no successor while another traitor is at the table; the last one names one', () => {
+    const g = houseGame(7);
+    g.toPhase('TABLE_VOTE');
+    g.banish(0, traitorIn(g, 0));
+    g.until((x) => x.phase === 'TABLE_SUCCESSOR' || x.phase === 'ROLE_CHECK');
+    expect(g.phase).toBe('ROLE_CHECK');
+    expect(stage(g)).toEqual({ type: 'roleCheck', table: 1, successors: 0 });
+    g.until((x) => x.phase === 'TABLE_VOTE' && x.s.phase!.table === 2);
+    const last = traitorIn(g, 0);
+    g.banish(0, last);
+    g.toPhase('TABLE_SUCCESSOR');
+    expect(stage(g)).toMatchObject({ table: 2, traitorNames: [last] });
+  });
+
+  it('house: a table that catches a traitor at every vote always clears it', () => {
+    for (const n of [5, 6, 7, 8]) {
+      for (let seed = 1; seed <= 10; seed++) {
+        const g = houseGame(n, seed);
+        let seen = -1;
+        while (g.s.status !== 'ended') {
+          const ph = g.s.phase!;
+          if (ph.seq !== seen) {
+            seen = ph.seq;
+            if (ph.phase === 'FINAL_DECISION') g.team(0).forEach((x) => g.act(x, { type: 'final_decision', choice: 'banish' }));
+            if (ph.phase === 'TABLE_VOTE' && traitorIn(g, 0)) g.banish(0, traitorIn(g, 0));
+            if (ph.phase === 'TABLE_SUCCESSOR') {
+              const by = g.teamTable(ph.table!, 0).successor!.byId;
+              g.act(g.name(by), { type: 'name_successor', table: ph.table!, target: g.pid(faithfulIn(g, 0)[0]) });
+            }
+          }
+          g.next();
+        }
+        expect(g.s.players.filter((p) => p.role === 'traitor' && p.status === 'active')).toEqual([]);
+      }
+    }
+  });
+
   it('every round table ends with a role check, a faithful banishment included', () => {
     for (const g of [Game.start(8), houseGame(7)]) {
       g.toPhase('TABLE_VOTE');
@@ -311,8 +360,8 @@ describe('the successor', () => {
     const heir = faithfulIn(g, 0)[0];
     g.act(t, { type: 'name_successor', table: 1, target: g.pid(heir) });
     g.toPhase('QUESTION_DISCUSS', 4);
-    // Two of two were traitors, one is caught, and one successor was announced: two left to find.
-    expect(playerView(g.s, g.pid(t), g.ctx.now).jury!.maxPicks).toBe(2);
+    // The one traitor is caught and one successor was announced: one left to find.
+    expect(playerView(g.s, g.pid(t), g.ctx.now).jury!.maxPicks).toBe(1);
     g.act(t, { type: 'jury_picks', suspectIds: [g.pid(heir)] });
     // Keep the heir at the table and lift the pot over the target.
     g.skipTables = true;

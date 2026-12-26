@@ -542,6 +542,8 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] With the prompt ignored, the discussion and answer timers run to their normal end.
 - [ ] The big screen shows no count of answers received during the discussion step.
 - [ ] A traitor banished at round table 1 names a successor, and that player holds the traitor role from the next question.
+- [ ] In house party mode, a banished traitor is offered a successor step only when no other traitor is left at the table.
+- [ ] A house party of 5 to 8 that banishes a traitor at every vote ends with no traitor at the table.
 - [ ] A traitor banished at the final vote, or when no later vote can take place, is offered no successor step.
 - [ ] A banished traitor who makes no choice in 20 seconds gets a successor picked at random.
 - [ ] Naming a player who is already a traitor changes nothing and reveals nothing to any client.
@@ -641,7 +643,7 @@ The target gives traitors a reason to help. Pure guesswork should leave a table 
 - No vote takes place with four or fewer living players. That round table is skipped, or the game goes straight to the finale.
 - Banished players stop scoring and make detective picks as in section 3. Best detective is awarded only if at least one player was banished.
 - Every living player must vote. The grace period and the random vote in section 3 apply.
-- A traitor banished at round table 1 or 2 names a successor from the living players at the table, under the rules in section 3.
+- A traitor banished at round table 1 or 2 names a successor from the living players at the table, under the rules in section 3, but only if they were the last traitor left. While another traitor is still at the table, nobody is replaced. Otherwise a table with two traitors could never be cleared.
 - With 5 or 6 players the last possible vote comes early, so a traitor banished at that vote names no successor.
 
 ### The host as a player
@@ -730,7 +732,7 @@ The house rules page follows the rules-page requirements in section 5, with the 
 2. If the pot reaches 550 and a traitor is still at the table, the traitors take it all.
 3. If the pot reaches 550 and every traitor has been banished, the faithful share it.
 4. If you are faithful: use what the traitors know, then find them before the end.
-5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are banished at a round table, you secretly name a successor.
+5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are the last traitor left and are banished at a round table, you secretly name a successor.
 6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
 
 **House rules**

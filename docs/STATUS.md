@@ -78,7 +78,7 @@ The 550 target (700 until 26 Dec) is untested with real people. In bot rehearsal
 Product rules: SPEC sections 2, 3 and 9. Build notes: TECH_SPEC section 19. Both modes:
 
 - Everyone votes. Missing voters are named on the big screen for 20 s, then the game votes for them at random. A second tie is a random draw between the tied players. Every round table banishes one player per voting team.
-- A traitor banished at round table 1 or 2 secretly names a successor. Everyone then checks their role. This replaced the random recruit of 6 Dec.
+- A traitor banished at round table 1 or 2 secretly names a successor (in a house party, only the last traitor left, because replacing both made the table impossible to clear). Everyone then checks their role. This replaced the random recruit of 6 Dec.
 - Phones take answers from the moment the question appears. Once everyone is in, the host can skip straight to the reveal.
 - The green tick on traitors' phones, and a role reveal that fills the screen.
 

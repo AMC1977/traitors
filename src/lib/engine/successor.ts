@@ -1,9 +1,10 @@
 /**
  * The successor (SPEC section 3): a traitor banished at round table 1 or 2 secretly names a living
- * member of their own team, who becomes a traitor from the next round.
+ * member of their own team, who becomes a traitor from the next round. In a house party only the last
+ * traitor at the table does: if every one were replaced, a table with two could never be cleared.
  */
 import type { Actor, GameState, Ms, Player, SuccessorRecord, TableNo, TeamTable } from '@/lib/types';
-import { addLog, livingMembers, playerById, voteFloor } from './util';
+import { addLog, isHouse, livingMembers, playerById, voteFloor } from './util';
 import { tableRecord } from './votes';
 import { draw } from './rng';
 
@@ -21,6 +22,7 @@ export function openSuccessors(s: GameState, t: TableNo): boolean {
     if (p?.status !== 'banished' || p.role !== 'traitor') continue;
     // Below the vote floor this team never votes again, so a new traitor could not be caught.
     if (livingMembers(s, tt.teamId).length < voteFloor(s)) continue;
+    if (isHouse(s) && livingMembers(s, tt.teamId).some((x) => x.role === 'traitor')) continue;
     tt.successor = { byId: p.id, chosenId: null, chosenAt: null, playerId: null, auto: false, effective: false };
     any = true;
   }

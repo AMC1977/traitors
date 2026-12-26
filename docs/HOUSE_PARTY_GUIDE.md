@@ -41,5 +41,5 @@ Once everyone at the table has picked an answer, your phone shows **Everyone is 
 4. Before each round comes **eyes down**: hold the button to study the questions. Keep your eyes on your own phone.
 5. Answer each question on your phone, any time from when it appears. Your answer is your own, and you can change it until time runs out. If you're a traitor, a small green tick marks the right one, so shield your screen.
 6. At the round tables **everyone must vote**, and somebody always goes. Too slow and the TV names you, then the game votes for you at random. Tied twice? The game draws a name.
-7. A banished traitor secretly **names a successor**. After every round table, hold the button to check your role again: it may have changed.
+7. If the last traitor is banished with a vote still to come, they secretly **name a successor**. After every round table, hold the button to check your role again: it may have changed.
 8. Phone died or page closed? Scan the code again and type the same name. The host lets you back in.
