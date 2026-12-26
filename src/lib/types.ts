@@ -979,6 +979,17 @@ export interface GameState {
   hostPin?: string | null;
   /** Jurors' banishment predictions (MODIFICATIONS 3). */
   juryPredictions?: JuryPrediction[];
+  /** ENDED: the new game set up with the same players. SERVER ONLY (holds personal links). */
+  replay?: ReplayLink | null;
+}
+
+/** SERVER ONLY. Where a finished game's phones, console and big screen go next. */
+export interface ReplayLink {
+  sessionId: string;
+  screenToken: string;
+  /** Old player id -> personal link token in the new game. A player only ever sees their own. */
+  tokens: Record<string, string>;
+  at: Ms;
 }
 
 export interface HouseQuestionSource {
@@ -1473,6 +1484,8 @@ export interface PlayerView {
   house?: { partyName: string; potDisplay: number; potTarget: number; isHost: boolean } | null;
   /** House host only. */
   hostPanel?: HostPanel | null;
+  /** ENDED: own link to the new game once there is one; canCreate = the house host, who may set it up. */
+  replay?: { path: string | null; canCreate: boolean } | null;
 }
 
 export interface MovedResponse {
@@ -1681,6 +1694,8 @@ export interface ScreenView {
   mode?: GameMode;
   /** House: party name and the pot-against-target bar (replaces the team strip). */
   house?: { partyName: string; potDisplay: number; potTarget: number } | null;
+  /** ENDED and replayed: the big screen moves on to this screen by itself. */
+  nextScreenToken?: string | null;
 }
 
 export type ScreenPollResponse = ScreenView | UnchangedResponse;
@@ -1821,6 +1836,8 @@ export interface HostView {
   };
   /** Where the session was created and hosted from. */
   origins: SessionOrigins;
+  /** ENDED and replayed: the new game. */
+  replay?: { sessionId: string } | null;
   settings: Settings;
   /** Team/traitor counts in effect (defaults resolved). */
   effective: { teamCount: number; traitorCount: number; defaultTeamCount: number; defaultTraitorCount: number };
@@ -2072,6 +2089,12 @@ export interface CreateSessionResponse {
 /** POST /api/host/sessions/[id]/duplicate */
 export interface DuplicateSessionRequest {
   name?: string;
+}
+
+/** POST /api/play/replay (house host's phone). POST /api/host/sessions/[id]/replay returns CreateSessionResponse. */
+export interface PlayReplayResponse {
+  /** The host's own personal link in the new game. */
+  path: string;
 }
 
 /** GET /api/host/question-sets */

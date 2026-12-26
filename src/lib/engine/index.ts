@@ -3,6 +3,7 @@ import type { GameState, SessionSummary } from '@/lib/types';
 import { originLine } from './origins';
 
 export { createSession, createRehearsal, createHouseRehearsal, duplicateSession } from './create';
+export { buildReplay, markReplayed, replayLink, replayProblem } from './replay';
 export {
   houseEnter,
   houseStartCheck,
