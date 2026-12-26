@@ -16,11 +16,11 @@ The build has two modes, chosen per session. Sections 1 to 8 describe "teams" mo
 2. Before the party, the system secretly draws 2 to 4 traitors at random across all players. A team may have none, one or two. Everyone is told the total number of traitors, never the spread.
 3. Traitors do not know who the other traitors are, including one on their own team.
 4. There are 11 multiple-choice questions in three rounds (4, 4, then 3 at double points). Each has four options.
-5. For each question the team discusses out loud for 40 seconds, then every player answers secretly within 15 seconds.
-6. Traitors are sent every question and answer before the party. During the game their phone gives them no help, and they are free to answer correctly or wrongly.
+5. For each question the team has 40 seconds to discuss out loud and a further 15 seconds to answer. Phones accept a secret answer from the moment the question appears, and it can be changed until time runs out.
+6. Traitors are sent every question and answer before the party. During the game a small green tick sits beside the correct option on every traitor phone. They are free to answer correctly or wrongly.
 7. After each question the big screen shows the correct answer and how many players on each team got it right. It never shows who.
 8. Correct answers add points to the team pot.
-9. After rounds 1 and 2 each team holds a round table and votes on its own members. Each team must banish one teammate. There is no option to vote for nobody. A banished player's role is revealed to the room.
+9. After rounds 1 and 2 each team holds a round table and votes on its own members. Every living player must vote for a teammate. Abstaining is not allowed and no phone offers a vote for nobody, so each round table ends with a banishment. A traitor banished at one of these round tables secretly names a successor, who becomes a traitor from the next round. A banished player's role is revealed to the room.
 10. After round 3 each team votes to end the game or to banish once more.
 11. At the end, any traitor still in a team steals that team's whole pot. The faithful on that team get nothing.
 12. The largest final holding wins, whether it belongs to a clean team or to a traitor.
@@ -37,8 +37,8 @@ The faithful face the opposite problem. A traitor raises their score during the 
 |---|---|
 | Do traitors win together or alone? | Alone. Each steals their own team's pot. |
 | Do traitors know each other? | No. |
-| Do traitors have a secret power (poison, murder)? | No, not in version one. |
-| When do traitors learn the answers? | Before the party, through a private briefing link. Their phone shows no answers during play. |
+| Do traitors have a secret power (poison, murder)? | No, apart from naming a successor when banished. |
+| When do traitors learn the answers? | Before the party, through a private briefing link. During play a small green tick sits beside the correct option on a traitor phone. |
 | Who runs the clock? | The game does. After the games master presses start, every phase advances by itself. |
 | Who writes the questions? | The build includes a starter bank. The games master edits it per session. |
 | Can player names and questions change per session? | Yes. Both are set per session. |
@@ -76,11 +76,11 @@ Start is the only button the games master has to press. Each phase ends on its t
 |---|---|
 | Lobby | The games master presses start |
 | Roles | Every player has confirmed their role, or after 60 seconds |
-| Discuss | After 40 seconds |
+| Discuss | After 40 seconds, or when the games master skips it once every living player has answered |
 | Answer | Every living player has answered, or after 15 seconds |
 | Question reveal | After 15 seconds |
 | Round table discussion | After 120 seconds |
-| Vote and revote | Every living player has voted, or the timer ends |
+| Vote and revote | Every living player has voted. If the timer ends first, a 20-second grace period runs and the game then casts any missing votes at random |
 | Vote reveal | Timed beats of about 5 seconds: vote totals, name, pause, role, for each team in turn |
 | Final decision | Every living player has chosen, or after 20 seconds |
 | Finale | Timed beats, team by team, stopping on the leaderboard |
@@ -91,20 +91,24 @@ A 5-second "next up" card appears before each round and each round table, so the
 
 | Step | Duration | Phone | Big screen |
 |---|---|---|---|
-| Discuss | 40 s | Question and four options, answering locked | Question, options, countdown |
-| Answer | 15 s | Options unlock, one tap to choose, can change until time ends | "Answer now" and a count of answers received per team |
+| Discuss | 40 s | Question and four options. One tap chooses, and the choice can change | Question, options, countdown |
+| Answer | 15 s | Last chance to choose or change an answer | "Answer now" and a count of answers received per team |
 | Reveal | 15 s | Whether your own answer was right | Correct answer, correct count per team, updated pots |
 
 A player who does not answer in time scores as wrong. The answer step ends early once every living player has answered, and the reveal step ends by itself after 15 seconds.
+
+Answering opens with the question and stays open through both steps. Once every living player has selected an option, the games master sees "Everyone is in. Next question?" One tap ends the countdown and moves to the reveal. If the games master does nothing, the timers run as normal. The big screen shows the count of answers received only in the answer step, so the room cannot see who made up their mind during the discussion.
 
 ### One round table
 
 | Step | Duration | What happens |
 |---|---|---|
 | Discuss | 120 s | Teams argue out loud. Phones show the team's question history as counts only. |
-| Vote | 30 s | Each living player secretly votes for one teammate. There is no option to vote for nobody |
+| Vote | 30 s | Every living player must secretly vote for one teammate. Nobody can abstain or vote for nobody. Players who run out of time are named on the big screen for a 20-second grace period, then the game votes for them at random |
 | Revote, if tied | 20 s | Only the tied players are offered. A second tie is settled by a random draw between them |
 | Reveal | about 30 s | The big screen reveals each team's result one team at a time on timed beats, then the banished player's role |
+
+When a traitor is banished at round table 1 or 2, a 20-second successor step follows the reveal. After every round table, each living player then has 15 seconds to check their role in private. Section 3 has the rules.
 
 ### The final vote
 
@@ -134,12 +138,27 @@ The games master can override both numbers within 2 to 3 teams and 2 to 4 traito
 
 ### Banishment votes
 
-- Each living player casts one vote for a living teammate. No phone offers a "nobody" option in any round, and no player can vote for themselves. A player who does not vote abstains, and their vote is not counted.
+- Each living player must cast one vote for a living teammate. No phone offers a "nobody" option in any round, and no player can vote for themselves. Voting is compulsory and abstaining is not allowed. If the timer ends with votes missing, the big screen names those players and a 20-second grace period runs. The engine then casts a random valid vote for anyone still missing, and the results page marks it as cast by the game.
 - The player with the most votes is banished. Every round table ends with a banishment.
-- If the top spot is tied, there is one revote between the tied players only. If it is still tied, the engine banishes one of the tied players at random, and the reveal says the draw decided it. If no player votes at all, the engine picks at random from the team's living players.
+- If the top spot is tied, there is one revote between the tied players only. If it is still tied, the engine banishes one of the tied players at random, and the reveal says the draw decided it. The draw is always between tied players and never across all of the team's living players.
 - A team with two living players cannot vote and skips the round table. This is the floor that stops a team disappearing.
 - Votes are secret. The reveal shows the vote totals per option, never who voted for whom.
 - A banished player's role (faithful or traitor) is shown to the whole room.
+
+### The successor
+
+A traitor who is banished at round table 1 or 2 secretly names a successor, and that player becomes a traitor from the next round. Catching a traitor early no longer ends the threat.
+
+- The successor step runs straight after the banished traitor's role is revealed. It lasts 20 seconds.
+- The banished traitor's phone lists every living player on their own team. In house party mode it lists every living player at the table.
+- A successor is named only when a later banishment vote can still take place. A traitor banished at the final vote names nobody, so a caught traitor can never hand over the pot at the last moment.
+- If the banished traitor makes no choice in time, the engine picks at random from the list.
+- The chosen player cannot refuse. They count as a traitor for the steal and for winning, from that moment.
+- If the chosen player is already a traitor, nothing changes and nobody is told, the banished traitor included. This keeps the other traitor hidden.
+- The big screen says "The traitor has named a successor" after every successor step. It never says who.
+- After every round table, each living player's phone shows "Hold to check your role" for 15 seconds. Every phone shows the same screen, so checking gives nobody away. This is how a successor learns their new role.
+- A successor has no advance briefing. They rely on the green tick during questions, and in house party mode on the next eyes down.
+- The successor rule replaces the random recruit that the built game makes in teams mode once every traitor has been caught.
 
 ### The steal and the winner
 
@@ -151,6 +170,8 @@ The games master can override both numbers within 2 to 3 teams and 2 to 4 traito
 ### Best detective
 
 Banished players form the jury. Each jury member names the players they believe are traitors, across all teams, up to the number of traitors not yet revealed. They can change their picks until the final vote closes. The jury member with the most correct picks wins best detective, and ties go to whoever locked in first. If nobody was banished, there is no award.
+
+A banished traitor scores nothing as a detective for picking their own successor.
 
 ### Edge cases
 
@@ -186,13 +207,13 @@ Roles are drawn before the party, when the games master publishes the briefings,
 | Entity | Fields |
 |---|---|
 | Session | id, name, join code (5 letters), status, current phase, current question index, settings, created time |
-| Settings | team count, traitor count, discuss seconds, answer seconds, reveal seconds, round table seconds, vote seconds, round 3 multiplier, automatic running on or off (default on), manual reveals on or off (default off), in-game answer aid on or off (default off) |
+| Settings | team count, traitor count, discuss seconds, answer seconds, reveal seconds, round table seconds, vote seconds, round 3 multiplier, automatic running on or off (default on), manual reveals on or off (default off), traitor tick (always, hold or off; default always), vote grace seconds (default 20), successor seconds (default 20) |
 | Team | id, session id, name, colour, starting size, pot |
-| Player | id, session id, display name, team id, role (faithful or traitor), status (active, banished, removed), secret personal link token, briefing first opened time, connected flag |
+| Player | id, session id, display name, team id, role (faithful or traitor), status (active, banished, removed), secret personal link token, briefing first opened time, connected flag, successor of (the player who named them, empty for everyone else) |
 | Question set | id, name, list of questions, last edited time |
 | Question | id, text, four options, index of correct option, round (1 to 3), order, tag (knowable or unknowable), optional fun fact for the reveal |
 | Answer | player id, question id, chosen option, time submitted, correct flag |
-| Vote | player id, round table number, vote stage (main, revote, end-or-banish), target (player id, "end", "banish") |
+| Vote | player id, round table number, vote stage (main, revote, end-or-banish), cast by game flag, target (player id, "end", "banish") |
 | Jury pick | jury player id, suspected player id, time locked |
 | Event log | time, phase, action, actor. Every state change is written here. |
 
@@ -208,6 +229,8 @@ The engine moves through these phases in order. With automatic running on, the g
 6. FINALE: jury picks lock, team reveals, leaderboard.
 7. ENDED: results are frozen and can be reviewed.
 
+Three short phases support the voting rules. `VOTE_GRACE` (20 seconds) runs when a vote reaches its timer with votes missing. `TABLE_SUCCESSOR` (20 seconds) follows the reveal when a traitor is banished at round table 1 or 2 and a later vote can still take place. `ROLE_CHECK` (15 seconds) follows every round table.
+
 Each phase has a start time and a duration stored on the server. Clients show a countdown from those values, so every screen agrees. The games master can pause, add 15 seconds, or skip to the end of any timed phase. The engine must also support stepping back one phase before any answers or votes in the new phase exist, for when the games master taps next by mistake.
 
 ### Who can see what
@@ -216,7 +239,7 @@ Each phase has a start time and a duration stored on the server. Clients show a 
 |---|---|---|---|---|---|
 | Own role | Yes | Yes | Yes | No | Yes |
 | Other players' roles | Only after a banishment reveal | Only after a banishment reveal | Only after a banishment reveal | Only after a banishment reveal | Yes, behind a hold-to-show control |
-| Correct answer before the reveal | No | Only in the briefing before the party | No | No | Yes |
+| Correct answer before the reveal | No | In the briefing before the party, and as a green tick on the current question during play | No | No | Yes |
 | Who answered what | Own answer only | Own answer only | No | No | Yes |
 | Correct count per team | After reveal | After reveal | After reveal | After reveal | Live |
 | Individual votes | Own vote only | Own vote only | No | No | Yes |
@@ -243,7 +266,7 @@ The phone is a mobile web page with no app install and no login, and at every mo
 - The screen follows the engine's phase automatically. Players never use a back button or a menu.
 - A header always shows the player's name, team name and colour, and the team pot. It never shows the role.
 - Tap targets are at least 56 px high. Text is readable at arm's length. The design is dark with the team colour as the accent.
-- The traitor and faithful versions of every screen are identical in layout, colour and size, so a glance at a neighbour's phone gives nothing away.
+- The traitor and faithful versions of every screen are identical in layout, colour and size, apart from the small green tick beside the correct answer on a traitor phone. The tick is kept small so that a glance at a neighbour's phone gives little away.
 - The phone asks the browser to keep the screen awake during the game.
 
 ### The briefing page, before the party
@@ -262,9 +285,9 @@ The personal link opens a briefing page until the games master starts the lobby,
 |---|---|---|
 | Join | Before the lobby | The personal link goes straight in. Without it, scan the QR code and pick a name from the roster. |
 | Lobby | LOBBY | "You're in", their team and teammates. |
-| Role reveal | ROLES | "Hold to see your role". The role shows only while a finger is held down, with one line on how to win. A "got it" button confirms. |
-| Question | QUESTION_DISCUSS | The question, four options greyed out, and a countdown labelled "discuss". |
-| Answer | QUESTION_ANSWER | The options unlock. One tap selects and the choice can change until time runs out. The chosen option is marked. |
+| Role reveal | ROLES | "Hold to see your role". While a finger is held down, the role fills the screen as one word in large capitals: TRAITOR in red or FAITHFUL in green, on the same dark background for both. One line beneath says how to win. A "got it" button confirms. |
+| Question | QUESTION_DISCUSS | The question, four live options, and a countdown labelled "discuss". |
+| Answer | QUESTION_ANSWER | The last 15 seconds. One tap selects and the choice can change until time runs out. The chosen option is marked. |
 | Result | QUESTION_REVEAL | The correct answer, whether their own answer was right, their team's correct count and the new pot. |
 | Round table | TABLE_DISCUSS | The team's history: for each question so far, the correct count. A countdown. No individual data. |
 | Vote | TABLE_VOTE, TABLE_REVOTE | A list of living teammates, with no "nobody" option. One tap selects, a second tap on "confirm" locks it. |
@@ -274,10 +297,14 @@ The personal link opens a briefing page until the games master starts the lobby,
 
 ### What is different for a traitor
 
-- Nothing, during play. A traitor's phone shows exactly what a faithful phone shows and receives no answers, so there is nothing for a neighbour to spot.
+- During every question, a traitor's phone shows a small green tick beside the correct option for as long as the question is on screen. The tick is about the height of the option text and sits at the end of the row. Everything else matches a faithful phone.
 - The role reveal says: "You are a traitor. You know the answers. Survive to the end and your team's pot is yours."
 - A traitor is not shown any other traitor.
-- If the games master has switched on the in-game answer aid, pressing and holding the question text highlights the correct option while the finger stays down. This is off by default and exists for a replacement traitor or a rehearsal.
+- The tick is a setting with three values. Always is the default and keeps the tick on screen for the whole question. Hold shows it only while the traitor presses the question, which hides it from a neighbour. Off removes it, and traitors rely on their briefing alone.
+- A traitor banished at round table 1 or 2 sees "Name your successor", a list of living teammates and a 20-second countdown.
+- After every round table, each living player's phone shows "Hold to check your role" for 15 seconds.
+- A successor's role check says: "You are now a traitor. A green tick marks each right answer. Survive to the end and the pot is yours."
+- A player who has not voted when the timer ends sees "Vote now" with a 20-second countdown, then "The game voted for you" if they still have not chosen.
 
 ### What is different for a banished player
 
@@ -310,9 +337,9 @@ The default wording:
 1. You are in a team. Answer questions on your phone to build your team's pot.
 2. Some players are traitors. They already know every answer. You will be told how many there are, but not which teams they are in. Your team might have none.
 3. Traitors do not know each other.
-4. For each question your team has 40 seconds to talk it over, then 15 seconds to answer in secret. Your answer is your own. You do not have to follow the team.
+4. For each question your team has 40 seconds to talk it over and 15 more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own. You do not have to follow the team.
 5. After each question the screen shows how many of your team got it right. It never shows who.
-6. After rounds 1 and 2 your team votes and must banish one teammate. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed to the room.
+6. After rounds 1 and 2 your team votes. Everyone must vote, and one teammate is banished. Run out of time and the game votes for you at random. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed to the room.
 7. Banished players stop answering, so every banishment costs your team points.
 8. After round 3 your team chooses: end the game, or banish one more.
 
@@ -322,7 +349,7 @@ The default wording:
 2. If a traitor is still in your team at the end, they take the whole pot and the rest of you get nothing.
 3. The biggest pot wins, whether a team holds it or a traitor does.
 4. If you are faithful: score well, and find your traitor before the end.
-5. If you are a traitor: help the pot grow, and do not get caught.
+5. If you are a traitor: help the pot grow, and do not get caught. A small green tick marks the right answer on your phone. If you are banished at a round table, you secretly name a successor.
 6. If you are banished: you join the jury. Name the traitors correctly and you win best detective.
 
 **House rules**
@@ -345,7 +372,7 @@ The games master cannot play, because the console shows the answers and the role
 | Roster | Paste the list of names in advance. Rename, remove or add any player. |
 | Teams | Choose two or three teams, name and colour them, shuffle players at random, and drag a player to another team. |
 | Questions | Pick a saved set or paste one in. Edit any question text, option, correct answer, tag and fun fact. Assign questions to the 11 slots and reorder them. See the mix of knowable and unknowable per round. |
-| Settings | Traitor count and every timer. Automatic running (on by default), manual reveals and the in-game answer aid (both off by default). |
+| Settings | Traitor count and every timer. Automatic running (on by default), manual reveals (off by default) and the traitor tick (always on by default). |
 | Join | Show the QR code for anyone who has lost their link. See who has connected. |
 | Rehearsal | Start a test game with simulated players to walk through every phase before the party. |
 
@@ -370,6 +397,9 @@ The console refuses to start a game unless there are at least 8 players, every t
 - Player controls stay available during play: rename, approve a rejoin, remove a player who has left.
 - An undo steps back one phase if next was tapped by mistake and no answers or votes have arrived.
 - Banishment and finale reveals play out on timed beats of about 5 seconds. The games master can pause before any beat to talk, or switch on manual reveals to tap through them.
+- Once every living player has selected an answer, the next button changes to "Everyone is in. Next question?" One tap ends the countdown and opens the reveal. Left alone, the timers run as normal.
+- When a vote reaches its timer with votes missing, the coach names the missing players and gives a line to read out during the grace period.
+- After a traitor is banished at round table 1 or 2, the coach announces the successor step and reminds the room to check their roles.
 
 ### Console: the coach
 
@@ -439,7 +469,7 @@ The build is a hosted web app with a server that holds the truth and pushes chan
 
 ### Security against cheating
 
-- Correct answers are sent only to a traitor's briefing page, and only before the lobby opens. During play no phone receives a correct answer before the reveal, unless the in-game answer aid is on.
+- Correct answers are sent only to a traitor's briefing page, before the lobby opens. During play the correct option for the current question is sent only to living traitors, successors included, and only when the traitor tick is set to hold or always. No faithful phone receives a correct answer before the reveal.
 - Role and answer data never appear in page source, network responses or logs that a faithful player's browser can read.
 - The join code alone does not let someone take over an existing player. A rejoin under an existing name needs the games master's approval.
 - Individual answers and votes are visible only on the console.
@@ -470,7 +500,7 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] A question edited in a session shows the new text and correct answer in that session only, and cannot be edited once the briefings are published.
 - [ ] With 8, 11, 12, 16 and 24 players, teams differ in size by at most one and the traitor limits in section 3 hold over 1,000 simulated draws.
 - [ ] A faithful player's browser never receives a correct answer before the reveal or any other player's role. Check the network traffic.
-- [ ] A traitor's briefing link shows all 11 answers before the lobby opens and none afterwards. During play a traitor's phone is identical to a faithful phone.
+- [ ] A traitor's briefing link shows all 11 answers before the lobby opens and none afterwards. During play a traitor's phone is identical to a faithful phone, apart from a small green tick beside the correct option on the question and answer screens.
 - [ ] A team of four with three correct answers on a 100-point question gains 75. The same team after one banishment, with all three correct, also gains 75.
 - [ ] An answer sent after the window closes is rejected and scores as wrong.
 - [ ] A tied vote triggers one revote between the tied players, and a second tie banishes one of the tied players at random.
@@ -491,9 +521,22 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 - [ ] No "say this" line ever contains a role, an unrevealed answer, or an individual's answer or vote.
 - [ ] When a rehearsal is made to run four minutes late, the coach proposes a timing change and applying it brings the projected finish back inside 33 minutes.
 - [ ] No vote screen in either mode offers a "nobody" option, and the server rejects a vote whose target is not a living teammate.
-- [ ] A player who does not vote is not counted, and the banishment is decided by the votes that were cast.
-- [ ] A round table in which no player votes ends with one living player banished at random.
+- [ ] A player who has not voted when the timer ends is named on the big screen, and after the 20-second grace period the game casts a random valid vote for them.
+- [ ] Every vote tally holds exactly one vote per living player, and the results page marks any vote cast by the game.
 - [ ] Every round table that runs ends with exactly one banishment.
+- [ ] A phone accepts an answer during the discussion step and lets the player change it until the answer step ends.
+- [ ] The "Everyone is in. Next question?" prompt appears only when every living player has selected an option, and one tap moves straight to the reveal.
+- [ ] With the prompt ignored, the discussion and answer timers run to their normal end.
+- [ ] The big screen shows no count of answers received during the discussion step.
+- [ ] A traitor banished at round table 1 names a successor, and that player holds the traitor role from the next question.
+- [ ] A traitor banished at the final vote, or when no later vote can take place, is offered no successor step.
+- [ ] A banished traitor who makes no choice in 20 seconds gets a successor picked at random.
+- [ ] Naming a player who is already a traitor changes nothing and reveals nothing to any client.
+- [ ] The role check screen is identical on every living phone until it is held.
+- [ ] With the traitor tick set to hold, a traitor's phone shows the tick only while the question is held. Set to off, no phone receives a correct option during play.
+- [ ] A successor's phone shows the green tick from the first question after their role check.
+- [ ] With default settings, a traitor phone shows a small green tick beside the correct option throughout the discussion and answer steps, and a faithful phone never does.
+- [ ] While held, the role reveal shows TRAITOR or FAITHFUL in capitals at least one sixth of the screen height, and the role check after each round table uses the same screen.
 
 ### Known drawbacks of the design
 
@@ -508,6 +551,8 @@ The build is ready for the party when a rehearsal game with 8 simulated players 
 | The games master and anyone who helps write questions cannot play | Accepted |
 
 Briefing traitors in advance adds three more. The roster and teams must be fixed before the party, so last-minute changes are limited. A traitor may forget answers, which the design treats as natural cover. A traitor who does not turn up leaves the game one traitor short.
+
+The 26 December amendments add four more. A successor cannot refuse the role. A neighbour who looks closely can see the green tick, because it stays on screen by default. Setting it to hold removes that risk. A random vote cast for a slow player can decide a banishment. Answering during the discussion lets a team cut a debate short, which the games master controls by leaving the skip prompt alone.
 
 ### Out of scope for version one
 
@@ -559,7 +604,7 @@ Eyes down is a new 45-second phase, EYES_DOWN, before each round. It replaces th
 - Every living player's phone lists the coming round's questions and options, with a "hold to study" control.
 - While the control is held, a traitor's phone marks the correct options. A faithful phone shows the same screen with nothing marked.
 - The two versions are identical in layout, colour and size until the control is held.
-- The server sends correct options only to living traitors, only for the coming round. The phone discards them when the phase ends.
+- The server sends correct options only to living traitors, only for the coming round. The phone discards them when the phase ends. During each question it receives the correct option for that question alone, for the green tick.
 - Banished players see a waiting screen. The big screen says "Eyes down. Study your phone."
 - The phase always runs its full 45 seconds, so finishing early gives nobody away.
 
@@ -582,14 +627,17 @@ The target gives traitors a reason to help. Guessing alone should leave the tabl
 - After round 3 the table votes to end the game or banish once more, as in section 2.
 - No vote takes place with four or fewer living players. That round table is skipped, or the game goes straight to the finale.
 - Banished players stop scoring and make detective picks as in section 3. Best detective is awarded only if at least one player was banished.
+- Every living player must vote. The grace period and the random vote in section 3 apply.
+- A traitor banished at round table 1 or 2 names a successor from the living players at the table, under the rules in section 3.
+- With 5 or 6 players the last possible vote comes early, so a traitor banished at that vote names no successor.
 
 ### The host as a player
 
 These rules replace "The games master cannot play" in section 6.
 
-- In house party mode the server sends no role, correct answer, individual answer or individual vote to any client, the console included, until the game reaches ENDED. The only exception is the eyes-down data sent to living traitors.
+- In house party mode the server sends no role, correct answer, individual answer or individual vote to any client, the console included, until the game reaches ENDED. The only exceptions are the eyes-down data and the green tick, both sent only to living traitors.
 - The results page unlocks at ENDED.
-- The host's phone has a control strip: start, pause, add 15 seconds, skip, approve a rejoin and remove a player.
+- The host's phone has a control strip: start, pause, add 15 seconds, skip, approve a rejoin and remove a player. Once everyone has selected an answer, it also offers "Everyone is in. Next question?"
 - The coach's "now", "next" and "say this" appear in a collapsible panel on the host's phone. The "for your eyes" area is dropped, apart from the names of players who have not yet answered or voted.
 - The console is used for setup only: the roster, the settings and the question source. It never displays question content in house party mode.
 - Rehearsal uses a fixed demo question set that is excluded from real draws, so the host can test the game without seeing the real questions.
@@ -637,6 +685,8 @@ The default house run takes about 32 minutes with seven players. The host presse
 - The engine's phase order becomes LOBBY, ROLES, then for each round EYES_DOWN followed by the question phases, with the round table and final phases unchanged.
 - The coach's running-late check targets 28 to 33 minutes.
 
+A successor step and role check add about 35 seconds after a traitor is banished. The host's skip can save up to a minute on any question where the table answers quickly.
+
 ### Phone and big screen
 
 - The phone header shows the player's name, the party name and the pot against the target. It never shows the role.
@@ -655,9 +705,9 @@ The house rules page follows the rules-page requirements in section 5, with the 
 1. Everyone plays at one table and builds one pot by answering questions on their phone.
 2. One or two of you are traitors. You will be told how many. They do not know each other.
 3. Before each round there is a 45-second "eyes down". Everyone studies the coming questions on their own phone. The traitors' phones also show the answers.
-4. For each question the table has 60 seconds to talk it over, then 15 seconds to answer in secret. Your answer is your own.
+4. For each question the table has 60 seconds to talk it over and 15 more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own.
 5. After each question the screen shows how many of you got it right. It never shows who.
-6. After rounds 1 and 2 the table votes and must banish one player. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed.
+6. After rounds 1 and 2 the table votes. Everyone must vote, and one player is banished. Run out of time and the game votes for you at random. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed.
 7. Banished players stop answering, so every banishment makes the target harder to reach.
 8. After round 3 the table chooses: end the game, or banish one more.
 
@@ -667,7 +717,7 @@ The house rules page follows the rules-page requirements in section 5, with the 
 2. If the pot reaches 600 and a traitor is still at the table, the traitors take it all.
 3. If the pot reaches 600 and every traitor has been banished, the faithful share it.
 4. If you are faithful: use what the traitors know, then find them before the end.
-5. If you are a traitor: help the pot reach the target, and do not get caught.
+5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are banished at a round table, you secretly name a successor.
 6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
 
 **House rules**
@@ -683,7 +733,7 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 - [ ] A teams-mode session passes every test in section 8 unchanged.
 - [ ] Over 1,000 draws with 5, 6, 7 and 8 players, the traitor count is right and the host is drawn at the same rate as any other player.
 - [ ] In house party mode no client receives a role or a correct answer before it is due. Check the network traffic of the console and of the host's phone.
-- [ ] Faithful and traitor eyes-down screens are identical until the control is held, and a traitor's phone holds no answers once the phase ends.
+- [ ] Faithful and traitor eyes-down screens are identical until the control is held, and a traitor's phone holds no eyes-down answers once the phase ends.
 - [ ] A banished traitor receives no answers in later eyes-down phases.
 - [ ] A pot of 599 ends with no winner. A pot of 600 with one living traitor ends with that traitor holding 600.
 - [ ] A pot of 600 with every traitor banished shows all the faithful as winners, including banished faithful.
