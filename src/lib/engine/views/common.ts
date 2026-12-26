@@ -330,7 +330,7 @@ export function isHouseState(state: GameState): boolean {
 export function houseHeader(state: GameState): { partyName: string; potDisplay: number; potTarget: number } | null {
   if (!isHouseState(state)) return null;
   const team = state.teams[0];
-  return { partyName: state.name, potDisplay: team ? display(team.pot) : 0, potTarget: state.settings.potTarget ?? 700 };
+  return { partyName: state.name, potDisplay: team ? display(team.pot) : 0, potTarget: state.settings.potTarget ?? 550 };
 }
 
 /** The coming round's questions during EYES_DOWN (no answers): what every active phone lists. */

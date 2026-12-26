@@ -565,7 +565,7 @@ The 26 December amendments add four more. A successor cannot refuse the role. A 
 
 ## 9. House party mode
 
-House party mode is the same game for one table of 5 to 8 friends or family, with one shared pot, a 600-point target and a host who plays. It is a second mode in the same build. Teams mode must behave exactly as sections 1 to 8 say and pass all of their acceptance tests. Where this section is silent, sections 1 to 8 apply.
+House party mode is the same game for one table of 5 to 8 friends or family, with one shared pot, a 550-point target and a host who plays. It is a second mode in the same build. Teams mode must behave exactly as sections 1 to 8 say and pass all of their acceptance tests. Where this section is silent, sections 1 to 8 apply.
 
 ### What changes at a glance
 
@@ -575,7 +575,7 @@ House party mode is the same game for one table of 5 to 8 friends or family, wit
 | Traitors | 2 to 4, drawn before the party | 1 or 2, drawn when the host presses start |
 | Games master | Runs the console and cannot play | Plays, and hosts from their own phone |
 | How traitors learn answers | A private briefing link, a day ahead | An "eyes down" phase before each round |
-| What the pot is for | The biggest holding wins | The pot must reach a target of 600 |
+| What the pot is for | The biggest holding wins | The pot must reach a target of 550 |
 | Who wins | The top clean team or surviving traitor | Surviving traitors, or all the faithful, or nobody |
 | Questions | Written or chosen by the games master | A blind draw or a sealed set |
 | Discussion time | 40 seconds | 60 seconds |
@@ -613,13 +613,13 @@ Eyes down is a new 45-second phase, EYES_DOWN, before each round. It replaces th
 These rules replace "The steal and the winner" in section 3.
 
 - The scoring formula is unchanged, with starting team size equal to the table size. The maximum pot is 1,400.
-- Add `pot_target` to Settings, with a default of 600. The big screen shows the pot against the target throughout the game.
+- Add `pot_target` to Settings, with a default of 550. The big screen shows the pot against the target throughout the game.
 - If the pot finishes below the target, nobody wins.
 - If the pot reaches the target and a traitor is still at the table, the living traitors win and split the pot.
 - If the pot reaches the target and every traitor has been banished, all the faithful win, including those banished earlier.
 - Every role is revealed at the finale, whatever the outcome. There is no leaderboard.
 
-The target gives traitors a reason to help. Guessing alone should leave the table near 490 points, because two forced banishments cut the maximum pot for a table of seven to about 1,170, so it needs the traitors' knowledge to reach 600, and each correct steer exposes them a little. The 600 figure is an estimate and should be tuned in rehearsal.
+The target gives traitors a reason to help. Guessing alone should leave the table near 490 points, because two forced banishments cut the maximum pot for a table of seven to about 1,170, so it needs the traitors' knowledge to reach 550, and each correct steer exposes them a little. The 550 figure is an estimate and should be tuned in rehearsal.
 
 ### Voting
 
@@ -713,9 +713,9 @@ The house rules page follows the rules-page requirements in section 5, with the 
 
 **How to win**
 
-1. The pot must reach 600. If it falls short, everybody loses, traitors included.
-2. If the pot reaches 600 and a traitor is still at the table, the traitors take it all.
-3. If the pot reaches 600 and every traitor has been banished, the faithful share it.
+1. The pot must reach 550. If it falls short, everybody loses, traitors included.
+2. If the pot reaches 550 and a traitor is still at the table, the traitors take it all.
+3. If the pot reaches 550 and every traitor has been banished, the faithful share it.
 4. If you are faithful: use what the traitors know, then find them before the end.
 5. If you are a traitor: help the pot reach the target, and do not get caught. A small green tick marks the right answer on your phone. If you are banished at a round table, you secretly name a successor.
 6. If you are banished: turn detective. Name the traitors correctly and you win best detective.
@@ -735,8 +735,8 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 - [ ] In house party mode no client receives a role or a correct answer before it is due. Check the network traffic of the console and of the host's phone.
 - [ ] Faithful and traitor eyes-down screens are identical until the control is held, and a traitor's phone holds no eyes-down answers once the phase ends.
 - [ ] A banished traitor receives no answers in later eyes-down phases.
-- [ ] A pot of 599 ends with no winner. A pot of 600 with one living traitor ends with that traitor holding 600.
-- [ ] A pot of 600 with every traitor banished shows all the faithful as winners, including banished faithful.
+- [ ] A pot of 549 ends with no winner. A pot of 550 with one living traitor ends with that traitor holding 550.
+- [ ] A pot of 550 with every traitor banished shows all the faithful as winners, including banished faithful.
 - [ ] With 5 players, one banishment leaves four and no further vote runs.
 - [ ] A sealed set loads by code, and its questions never reach the host's browser before each question opens.
 - [ ] Two blind draws on the same deployment share no questions while the bank has enough unused ones.
@@ -748,7 +748,7 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 
 | Drawback | How the design handles it |
 |---|---|
-| The 600 target is an estimate | It is a setting, and rehearsal results should tune it |
+| The 550 target is an estimate | It is a setting, and rehearsal results should tune it |
 | A neighbour could glance at a traitor's phone during eyes down | Answers show only while the control is held, and the house rules ask for eyes on your own phone |
 | A banished player sits out part of a family game | The game lasts about 30 minutes, and banished players keep watching and make detective picks |
 | With 5 players there is only one banishment | Accepted. The pot target carries the tension at that size. |

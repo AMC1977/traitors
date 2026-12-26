@@ -153,7 +153,7 @@ describe('house party over HTTP', () => {
     const rulesRes = (await body<{ sessionName: string; mode: string; rules: { sections: { items: string[] }[] } }>(await rulesByCode.GET(req(`/api/rules/${code}`), params({ code })))).json;
     expect(rulesRes.mode).toBe('house');
     expect(rulesRes.sessionName).toBe("Sam's house party");
-    expect(JSON.stringify(rulesRes.rules)).toContain('700');
+    expect(JSON.stringify(rulesRes.rules)).toContain('550');
     const generic = (await body<{ mode?: string }>(await rules.GET(req('/api/rules?mode=house')))).json;
     expect(generic.mode).toBe('house');
   });

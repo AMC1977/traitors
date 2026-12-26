@@ -669,7 +669,7 @@ Product rules: SPEC §9. Where §9 is silent, this section decides; where this s
 
 - The console's "New session" dialog asks first: **Team party** or **House party** (`CreateSessionRequest.mode`, default `'teams'`). The UI says "Team party" for `'teams'`.
 - `settings.mode` is fixed at creation (`update_settings` refuses a `mode` change; `duplicateSession` keeps it).
-- House defaults (`HOUSE_SETTINGS`, applied over the teams defaults at creation): `discussSeconds 60`, `tableDiscussSeconds 120`, `finalDiscussSeconds 60`, `eyesDownSeconds 45`, `potTarget 700`, `familySafeOnly true`, `lobbyBudgetSeconds 120`, `targetRunMinutes 32`. Other timers as teams.
+- House defaults (`HOUSE_SETTINGS`, applied over the teams defaults at creation): `discussSeconds 60`, `tableDiscussSeconds 120`, `finalDiscussSeconds 60`, `eyesDownSeconds 45`, `potTarget 550`, `familySafeOnly true`, `lobbyBudgetSeconds 120`, `targetRunMinutes 32`. Other timers as teams.
 - Party name = `state.name`, 1 to 40 characters, default "House party". `rename_session` is allowed in house sessions until START only.
 - One team is created ("Table", colour `#c9a227`). Team count/colour/shuffle/move actions return `not_allowed` in house sessions.
 

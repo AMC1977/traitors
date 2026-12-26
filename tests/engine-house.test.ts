@@ -52,7 +52,7 @@ describe('house party: creation and lobby', () => {
     const s = createSession({ name: "Sam's house party", mode: 'house' }, ctx);
     expect(s.settings.mode).toBe('house');
     expect(s.settings.discussSeconds).toBe(60);
-    expect(s.settings.potTarget).toBe(700);
+    expect(s.settings.potTarget).toBe(550);
     expect(s.teams).toHaveLength(1);
     expect(s.houseSource?.kind).toBe('blind');
     expect(createSession({ name: '', mode: 'house' }, ctx).name).toBe('House party');
@@ -205,29 +205,29 @@ describe('house party: winning', () => {
     return st;
   }
 
-  it('699 has no winner; 700 with one living traitor gives that traitor 700', () => {
-    const short = computeHouseResults(finaleState(699, false), T0);
+  it('549 has no winner; 550 with one living traitor gives that traitor 550', () => {
+    const short = computeHouseResults(finaleState(549, false), T0);
     expect(short.house!.outcome).toBe('short');
     expect(short.players.every((p) => !p.won && p.display === 0)).toBe(true);
 
-    const st = finaleState(700, false);
+    const st = finaleState(550, false);
     // Leave exactly one living traitor.
     const traitors = st.players.filter((p) => p.role === 'traitor');
     for (const t of traitors.slice(1)) t.status = 'banished';
     const r = computeHouseResults(st, T0);
     expect(r.house!.outcome).toBe('traitors');
     expect(r.house!.winnerIds).toEqual([traitors[0].id]);
-    expect(r.players.find((p) => p.playerId === traitors[0].id)!.display).toBe(700);
+    expect(r.players.find((p) => p.playerId === traitors[0].id)!.display).toBe(550);
   });
 
   it('a just-below fraction does not reach the target', () => {
     const st = finaleState(0, false);
-    st.teams[0].pot = { num: 4199, den: 6 }; // 699.83, displays as 700
+    st.teams[0].pot = { num: 3299, den: 6 }; // 549.83, displays as 550
     expect(computeHouseResults(st, T0).house!.reached).toBe(false);
   });
 
-  it('700 with every traitor banished: all faithful win, including the banished faithful', () => {
-    const st = finaleState(700, true, 1);
+  it('550 with every traitor banished: all faithful win, including the banished faithful', () => {
+    const st = finaleState(550, true, 1);
     const r = computeHouseResults(st, T0);
     expect(r.house!.outcome).toBe('faithful');
     const faithful = st.players.filter((p) => p.role === 'faithful');
@@ -440,7 +440,7 @@ describe('house party: rules text', () => {
     const { state, ctx } = houseRehearsal(1, 6);
     const text = (s: GameState) => JSON.stringify(renderRules(defaultRulesFor(s), rulesNumbers(s)));
     expect(text(state)).toContain('One or two of you are traitors.');
-    expect(text(state)).toContain('700');
+    expect(text(state)).toContain('550');
     const started = host(state, { type: 'start' }, ctx);
     expect(text(started)).toContain('2 of you are traitors.');
   });

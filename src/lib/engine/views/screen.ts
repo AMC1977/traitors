@@ -342,7 +342,7 @@ function houseFinaleStage(state: GameState): ScreenStage {
     type: 'houseFinale',
     beat: beat?.kind ?? 'TARGET',
     potDisplay: houseHeader(state)?.potDisplay ?? 0,
-    target: state.settings.potTarget ?? 700,
+    target: state.settings.potTarget ?? 550,
     reached: h ? h.reached : null,
     players,
     outcome: winnerShown && h ? h.outcome : null,

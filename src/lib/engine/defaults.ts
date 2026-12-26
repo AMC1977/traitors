@@ -43,7 +43,7 @@ export const HOUSE_SETTINGS: Partial<Settings> = {
   tableDiscussSeconds: 120,
   finalDiscussSeconds: 60,
   eyesDownSeconds: 45,
-  potTarget: 700,
+  potTarget: 550,
   familySafeOnly: true,
   lobbyBudgetSeconds: 120,
   targetRunMinutes: 32,
