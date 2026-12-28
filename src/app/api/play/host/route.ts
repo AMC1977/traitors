@@ -26,6 +26,8 @@ export async function POST(req: Request): Promise<Response> {
     const { live, inputsRev, now } = await executeHostAction(pr.store, pr.sessionId, hostAction, {
       actor: `player:${pr.playerId}`,
       arrivedAt: pr.arrivedAt,
+      expectSeq: typeof body.expectSeq === 'number' ? body.expectSeq : null,
+      expectBeat: typeof body.expectBeat === 'number' ? body.expectBeat : null,
       check: (s) => {
         if (!playerExists(s, pr.playerId)) return 'This link is no longer valid.';
         if (isMoved(s, pr.playerId, pr.deviceId)) return 'This player is now using another device.';

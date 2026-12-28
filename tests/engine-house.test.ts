@@ -51,7 +51,7 @@ describe('house party: creation and lobby', () => {
     const ctx = makeCtx(1);
     const s = createSession({ name: "Sam's house party", mode: 'house' }, ctx);
     expect(s.settings.mode).toBe('house');
-    expect(s.settings.discussSeconds).toBe(60);
+    expect(s.settings.discussSeconds).toBe(40);
     expect(s.settings.potTarget).toBe(550);
     expect(s.teams).toHaveLength(1);
     expect(s.houseSource?.kind).toBe('blind');
@@ -359,7 +359,7 @@ describe('house party: eyes down and visibility', () => {
 });
 
 describe('house party: rehearsal', () => {
-  it('7 bots run from one press of start to the end in 28 to 33 minutes, on demo questions only', () => {
+  it('7 bots run from one press of start to the end in 24 to 28 minutes, on demo questions only', () => {
     const demo = new Set(DEMO_QUESTIONS.map((q) => q.id));
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       const { state, ctx } = houseRehearsal(seed);
@@ -373,8 +373,8 @@ describe('house party: rehearsal', () => {
       expect(s.status).toBe('ended');
       expect(s.playQuestions!.every((q) => demo.has(q.questionId))).toBe(true);
       const minutes = (s.settings.lobbyBudgetSeconds + (s.endedAt! - s.startedAt!) / 1000) / 60;
-      expect(minutes).toBeGreaterThanOrEqual(28);
-      expect(minutes).toBeLessThanOrEqual(33);
+      expect(minutes).toBeGreaterThanOrEqual(24);
+      expect(minutes).toBeLessThanOrEqual(28);
       // Every role is public at the end.
       expect(s.players.filter((p) => p.status !== 'removed').every((p) => p.roleRevealedAt != null || p.status === 'banished')).toBe(true);
       const ended = screenView(s, now).stage;

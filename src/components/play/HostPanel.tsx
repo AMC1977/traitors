@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HostPanel as HostPanelData, HostPhoneAction, Phase, PlayerActionResponse, PlayerStatus } from '@/lib/types';
 import type { PostResult } from './api';
-import { hostErrorMessage } from './api';
+import { hostErrorMessage, MOVES_ON } from './api';
 import styles from './play.module.css';
 
-export type HostAct = (action: HostPhoneAction) => Promise<PostResult<PlayerActionResponse>>;
+export type HostAct = (action: HostPhoneAction, step: { seq: number | null; beat: number | null }) => Promise<PostResult<PlayerActionResponse>>;
 
 /** Phases where the host is playing like everyone else: the panel starts folded away, so it never hides their own screen. */
 const PLAYING_PHASES: ReadonlySet<Phase> = new Set<Phase>([
@@ -22,6 +22,9 @@ const PLAYING_PHASES: ReadonlySet<Phase> = new Set<Phase>([
   'ROLE_CHECK',
   'FINAL_DECISION',
 ]);
+
+/** A tap this soon after the step changed was aimed at the old one. */
+const JUST_CHANGED_MS = 500;
 
 function statusWord(status: PlayerStatus): string | null {
   if (status === 'banished') return 'banished';
@@ -46,10 +49,17 @@ export function HostPanel({ panel, hostAct, onError }: { panel: HostPanelData; h
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
 
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [panel.seq, panel.beat]);
+
   const run = async (key: string, action: HostPhoneAction): Promise<boolean> => {
     if (busy) return false;
+    // The screen changed under their finger: they meant the step before this one.
+    if (MOVES_ON.has(action.type) && Date.now() - shownAt.current < JUST_CHANGED_MS) return false;
     setBusy(key);
-    const res = await hostAct(action);
+    const res = await hostAct(action, { seq: panel.seq, beat: panel.beat });
     setBusy(null);
     if (res.ok) return true;
     if (action.type === 'start' && res.error?.error === 'confirm_required') {

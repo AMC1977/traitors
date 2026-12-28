@@ -593,7 +593,8 @@ House party mode is the same game for one table of 5 to 8 friends or family, wit
 | What the pot is for | The biggest holding wins | The pot must reach a target of 550 |
 | Who wins | The top clean team or surviving traitor | Surviving traitors, or all the faithful, or nobody |
 | Questions | Written or chosen by the games master | A blind draw or a sealed set |
-| Discussion time | 40 seconds | 60 seconds |
+| Discussion time | 40 seconds | 40 seconds |
+| Round table discussion | 120 seconds | 60 seconds |
 
 ### Mode setting and party name
 
@@ -679,26 +680,27 @@ A playing host must not see the questions, so a house session takes them from on
 
 ### Flow and timings
 
-The default house run takes about 32 minutes with seven players. The host presses start once and the game runs itself to the finale, as in teams mode.
+The default house run takes about 26 minutes with seven players and 22 with five. The host presses start once and the game runs itself to the finale, as in teams mode.
 
 | Phase | What happens | Default time |
 |---|---|---|
 | Lobby | Players scan the QR code and enter a name | 2 min |
 | Roles | The engine draws the traitors and each phone shows its role privately | 1 min |
 | Eyes down 1 | Everyone studies round 1's questions | 45 s |
-| Round 1 | 4 questions at 100 points | 6 min |
-| Round table 1 | Discussion, vote, role reveal | 3 min |
+| Round 1 | 4 questions at 100 points | 5 min |
+| Round table 1 | Discussion, vote, role reveal | 2 min |
 | Eyes down 2 | Everyone studies round 2's questions | 45 s |
-| Round 2 | 4 questions at 100 points | 6 min |
-| Round table 2 | Discussion, vote, role reveal | 3 min |
+| Round 2 | 4 questions at 100 points | 5 min |
+| Round table 2 | Discussion, vote, role reveal | 2 min |
 | Eyes down 3 | Everyone studies round 3's questions | 45 s |
-| Round 3 | 3 questions at 200 points | 4.5 min |
+| Round 3 | 3 questions at 200 points | 3.5 min |
 | Final vote | The table chooses to end or banish again | 2 min |
 | Finale | Pot against target, role reveals, the winners and best detective | 2 min |
 
-- Discussion is 60 seconds per question, because one table of seven needs longer than a team of four. Answer and reveal stay at 15 seconds each.
+- Discussion is 40 seconds per question and 60 seconds at each round table. In the first four real games, on 25 December, tables had settled on an answer well before 60 seconds, and hosts cut most two-minute round tables short. Answer and reveal stay at 15 seconds each.
 - The engine's phase order becomes LOBBY, ROLES, then for each round EYES_DOWN followed by the question phases, with the round table and final phases unchanged.
-- The coach's running-late check targets 28 to 33 minutes.
+- The coach's running-late check targets 26 minutes.
+- A tap on the host's phone counts only for the step it was showing. If the game has already moved on, the tap does nothing.
 
 A successor step and role check add about 35 seconds after a traitor is banished. The host's skip can save up to a minute on any question where the table answers quickly.
 
@@ -720,7 +722,7 @@ The house rules page follows the rules-page requirements in section 5, with the 
 1. Everyone plays at one table and builds one pot by answering questions on their phone.
 2. One or two of you are traitors. You will be told how many. They do not know each other.
 3. Before each round there is a 45-second "eyes down". Everyone studies the coming questions on their own phone. The traitors' phones also show the answers.
-4. For each question the table has 60 seconds to talk it over and 15 more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own.
+4. For each question the table has 40 seconds to talk it over and 15 more to answer in secret. You can answer at any point and change your mind until time runs out. Your answer is your own.
 5. After each question the screen shows how many of you got it right. It never shows who.
 6. After rounds 1 and 2 the table votes. Everyone must vote, and one player is banished. Run out of time and the game votes for you at random. If the vote is tied twice, the game picks between the tied players at random. A banished player's role is revealed.
 7. Banished players stop answering, so every banishment makes the target harder to reach.
@@ -762,7 +764,7 @@ House party mode is ready when a rehearsal with 7 simulated players runs from lo
 - [ ] Two blind draws on the same deployment share no questions while the bank has enough unused ones.
 - [ ] A session named "Sam's house party" shows that name on the big screen lobby, every phone header, the join screen and the rules page, and a rename updates all four within a second.
 - [ ] The host can start, pause, add time and skip from their phone, and the console shows no question content at any point.
-- [ ] A rehearsal with 7 simulated players runs in 28 to 33 minutes and uses only the demo question set.
+- [ ] A rehearsal with 7 simulated players runs in 24 to 28 minutes and uses only the demo question set.
 
 ### Known drawbacks of house party mode
 

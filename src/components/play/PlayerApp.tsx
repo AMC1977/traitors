@@ -102,10 +102,10 @@ export function PlayerApp({ token }: { token: string }) {
 
   // House host's control strip: one request per tap, the returned view replaces the cached one.
   const hostAct: HostAct = useCallback(
-    async (action: HostPhoneAction) => {
+    async (action: HostPhoneAction, step: { seq: number | null; beat: number | null }) => {
       const h = headersRef.current;
       if (!h) return { ok: false, error: null };
-      const res = await postHostAction(action, h);
+      const res = await postHostAction(action, h, step);
       if (res.ok) replace(res.data.view);
       else if (res.error?.error === 'moved') refresh();
       return res;

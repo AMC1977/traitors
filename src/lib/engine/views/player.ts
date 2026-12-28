@@ -469,6 +469,8 @@ function hostPanel(state: GameState, me: Player, now: Ms): HostPanel | null {
   return {
     status: state.status,
     phase: ph ? ph.phase : null,
+    seq: ph?.seq ?? null,
+    beat: ph?.beatIndex ?? null,
     nextLabel: state.status === 'lobby' || inGame ? safeNextLabel(state) : null,
     canStart: state.status === 'lobby' && startProblems.length === 0,
     canNext: inGame,
