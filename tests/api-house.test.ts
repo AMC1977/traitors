@@ -72,9 +72,9 @@ async function enterAs(code: string, name: string, deviceId: string, hostPin?: s
     await enter.POST(req(`/api/join/${code}/enter`, { body: { name, deviceId, ...(hostPin ? { hostPin } : {}) } }), params({ code })),
   );
 }
-async function hostPhone(token: string, device: string, action: HostAction) {
+async function hostPhone(token: string, device: string, action: HostAction, step: { expectSeq?: number; expectBeat?: number } = {}) {
   return body<{ view: PlayerView; error?: string; message?: string }>(
-    await playHost.POST(req('/api/play/host', { body: { action }, headers: { 'x-player-token': token, 'x-device-id': device } })),
+    await playHost.POST(req('/api/play/host', { body: { action, ...step }, headers: { 'x-player-token': token, 'x-device-id': device } })),
   );
 }
 const QUESTION = (i: number) => ({
@@ -156,6 +156,26 @@ describe('house party over HTTP', () => {
     expect(JSON.stringify(rulesRes.rules)).toContain('550');
     const generic = (await body<{ mode?: string }>(await rules.GET(req('/api/rules?mode=house')))).json;
     expect(generic.mode).toBe('house');
+  });
+
+  it("a late tap on the host's phone does nothing: it never skips the step that has just begun", async () => {
+    const c = await cookie();
+    const { id, code, pin } = await newHouse(c);
+    const token = ((await enterAs(code, 'Sam', 'dev-sam', pin)).json as { token: string }).token;
+    for (const n of ['Ann', 'Ben', 'Cat', 'Dan']) await enterAs(code, n, `dev-${n}`);
+    const started = await hostPhone(token, 'dev-sam', { type: 'start' });
+    expect(started.json.view.hostPanel!.phase).toBe('ROLES');
+    const seen = started.json.view.hostPanel!;
+    // Two taps aimed at ROLES: the first moves on, the second arrives too late.
+    const first = await hostPhone(token, 'dev-sam', { type: 'next' }, { expectSeq: seen.seq! });
+    expect(first.json.view.hostPanel!.phase).toBe('EYES_DOWN');
+    const late = await hostPhone(token, 'dev-sam', { type: 'next' }, { expectSeq: seen.seq! });
+    expect(late.status).toBe(200);
+    expect(late.json.view.hostPanel!.phase).toBe('EYES_DOWN');
+    // A tap on what is showing now still works.
+    const now = await hostPhone(token, 'dev-sam', { type: 'next' }, { expectSeq: late.json.view.hostPanel!.seq! });
+    expect(now.json.view.hostPanel!.phase).toBe('QUESTION_DISCUSS');
+    expect(id).toBeTruthy();
   });
 
   it('a blind draw is remembered so the next party gets different questions', async () => {

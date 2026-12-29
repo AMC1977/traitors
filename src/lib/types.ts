@@ -1439,6 +1439,9 @@ export interface PublicHouseResult {
 export interface HostPanel {
   status: SessionStatus;
   phase: Phase | null;
+  /** The step (and beat) this panel shows. Sent back with a tap, so a tap that lands after the game has moved on does nothing. */
+  seq: number | null;
+  beat: number | null;
   nextLabel: string | null;
   canStart: boolean;
   canNext: boolean;
@@ -2232,6 +2235,9 @@ export type HostPhoneAction = Extract<
 >;
 export interface HostPhoneRequest {
   action: HostPhoneAction;
+  /** The step the host was looking at (HostPanel.seq and beat). */
+  expectSeq?: number;
+  expectBeat?: number;
 }
 
 /** Public author page (sealed sets). */

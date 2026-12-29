@@ -40,15 +40,17 @@ export const DEFAULT_SETTINGS: Settings = {
 /** House party defaults, applied over DEFAULT_SETTINGS at creation (TECH_SPEC 17.1). */
 export const HOUSE_SETTINGS: Partial<Settings> = {
   mode: 'house',
-  discussSeconds: 60,
-  tableDiscussSeconds: 120,
+  // Shortened 28 Dec: on Christmas Day tables had decided long before 60 s, and hosts cut five of six round tables short.
+  discussSeconds: 40,
+  tableDiscussSeconds: 60,
   finalDiscussSeconds: 60,
   eyesDownSeconds: 45,
   potTarget: 550,
   familySafeOnly: true,
   lobbyBudgetSeconds: 120,
-  targetRunMinutes: 32,
-  round3DiscussSeconds: 60,
+  // 22 minutes nominal for 5 players, 26 to 27 for 7 or 8.
+  targetRunMinutes: 26,
+  round3DiscussSeconds: 40,
 };
 
 export const HOUSE_TEAM = { name: 'Table', colour: '#c9a227' } as const;
