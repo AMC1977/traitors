@@ -172,6 +172,14 @@ describe('house party over HTTP', () => {
     const late = await hostPhone(token, 'dev-sam', { type: 'next' }, { expectSeq: seen.seq! });
     expect(late.status).toBe(200);
     expect(late.json.view.hostPanel!.phase).toBe('EYES_DOWN');
+    // Extra time: 20 s on the step showing, twice if tapped twice, and none on a step it was not meant for.
+    const eyes = late.json.view.hostPanel!.seq!;
+    const end = late.json.view.timer!.endsAt!;
+    await hostPhone(token, 'dev-sam', { type: 'add_time', seconds: 20 }, { expectSeq: eyes });
+    const more = await hostPhone(token, 'dev-sam', { type: 'add_time', seconds: 20 }, { expectSeq: eyes });
+    expect(more.json.view.timer!.endsAt! - end).toBe(40_000);
+    const missed = await hostPhone(token, 'dev-sam', { type: 'add_time', seconds: 20 }, { expectSeq: seen.seq! });
+    expect(missed.json.view.timer!.endsAt! - end).toBe(40_000);
     // A tap on what is showing now still works.
     const now = await hostPhone(token, 'dev-sam', { type: 'next' }, { expectSeq: late.json.view.hostPanel!.seq! });
     expect(now.json.view.hostPanel!.phase).toBe('QUESTION_DISCUSS');

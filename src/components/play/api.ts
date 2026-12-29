@@ -67,8 +67,8 @@ export function claimShouldRetry(error: ApiError | null, status?: number): boole
   return status != null && (status >= 500 || status === 429);
 }
 
-/** Host taps that move the game on: they count only for the step the host was looking at. */
-export const MOVES_ON: ReadonlySet<string> = new Set(['start', 'next', 'end_now', 'close_answers']);
+/** Host taps meant for one step: they count only for the step the host was looking at. */
+export const ONE_STEP: ReadonlySet<string> = new Set(['start', 'next', 'end_now', 'close_answers', 'add_time']);
 
 /** House host's phone: POST /api/play/host with the player headers. */
 export function postHostAction(
@@ -77,7 +77,7 @@ export function postHostAction(
   step?: { seq: number | null; beat: number | null } | null,
 ): Promise<PostResult<PlayerActionResponse>> {
   const body: HostPhoneRequest = { action };
-  if (step?.seq != null && MOVES_ON.has(action.type)) {
+  if (step?.seq != null && ONE_STEP.has(action.type)) {
     body.expectSeq = step.seq;
     if (step.beat != null) body.expectBeat = step.beat;
   }

@@ -653,7 +653,7 @@ These rules replace "The games master cannot play" in section 6.
 
 - In house party mode the server sends no role, correct answer, individual answer or individual vote to any client, the console included, until the game reaches ENDED. The only exceptions are the eyes-down data and the green tick, both sent only to living traitors.
 - The results page unlocks at ENDED.
-- The host's phone has a control strip: start, pause, add 15 seconds, skip, approve a rejoin and remove a player. Once everyone has selected an answer, it also offers "Everyone is in. Next question?"
+- The host's phone has a control strip: start, pause, add 20 seconds, skip, approve a rejoin and remove a player. "Need longer? Add 20 seconds" stays in view during every timed step they play in, and can be tapped more than once. Once everyone has selected an answer, it also offers "Everyone is in. Next question?"
 - The coach's "now", "next" and "say this" appear in a collapsible panel on the host's phone. The "for your eyes" area is dropped, apart from the names of players who have not yet answered or voted.
 - The console is used for setup only: the roster, the settings and the question source. It never displays question content in house party mode.
 - Rehearsal uses a fixed demo question set that is excluded from real draws, so the host can test the game without seeing the real questions.

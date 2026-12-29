@@ -235,8 +235,8 @@ function HouseControls({ view, act, serverOffsetMs }: TabProps & { serverOffsetM
                 Pause
               </button>
             )}
-            <button className={s.btn} disabled={busy || (!timed && !timer?.waitingForHost)} onClick={() => run(() => act({ type: 'add_time', seconds: 15 }))}>
-              +15 s
+            <button className={s.btn} disabled={busy || (!timed && !timer?.waitingForHost)} onClick={() => run(() => act({ type: 'add_time', seconds: 20 }))}>
+              +20 s
             </button>
             <button className={s.btn} disabled={busy || !timed} title="End this phase now" onClick={() => run(() => act({ type: 'end_now' }))}>
               Skip

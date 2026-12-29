@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostPanel as HostPanelData, HostPhoneAction, Phase, PlayerActionResponse, PlayerStatus } from '@/lib/types';
 import type { PostResult } from './api';
-import { hostErrorMessage, MOVES_ON } from './api';
+import { hostErrorMessage, ONE_STEP } from './api';
 import styles from './play.module.css';
 
 export type HostAct = (action: HostPhoneAction, step: { seq: number | null; beat: number | null }) => Promise<PostResult<PlayerActionResponse>>;
@@ -25,6 +25,8 @@ const PLAYING_PHASES: ReadonlySet<Phase> = new Set<Phase>([
 
 /** A tap this soon after the step changed was aimed at the old one. */
 const JUST_CHANGED_MS = 500;
+const EXTRA_SECONDS = 20;
+const TOO_LATE_FOR_TIME = 'That step had just finished, so no time was added.';
 
 function statusWord(status: PlayerStatus): string | null {
   if (status === 'banished') return 'banished';
@@ -57,11 +59,17 @@ export function HostPanel({ panel, hostAct, onError }: { panel: HostPanelData; h
   const run = async (key: string, action: HostPhoneAction): Promise<boolean> => {
     if (busy) return false;
     // The screen changed under their finger: they meant the step before this one.
-    if (MOVES_ON.has(action.type) && Date.now() - shownAt.current < JUST_CHANGED_MS) return false;
+    if (ONE_STEP.has(action.type) && Date.now() - shownAt.current < JUST_CHANGED_MS) {
+      if (action.type === 'add_time') onError(TOO_LATE_FOR_TIME);
+      return false;
+    }
     setBusy(key);
     const res = await hostAct(action, { seq: panel.seq, beat: panel.beat });
     setBusy(null);
-    if (res.ok) return true;
+    if (res.ok) {
+      if (action.type === 'add_time' && res.data.view.hostPanel?.seq !== panel.seq) onError(TOO_LATE_FOR_TIME);
+      return true;
+    }
     if (action.type === 'start' && res.error?.error === 'confirm_required') {
       setConfirmStart(res.error.message || 'Some names have not joined yet.');
       return false;
@@ -96,6 +104,11 @@ export function HostPanel({ panel, hostAct, onError }: { panel: HostPanelData; h
           {busy === 'everyone' ? 'Sending…' : 'Everyone is in. Next question?'}
         </button>
       )}
+      {!open && panel.canAddTime && panel.phase !== 'QUESTION_REVEAL' && (
+        <button className={`${styles.hpBtn} ${styles.hpExtra}`} disabled={busy != null} onClick={() => void run('add', { type: 'add_time', seconds: EXTRA_SECONDS })}>
+          {busy === 'add' ? 'Adding…' : `Need longer? Add ${EXTRA_SECONDS} seconds`}
+        </button>
+      )}
       {open && (
         <div className={styles.hpBody}>
           {!ended && (
@@ -127,8 +140,8 @@ export function HostPanel({ panel, hostAct, onError }: { panel: HostPanelData; h
                       Pause
                     </button>
                   )}
-                  <button className={styles.hpBtn} disabled={!panel.canAddTime || busy != null} onClick={() => void run('add', { type: 'add_time', seconds: 15 })}>
-                    +15 s
+                  <button className={styles.hpBtn} disabled={!panel.canAddTime || busy != null} onClick={() => void run('add', { type: 'add_time', seconds: EXTRA_SECONDS })}>
+                    +{EXTRA_SECONDS} s
                   </button>
                   <button className={styles.hpBtn} disabled={!panel.canSkip || busy != null} onClick={() => void run('skip', { type: 'end_now' })}>
                     Skip

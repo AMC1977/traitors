@@ -20,7 +20,7 @@
 3. Look at the **party PIN** on the Join tab. Only you need it.
 4. On your phone, scan the QR code on the TV, tap **I'm the host**, type your name and the PIN, and tap **Join as the host**.
 5. When everyone is in (5 to 8 people), open **Host controls** on your phone and press **Start**. You can close the laptop now.
-6. During the game, Host controls has **Pause**, **+15 s** and **Skip**, plus lines to read out. If someone's phone dies, approve them there when they rejoin.
+6. During the game, Host controls has **Pause**, **+20 s** and **Skip**, plus lines to read out. If someone's phone dies, approve them there when they rejoin.
 
 ## Host: playing again
 
@@ -32,6 +32,8 @@
 ## During the game (host)
 
 Once everyone at the table has picked an answer, your phone shows **Everyone is in. Next question?** One tap goes straight to the answer. Ignore it and the timer runs as normal.
+
+If people need longer, tap **Need longer? Add 20 seconds**, right under your host bar. Tap it again for another 20.
 
 ## Players
 

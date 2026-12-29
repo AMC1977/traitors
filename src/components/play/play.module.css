@@ -1060,3 +1060,9 @@
   border-color: var(--good);
   color: #fff;
 }
+
+.hpExtra {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 0 12px 12px;
+}
